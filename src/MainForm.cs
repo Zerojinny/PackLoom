@@ -41,6 +41,7 @@ namespace DrvInstaller
         readonly ToolStripProgressBar _progress = new ToolStripProgressBar();
         readonly bool _admin = DriverService.IsAdmin();
         List<DeviceInfo> _scan = new List<DeviceInfo>();
+        readonly Dictionary<DeviceInfo, DriverChoice> _choices = new Dictionary<DeviceInfo, DriverChoice>();
 
         public MainForm(string initialSource)
         {
@@ -87,9 +88,10 @@ namespace DrvInstaller
             _devices.View = View.Details;
             _devices.FullRowSelect = true;
             _devices.HideSelection = false;
-            _devices.Columns.Add("장치", (int)(300 * k));
-            _devices.Columns.Add("상태", (int)(140 * k));
-            _devices.Columns.Add("하드웨어 ID", (int)(460 * k));
+            _devices.Columns.Add("장치", (int)(280 * k));
+            _devices.Columns.Add("상태", (int)(120 * k));
+            _devices.Columns.Add("선택한 드라이버 (미리보기 후)", (int)(360 * k));
+            _devices.Columns.Add("하드웨어 ID", (int)(420 * k));
             _devices.KeyDown += CopySelectedDevices;
 
             _log.Dock = DockStyle.Fill;
@@ -158,6 +160,7 @@ namespace DrvInstaller
             try
             {
                 _scan = await Task.Run(() => DriverService.Scan());
+                _choices.Clear();   // drivers may have changed; preview again to re-decide
                 FillDevices();
                 int problems = _scan.Count(d => d.HasProblem);
                 SetBusy(false, string.Format("장치 {0}개, 문제 장치 {1}개", _scan.Count, problems));
@@ -178,19 +181,27 @@ namespace DrvInstaller
             {
                 var present = PresentIds();
                 bool anyInf = false;
-                var hits = await Task.Run(() =>
+                int matching = 0;
+                var choices = await Task.Run(() =>
                 {
                     bool a;
                     var h = DriverService.ListMatchingInfs(src, present, out a);
                     anyInf = a;
-                    return h;
+                    matching = h.Count;
+                    return DriverService.ChooseDrivers(present.Devices, h);
                 });
                 Log(string.Format("[미리보기] {0}  (기준: {1})", src, present.Os));
-                foreach (var h in hits) Log("  " + h);
+                foreach (var c in choices.OrderBy(c => !c.Install).ThenBy(c => c.Inf.Path))
+                    Log(string.Format("  {0} {1}\r\n      ← {2}: {3}", c.Install ? "설치" : "유지", c.Inf, c.Device.Name.Trim(), c.Reason));
+                int infs = choices.Where(c => c.Install).Select(c => c.Inf.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
                 string summary = !anyInf ? "이 소스에 .inf가 없습니다"
-                               : hits.Count == 0 ? "이 PC 하드웨어에 맞는 드라이버가 없습니다"
-                               : string.Format("이 PC에 맞는 INF {0}개", hits.Count);
+                               : choices.Count == 0 ? "이 PC 하드웨어에 맞는 드라이버가 없습니다"
+                               : string.Format("설치할 INF {0}개 (장치 {1}개), 지금 드라이버 유지 장치 {2}개, 소스에서 맞는 INF {3}개",
+                                               infs, choices.Count(c => c.Install), choices.Count(c => !c.Install), matching);
                 Log("  → " + summary);
+                _choices.Clear();
+                foreach (var c in choices) _choices[c.Device] = c;
+                FillDevices();
                 SetBusy(false, summary);
             }
             catch (Exception ex)
@@ -292,16 +303,23 @@ namespace DrvInstaller
         {
             _devices.BeginUpdate();
             _devices.Items.Clear();
+            DriverChoice c;
             foreach (var d in _scan.Where(d => !_problemOnly.Checked || d.HasProblem)
-                                   .OrderByDescending(d => d.HasProblem).ThenBy(d => d.Name.Trim()))
+                                   .OrderByDescending(d => d.HasProblem)
+                                   .ThenByDescending(d => _choices.TryGetValue(d, out c) && c.Install)
+                                   .ThenBy(d => d.Name.Trim()))
             {
+                string choice = _choices.TryGetValue(d, out c)
+                    ? string.Format("{0}: {1} ({2})", c.Install ? "설치" : "유지", c.Inf.Path, c.Inf.Version) : "";
                 var item = new ListViewItem(new[]
                 {
                     d.Name.Trim(),
                     Status(d),
+                    choice,
                     d.HardwareIds.Length > 0 ? d.HardwareIds[0] : d.DeviceId
                 }) { Tag = d };
                 if (d.HasProblem) item.ForeColor = Color.Firebrick;
+                else if (_choices.TryGetValue(d, out c) && c.Install) item.ForeColor = Color.RoyalBlue;
                 _devices.Items.Add(item);
             }
             _devices.EndUpdate();
@@ -310,9 +328,7 @@ namespace DrvInstaller
         // Matching uses the scan already on screen; scan again only if there is none yet.
         HwidSet PresentIds()
         {
-            return _scan.Count > 0
-                ? HwidSet.FromIds(_scan.SelectMany(d => d.HardwareIds.Concat(d.CompatibleIds)))
-                : DriverService.PresentHardwareIds();
+            return _scan.Count > 0 ? HwidSet.FromDevices(_scan) : DriverService.PresentHardwareIds();
         }
 
         string SourceOrComplain()

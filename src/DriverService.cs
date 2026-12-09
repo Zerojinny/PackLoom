@@ -23,6 +23,36 @@ namespace DrvInstaller
         public string[] CompatibleIds;
         public uint ErrorCode;   // Win32_PnPEntity.ConfigManagerErrorCode; 0=ok, 28=no driver
         public bool HasProblem { get { return ErrorCode != 0; } }
+
+        // The driver installed now (registry), or nulls/MinValue when there is none or it
+        // can't be read. MatchingId is the device ID that driver matched on.
+        public string MatchingId, DriverInf;
+        public DateTime DriverDate = DateTime.MinValue;
+        public Version DriverVersion;
+    }
+
+    // One INF in a source that lists an ID present on this PC, parsed for ranking.
+    public sealed class InfCandidate
+    {
+        public string Path;                 // relative to the source (or WIM image) root, '/' separators
+        public DateTime Date = DateTime.MinValue;   // [Version] DriverVer
+        public Version Version = new Version(0, 0);
+        public readonly List<string[]> Models = new List<string[]>(); // applicable model lines: install section, hardware ID, compatible IDs...
+
+        public override string ToString()
+        {
+            return string.Format("{0} ({1:yyyy-MM-dd}, {2})", Path, Date, Version);
+        }
+    }
+
+    // The best INF in a source for one device, and whether it beats the device's current driver.
+    public sealed class DriverChoice
+    {
+        public DeviceInfo Device;
+        public InfCandidate Inf;
+        public int Score;          // Windows-style identifier score, lower = more specific (see DriverService.Score)
+        public bool Install;
+        public string Reason;
     }
 
     // The Windows an INF is matched against: decides which [Manufacturer] decoration
@@ -119,31 +149,37 @@ namespace DrvInstaller
     {
         readonly HashSet<string> _ids;
         public readonly TargetOs Os;
-        HwidSet(HashSet<string> ids, TargetOs os) { _ids = ids; Os = os; }
-
-        public static HwidSet FromIds(IEnumerable<string> ids)
+        public readonly List<DeviceInfo> Devices;
+        HwidSet(List<DeviceInfo> devices, TargetOs os)
         {
-            return FromIds(ids, TargetOs.Current());
+            Devices = devices;
+            Os = os;
+            _ids = new HashSet<string>(devices.SelectMany(d => d.HardwareIds.Concat(d.CompatibleIds))
+                                              .Where(id => !string.IsNullOrEmpty(id)), StringComparer.OrdinalIgnoreCase);
         }
 
-        public static HwidSet FromIds(IEnumerable<string> ids, TargetOs os)
+        public static HwidSet FromDevices(List<DeviceInfo> devices)
         {
-            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var id in ids)
-                if (!string.IsNullOrEmpty(id)) set.Add(id);
-            return new HwidSet(set, os);
+            return new HwidSet(devices, TargetOs.Current());
         }
 
-        // True if a models section that applies to this OS lists an ID present on this PC.
-        // Like Windows: each [Manufacturer] entry uses only its best decoration for this
-        // OS (NTx86 and too-new sections are skipped), and IDs are fields 2+ of the model
-        // lines. A device enumerates its less-specific IDs too, so exact matching covers
-        // Windows' own match.
-        public bool InfMatches(string infText)
+        public static HwidSet FromDevices(List<DeviceInfo> devices, TargetOs os)
+        {
+            return new HwidSet(devices, os);
+        }
+
+        // The parsed INF if a models section that applies to this OS lists an ID present on
+        // this PC, else null. Like Windows: each [Manufacturer] entry uses only its best
+        // decoration for this OS (NTx86 and too-new sections are skipped), and IDs are
+        // fields 2+ of the model lines. A device enumerates its less-specific IDs too, so
+        // exact matching covers Windows' own match.
+        public InfCandidate Match(string path, string infText)
         {
             var sections = Inf.ReadSections(infText);
             List<string> manufacturers;
-            if (!sections.TryGetValue("Manufacturer", out manufacturers)) return false;
+            if (!sections.TryGetValue("Manufacturer", out manufacturers)) return null;
+            var c = new InfCandidate { Path = path };
+            bool hit = false;
             foreach (var entry in manufacturers)
             {
                 string[] f = Inf.Fields(Inf.Value(entry));
@@ -157,11 +193,29 @@ namespace DrvInstaller
                 {
                     if (line.IndexOf('=') < 0) continue;
                     string[] ids = Inf.Fields(Inf.Value(line));  // install-section, hw-id, compatible-ids...
-                    for (int i = 1; i < ids.Length; i++)
-                        if (_ids.Contains(ids[i])) return true;
+                    bool present = false;
+                    for (int i = 1; i < ids.Length && !present; i++) present = _ids.Contains(ids[i]);
+                    if (!present) continue;
+                    c.Models.Add(ids);
+                    hit = true;
                 }
             }
-            return false;
+            if (!hit) return null;
+            List<string> version;
+            if (sections.TryGetValue("Version", out version))
+                foreach (var line in version)
+                    if (line.StartsWith("DriverVer", StringComparison.OrdinalIgnoreCase) && line.IndexOf('=') > 0)
+                    {
+                        string[] dv = Inf.Fields(Inf.Value(line));   // "mm/dd/yyyy, w.x.y.z"
+                        c.Date = Inf.ParseDate(dv[0]);
+                        if (dv.Length > 1) c.Version = Inf.ParseVersion(dv[1]) ?? c.Version;
+                    }
+            return c;
+        }
+
+        public bool InfMatches(string infText)
+        {
+            return Match("", infText) != null;
         }
     }
 
@@ -202,6 +256,20 @@ namespace DrvInstaller
         public static string[] Fields(string value)
         {
             return value.Split(',').Select(s => s.Trim().Trim('"').Trim()).ToArray();
+        }
+
+        // DriverVer dates are mm/dd/yyyy; the registry's DriverDate is m-d-yyyy.
+        public static DateTime ParseDate(string s)
+        {
+            DateTime d;
+            return DateTime.TryParseExact((s ?? "").Trim(), new[] { "M/d/yyyy", "M-d-yyyy" },
+                       CultureInfo.InvariantCulture, DateTimeStyles.None, out d) ? d : DateTime.MinValue;
+        }
+
+        public static Version ParseVersion(string s)
+        {
+            Version v;
+            return Version.TryParse((s ?? "").Trim(), out v) ? v : null;
         }
 
         static string StripComment(string s)
@@ -246,45 +314,189 @@ namespace DrvInstaller
                     });
                 }
             }
+            foreach (var d in list) ReadCurrentDriver(d);
             return list;
+        }
+
+        // Enum\<device>\Driver points at the driver's Class key, which records the ID it
+        // matched on and its date/version. (Win32_PnPSignedDriver.HardWareID is just the
+        // device's first hardware ID, not the matching one.) Unreadable = treated as unknown.
+        static void ReadCurrentDriver(DeviceInfo d)
+        {
+            try
+            {
+                using (var e = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\" + d.DeviceId))
+                {
+                    string driver = e == null ? null : e.GetValue("Driver") as string;
+                    if (driver == null) return;
+                    using (var c = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\" + driver))
+                    {
+                        if (c == null) return;
+                        d.MatchingId = c.GetValue("MatchingDeviceId") as string;
+                        d.DriverInf = c.GetValue("InfPath") as string;
+                        d.DriverDate = Inf.ParseDate(c.GetValue("DriverDate") as string);
+                        d.DriverVersion = Inf.ParseVersion(c.GetValue("DriverVersion") as string);
+                    }
+                }
+            }
+            catch (System.Security.SecurityException) { }
+            catch (UnauthorizedAccessException) { }
         }
 
         public static HwidSet PresentHardwareIds()
         {
-            return HwidSet.FromIds(Scan().SelectMany(d => d.HardwareIds.Concat(d.CompatibleIds)));
+            return HwidSet.FromDevices(Scan());
         }
 
-        // Install from a folder OR an archive (.zip/.7z/.wim). A folder goes straight to
-        // pnputil. An archive is extracted to a temp folder, installed, then removed; by
-        // default only the drivers matching this PC's hardware are extracted (all=true
-        // extracts everything and lets pnputil filter). Returns the pnputil exit code.
+        // Install from a folder OR an archive (.zip/.7z/.wim[:N]). By default only the best
+        // INF per device is installed, and only when it beats the device's current driver;
+        // from an archive only those INFs' folders are extracted. all=true installs every
+        // INF in the source (pnputil /subdirs). Returns the pnputil exit code (worst one).
         public static int InstallFrom(string path, bool all, out string output)
         {
-            if (Directory.Exists(path))
-                return Install(path, out output);
             if (!SourceExists(path))
                 throw new FileNotFoundException("path not found: " + path);
-
-            string temp = NewTempDir("drvinst_");
+            string temp = null;
             try
             {
-                ExtractForInstall(path, temp, all);
-                if (!Directory.EnumerateFiles(temp, "*.inf", SearchOption.AllDirectories).Any())
+                string folder = path;
+                bool archive = !Directory.Exists(path);
+                if (archive && (all || !CanPickFiles(path)))
+                {   // whole archive: /all, or a .7z/.wim with no 7-Zip to pick files with
+                    temp = NewTempDir("drvinst_");
+                    Extract(path, temp);
+                    folder = temp;
+                    archive = false;
+                }
+                if (all) return Install(folder, out output);
+
+                var present = PresentHardwareIds();
+                bool anyInf;
+                var choices = ChooseDrivers(present.Devices, ListMatchingInfs(folder, present, out anyInf));
+                var infs = choices.Where(c => c.Install).Select(c => c.Inf.Path)
+                                  .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (infs.Count == 0)
                 {
-                    output = all ? "No .inf found in this source."
-                                 : "No driver in this source matches this PC's hardware (try /all).";
+                    output = !anyInf ? "No .inf found in this source."
+                           : choices.Count == 0 ? "No driver in this source matches this PC's hardware."
+                           : "Nothing to install: this PC already has the same or better drivers (try /all).";
                     return 0;
                 }
-                return Install(temp, out output);
+                if (archive)
+                {
+                    temp = NewTempDir("drvinst_");
+                    folder = ExtractDirs(path, MatchDirs(infs), temp);
+                }
+                return InstallInfs(folder, infs, out output);
             }
             finally
             {
-                try { Directory.Delete(temp, true); } catch { /* temp cleanup is best-effort */ }
+                if (temp != null)
+                    try { Directory.Delete(temp, true); } catch { /* temp cleanup is best-effort */ }
             }
         }
 
-        // Install drivers from a folder tree. pnputil installs only those matching
-        // present hardware, so a plain folder costs little. Returns pnputil exit code.
+        // pnputil /add-driver per chosen INF: only those packages enter the driver store.
+        static int InstallInfs(string root, List<string> infs, out string output)
+        {
+            var sb = new StringBuilder();
+            int worst = 0;
+            foreach (var rel in infs)
+            {
+                string o;
+                int rc = Run("pnputil.exe", string.Format("/add-driver \"{0}\" /install",
+                             Path.Combine(root, rel.Replace('/', '\\'))), out o);
+                sb.AppendLine(string.Format("== {0} (exit {1})", rel, rc)).AppendLine(o.TrimEnd());
+                if (rc == 3010) { if (worst == 0) worst = rc; }                 // reboot needed
+                else if (rc != 0 && (worst == 0 || worst == 3010)) worst = rc;  // first real failure wins
+            }
+            output = sb.ToString();
+            return worst;
+        }
+
+        // ---- choosing one driver per device ----
+
+        // Windows-style identifier score, lower = better (int.MaxValue = no match):
+        // device hardware ID = INF hardware ID 0x0000+i, = INF compatible ID 0x1000+i,
+        // device compatible ID = INF hardware ID 0x2000+j, = INF compatible ID 0x3000+j,
+        // where i/j is the device ID's position (earlier = more specific).
+        public static int Score(DeviceInfo d, InfCandidate c)
+        {
+            int best = int.MaxValue;
+            foreach (var f in c.Models)
+                for (int k = 1; k < f.Length; k++)
+                {
+                    int i = IdIndex(d.HardwareIds, f[k]);
+                    if (i >= 0) best = Math.Min(best, (k == 1 ? 0x0000 : 0x1000) + i);
+                    int j = IdIndex(d.CompatibleIds, f[k]);
+                    if (j >= 0) best = Math.Min(best, (k == 1 ? 0x2000 : 0x3000) + j);
+                }
+            return best;
+        }
+
+        static int IdIndex(string[] ids, string id)
+        {
+            for (int i = 0; i < ids.Length; i++)
+                if (string.Equals(ids[i], id, StringComparison.OrdinalIgnoreCase)) return i;
+            return -1;
+        }
+
+        // Per device: the best candidate (score, then newer date, then higher version), and
+        // whether to install it.
+        public static List<DriverChoice> ChooseDrivers(IEnumerable<DeviceInfo> devices, IEnumerable<InfCandidate> candidates)
+        {
+            var list = candidates.ToList();
+            var result = new List<DriverChoice>();
+            foreach (var d in devices)
+            {
+                DriverChoice best = null;
+                foreach (var c in list)
+                {
+                    int s = Score(d, c);
+                    if (s == int.MaxValue) continue;
+                    if (best == null || s < best.Score
+                        || (s == best.Score && (c.Date > best.Inf.Date
+                            || (c.Date == best.Inf.Date && c.Version > best.Inf.Version))))
+                        best = new DriverChoice { Device = d, Inf = c, Score = s };
+                }
+                if (best == null) continue;
+                best.Install = ShouldInstall(d, best, out best.Reason);
+                result.Add(best);
+            }
+            return result;
+        }
+
+        // Compare with the driver the device has now. Only the device side of the current
+        // match is known (its hardware vs compatible ID list and position), since its INF
+        // isn't parsed: a more specific match wins, then the newer date, then the version.
+        // A working device is never offered a driver that matches only one of its compatible
+        // IDs: those are generic (e.g. PCI\CC_0604, every PCI bridge) and Windows' inbox
+        // drivers carry the date 2006-06-21, so "newer" would win for the wrong reason.
+        static bool ShouldInstall(DeviceInfo d, DriverChoice ch, out string reason)
+        {
+            if (d.HasProblem) { reason = "device has a problem (code " + d.ErrorCode + ")"; return true; }
+            if (d.MatchingId == null) { reason = "no driver installed"; return true; }
+            int cand = ch.Score >= 0x2000 ? 0x1000 + (ch.Score & 0xFFF) : (ch.Score & 0xFFF);
+            if (cand >= 0x1000) { reason = "generic match only (device compatible ID)"; return false; }
+            int i = IdIndex(d.HardwareIds, d.MatchingId), j = IdIndex(d.CompatibleIds, d.MatchingId);
+            int cur = i >= 0 ? i : j >= 0 ? 0x1000 + j : -1;
+            if (cur >= 0 && cand != cur)
+            {
+                reason = cand < cur ? "more specific match than current driver" : "current driver matches more specifically";
+                return cand < cur;
+            }
+            if (ch.Inf.Date != d.DriverDate)
+            {
+                reason = ch.Inf.Date > d.DriverDate ? "newer than current driver" : "current driver is newer";
+                return ch.Inf.Date > d.DriverDate;
+            }
+            int v = ch.Inf.Version.CompareTo(d.DriverVersion ?? new Version(0, 0));
+            reason = v > 0 ? "newer version than current driver" : v == 0 ? "same version installed" : "current driver is newer";
+            return v > 0;
+        }
+
+        // Install every INF in a folder tree (the /all path): pnputil adds each package to
+        // the driver store and installs it where it is the best match.
         public static int Install(string folder, out string output)
         {
             if (!Directory.Exists(folder))
@@ -316,26 +528,39 @@ namespace DrvInstaller
             return Directory.Exists(path) || File.Exists(SplitImageIndex(path, out image));
         }
 
-        // Extract only what's needed to install. all=true, or .7z/.wim without 7z.exe,
-        // fall back to full extraction (pnputil still filters at install).
-        static void ExtractForInstall(string archive, string dest, bool all)
+        // Can single folders be taken out of this archive? (.zip always; .7z/.wim need 7-Zip.)
+        static bool CanPickFiles(string archive)
+        {
+            int image;
+            string ext = Path.GetExtension(SplitImageIndex(archive, out image)).ToLowerInvariant();
+            return ext == ".zip" || ((ext == ".7z" || ext == ".wim") && Find7z() != null);
+        }
+
+        // Extract only the given folders ('/' separated, "" = everything) of an archive into
+        // dest. Returns the folder that corresponds to the archive (or WIM image) root.
+        static string ExtractDirs(string archive, HashSet<string> dirs, string dest)
         {
             int image;
             string file = SplitImageIndex(archive, out image);
-            string ext = Path.GetExtension(file).ToLowerInvariant();
-            if (all) { Extract(archive, dest); return; }
-            if (ext == ".zip") { ExtractZipMatching(file, dest, PresentHardwareIds()); return; }
-            if ((ext == ".7z" || ext == ".wim") && Find7z() != null)
-            { Extract7zMatching(file, image, dest, PresentHardwareIds()); return; }
-            Extract(archive, dest); // no 7z.exe: tar.exe/dism can't filter cheaply -> full
+            if (Path.GetExtension(file).Equals(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                using (var za = ZipFile.OpenRead(file))
+                    ExtractAllEntries(za, dest, name => dirs.Contains("")
+                        || dirs.Any(d => name.StartsWith(d, StringComparison.OrdinalIgnoreCase)));
+                return dest;
+            }
+            string sevenZip = Find7z();
+            string prefix = ImagePrefix(sevenZip, file, image);
+            Extract7zDirs(sevenZip, file, prefix, dirs.Contains("") ? new HashSet<string> { "" } : dirs, dest);
+            return Path.Combine(dest, prefix);
         }
 
-        // INFs in a source (folder, .zip, or .7z/.wim with 7z.exe) that match this PC, as
-        // paths relative to the source (or WIM image) root with '/' separators. anyInf
-        // tells "no INF at all" (e.g. nested archives) apart from "none match".
-        public static List<string> ListMatchingInfs(string path, HwidSet present, out bool anyInf)
+        // INFs in a source (folder, .zip, or .7z/.wim with 7z.exe) that list an ID present on
+        // this PC, parsed, with paths relative to the source (or WIM image) root and '/'
+        // separators. anyInf tells "no INF at all" (e.g. nested archives) apart from "none match".
+        public static List<InfCandidate> ListMatchingInfs(string path, HwidSet present, out bool anyInf)
         {
-            var hits = new List<string>();
+            var hits = new List<InfCandidate>();
             anyInf = false;
             if (Directory.Exists(path))
             {
@@ -344,8 +569,8 @@ namespace DrvInstaller
                 {
                     if (!inf.EndsWith(".inf", StringComparison.OrdinalIgnoreCase)) continue; // *.inf also hits .info
                     anyInf = true;
-                    if (present.InfMatches(File.ReadAllText(inf)))
-                        hits.Add(inf.Substring(root.Length + 1).Replace('\\', '/'));
+                    var c = present.Match(inf.Substring(root.Length + 1).Replace('\\', '/'), File.ReadAllText(inf));
+                    if (c != null) hits.Add(c);
                 }
                 return hits;
             }
@@ -364,8 +589,8 @@ namespace DrvInstaller
                             anyInf = true;
                             string text;
                             using (var r = new StreamReader(e.Open())) text = r.ReadToEnd();
-                            if (present.InfMatches(text))
-                                hits.Add(e.FullName.Replace('\\', '/')); // .NET Framework may write '\'
+                            var c = present.Match(e.FullName.Replace('\\', '/'), text); // .NET Framework may write '\'
+                            if (c != null) hits.Add(c);
                         }
                     return hits;
                 case ".7z":
@@ -397,15 +622,15 @@ namespace DrvInstaller
         }
 
         // Extract just the .inf files (small), then match those under the image prefix.
-        static List<string> ListMatchingInfs7z(string sevenZip, string archive, string prefix,
-                                               HwidSet present, out bool anyInf)
+        static List<InfCandidate> ListMatchingInfs7z(string sevenZip, string archive, string prefix,
+                                                     HwidSet present, out bool anyInf)
         {
             string tmp = NewTempDir("drvinst_inf_");
             try
             {
                 RunOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -r \"*.inf\" -y", archive, tmp));
                 string root = Path.Combine(tmp, prefix);
-                if (!Directory.Exists(root)) { anyInf = false; return new List<string>(); }
+                if (!Directory.Exists(root)) { anyInf = false; return new List<InfCandidate>(); }
                 return ListMatchingInfs(root, present, out anyInf);
             }
             finally
@@ -418,21 +643,6 @@ namespace DrvInstaller
         static HashSet<string> MatchDirs(IEnumerable<string> infs)
         {
             return new HashSet<string>(infs.Select(ZipDir), StringComparer.OrdinalIgnoreCase);
-        }
-
-        // Keep the directories whose INF matches this PC, then extract only entries
-        // under those directories. No external tools.
-        static void ExtractZipMatching(string archive, string dest, HwidSet present)
-        {
-            bool anyInf;
-            var dirs = MatchDirs(ListMatchingInfs(archive, present, out anyInf));
-            using (var za = ZipFile.OpenRead(archive))
-            {
-                if (!anyInf || dirs.Contains("")) { ExtractAllEntries(za, dest, _ => true); return; }
-                if (dirs.Count == 0) return; // nothing matches -> install nothing
-                ExtractAllEntries(za, dest,
-                    name => dirs.Any(d => name.StartsWith(d, StringComparison.OrdinalIgnoreCase)));
-            }
         }
 
         static void ExtractAllEntries(ZipArchive za, string dest, Func<string, bool> keep)
@@ -449,19 +659,6 @@ namespace DrvInstaller
                 Directory.CreateDirectory(Path.GetDirectoryName(target));
                 e.ExtractToFile(target, true);
             }
-        }
-
-        // .7z / .wim via 7z.exe: extract just the .inf files, find the matching driver
-        // folders, then extract only those folders (of the chosen WIM image).
-        static void Extract7zMatching(string archive, int image, string dest, HwidSet present)
-        {
-            string sevenZip = Find7z();
-            string prefix = ImagePrefix(sevenZip, archive, image);
-            bool anyInf;
-            var dirs = MatchDirs(ListMatchingInfs7z(sevenZip, archive, prefix, present, out anyInf));
-            if (anyInf && dirs.Count == 0) return; // nothing matches -> install nothing
-            if (!anyInf || dirs.Contains("")) dirs = new HashSet<string> { "" }; // whole archive/image
-            Extract7zDirs(sevenZip, archive, prefix, dirs, dest);
         }
 
         // Extract the given folders ('/' separated, "" = all) under an image prefix.
@@ -576,13 +773,28 @@ namespace DrvInstaller
                  + "\r\n" + string.Join("\r\n", sections) + "\r\n";
         }
 
+        // A test device; matchingId/date/version describe its current driver (null = none).
+        static DeviceInfo TestDevice(string matchingId, string date, string version, uint error = 0)
+        {
+            return new DeviceInfo
+            {
+                Name = "test", DeviceId = "TEST\\1", ErrorCode = error,
+                HardwareIds = new[] { "PCI\\VEN_1234&DEV_5678&SUBSYS_1", "PCI\\VEN_1234&DEV_5678" },
+                CompatibleIds = new[] { "*PNP0C0A", "PCI\\CC_0604" },
+                MatchingId = matchingId,
+                DriverDate = date == null ? DateTime.MinValue : Inf.ParseDate(date),
+                DriverVersion = version == null ? null : Inf.ParseVersion(version),
+            };
+        }
+
         // Self-check with no admin/hardware: (1) HWID matcher and INF decorations,
-        // (2) zip/wim selective extraction keeps the matching folder and drops the rest.
+        // (2) one driver per device and the install decision, (3) zip/wim extraction of
+        // just the chosen folders.
         public static bool SelfTest(out string msg)
         {
             const string Id = "PCI\\VEN_1234&DEV_5678";
             var os = new TargetOs("amd64", 10, 0, 19045, 1);   // fixed, so the result doesn't depend on this PC
-            var present = HwidSet.FromIds(new[] { Id, "*PNP0C0A" }, os);
+            var present = HwidSet.FromDevices(new List<DeviceInfo> { TestDevice(null, null, null) }, os);
             var cases = new[]
             {
                 Tuple.Create("present ID, NTamd64", TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, " + Id), true),
@@ -603,6 +815,35 @@ namespace DrvInstaller
             foreach (var c in cases)
                 if (present.InfMatches(c.Item2) != c.Item3)
                 { msg = "selftest FAIL: matcher case '" + c.Item1 + "'"; return false; }
+
+            // Candidates: A = less specific hardware ID (2020, 1.0), B = most specific
+            // hardware ID but older (2019), C = same as A but newer (2021, 2.0), G = generic
+            // class code only (2024).
+            Func<string, string, string, InfCandidate> cand = (name, id, driverVer) =>
+                present.Match(name, TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, " + id, "[Version]", "DriverVer=" + driverVer));
+            var A = cand("A", Id, "01/01/2020,1.0");
+            var B = cand("B", Id + "&SUBSYS_1", "01/01/2019,1.0");
+            var C = cand("C", Id, "01/01/2021,2.0");
+            var G = cand("G", "PCI\\CC_0604", "01/01/2024,9.0");
+            Func<DeviceInfo, InfCandidate[], DriverChoice> pick = (d, cs) => ChooseDrivers(new[] { d }, cs).Single();
+            var picks = new[]
+            {
+                Tuple.Create("newer wins at the same score", pick(TestDevice(null, null, null), new[] { A, C }), C, true),
+                Tuple.Create("more specific beats newer", pick(TestDevice(null, null, null), new[] { A, B, C }), B, true),
+                Tuple.Create("newer than current driver", pick(TestDevice(Id, "6-1-2020", "1.5"), new[] { C }), C, true),
+                Tuple.Create("older than current driver", pick(TestDevice(Id, "6-1-2020", "1.5"), new[] { A }), A, false),
+                Tuple.Create("same version installed", pick(TestDevice(Id, "1-1-2020", "1.0"), new[] { A }), A, false),
+                Tuple.Create("more specific than current, though older", pick(TestDevice(Id, "6-1-2020", "1.5"), new[] { B }), B, true),
+                Tuple.Create("generic match on a working device", pick(TestDevice("PCI\\CC_0604", "6-21-2006", "10.0"), new[] { G }), G, false),
+                Tuple.Create("generic match on a device without driver", pick(TestDevice(null, null, null, 28), new[] { G }), G, true),
+            };
+            foreach (var p in picks)
+                if (p.Item2.Inf != p.Item3 || p.Item2.Install != p.Item4)
+                {
+                    msg = string.Format("selftest FAIL: choice case '{0}' got {1} install={2} ({3})",
+                                        p.Item1, p.Item2.Inf.Path, p.Item2.Install, p.Item2.Reason);
+                    return false;
+                }
 
             int img;
             foreach (var c in new[] {
@@ -627,11 +868,12 @@ namespace DrvInstaller
                 foreach (var source in new[] { src, zip })
                 {
                     var hits = ListMatchingInfs(source, present, out anyInf);
-                    if (!anyInf || hits.Count != 1 || hits[0] != "good/g.inf")
+                    if (!anyInf || hits.Count != 1 || hits[0].Path != "good/g.inf")
                     { msg = "selftest FAIL: preview listed [" + string.Join(", ", hits) + "] for " + source; return false; }
                 }
+                var dirs = MatchDirs(new[] { "good/g.inf" });
                 Directory.CreateDirectory(dest);
-                ExtractZipMatching(zip, dest, present);
+                ExtractDirs(zip, dirs, dest);
                 if (!File.Exists(Path.Combine(dest, "good", "g.inf")) || Directory.Exists(Path.Combine(dest, "other")))
                 { msg = "selftest FAIL: zip selective extract took wrong folders"; return false; }
 
@@ -642,12 +884,12 @@ namespace DrvInstaller
                     string wim = Path.Combine(root, "pack.wim"), wdest = Path.Combine(root, "wout");
                     RunOrThrow(sevenZip, string.Format("a -twim \"{0}\" \"{1}\\*\"", wim, src));
                     Directory.CreateDirectory(wdest);
-                    Extract7zMatching(wim, 1, wdest, present);
-                    if (!File.Exists(Path.Combine(wdest, "good", "g.inf")) || Directory.Exists(Path.Combine(wdest, "other")))
+                    string wroot = ExtractDirs(wim, dirs, wdest);
+                    if (!File.Exists(Path.Combine(wroot, "good", "g.inf")) || Directory.Exists(Path.Combine(wroot, "other")))
                     { msg = "selftest FAIL: wim selective extract took wrong folders"; return false; }
                     wimNote = " + wim selective extract";
                 }
-                msg = "selftest OK: matcher + wim:N parse + preview (folder, zip) + zip selective extract" + wimNote;
+                msg = "selftest OK: matcher + one driver per device + wim:N parse + preview (folder, zip) + zip selective extract" + wimNote;
                 return true;
             }
             finally

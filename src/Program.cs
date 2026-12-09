@@ -30,9 +30,10 @@ namespace DrvInstaller
         {
             Console.WriteLine("drvinst - basic driver installer");
             Console.WriteLine("  drvinst scan [/problem]     list PnP devices + hardware IDs");
-            Console.WriteLine("  drvinst list <folder|.zip|.7z|.wim[:N]>   show INFs matching this PC (no install)");
+            Console.WriteLine("  drvinst list <folder|.zip|.7z|.wim[:N]>   show the driver chosen for each device (no install)");
             Console.WriteLine("  drvinst install [/all] <folder|.zip|.7z|.wim[:N]>   install matching drivers (admin)");
-            Console.WriteLine("      /all = extract the whole archive instead of only matching drivers");
+            Console.WriteLine("      default: the best INF per device, only if better than its current driver");
+            Console.WriteLine("      /all = add every INF in the source (whole archive) and let Windows pick");
             Console.WriteLine("      .wim:N = use WIM image N (default 1); .7z/.wim need 7-Zip to pick files");
         }
 
@@ -61,9 +62,16 @@ namespace DrvInstaller
             bool anyInf;
             var present = DriverService.PresentHardwareIds();
             var hits = DriverService.ListMatchingInfs(src, present, out anyInf);
-            foreach (var h in hits) Console.WriteLine(h);
-            Console.WriteLine(string.Format("--- {0} matching INF(s) for {1}{2} ---",
-                hits.Count, present.Os, anyInf ? "" : "; no .inf in source"));
+            var choices = DriverService.ChooseDrivers(present.Devices, hits);
+            // "+" = would be installed, "-" = best in the source but not better than the current driver.
+            foreach (var c in choices.OrderBy(c => !c.Install).ThenBy(c => c.Inf.Path))
+                Console.WriteLine(string.Format("{0} {1}\r\n      for {2}: {3}",
+                    c.Install ? "+" : "-", c.Inf, c.Device.Name.Trim(), c.Reason));
+            int install = choices.Where(c => c.Install).Select(c => c.Inf.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            Console.WriteLine(string.Format(
+                "--- install {0} INF(s) for {1} device(s); {2} device(s) keep their driver; {3} matching INF(s) in source; target {4}{5} ---",
+                install, choices.Count(c => c.Install), choices.Count(c => !c.Install), hits.Count, present.Os,
+                anyInf ? "" : "; no .inf in source"));
             return 0;
         }
 
