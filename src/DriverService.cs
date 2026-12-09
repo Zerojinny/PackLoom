@@ -434,6 +434,19 @@ namespace DrvInstaller
             return best;
         }
 
+        // shortcut: a fixed list of vendor-less ID forms; extend it when a pack shows another.
+        static bool IsGenericId(string id)
+        {
+            string u = id.ToUpperInvariant();
+            return u.StartsWith("*") || u.StartsWith("HID_DEVICE") || u.Contains("\\CC_") || u.Contains("\\CLASS_");
+        }
+
+        // The device ID a Score refers to.
+        static string MatchedId(DeviceInfo d, int score)
+        {
+            return (score >= 0x2000 ? d.CompatibleIds : d.HardwareIds)[score & 0xFFF];
+        }
+
         static int IdIndex(string[] ids, string id)
         {
             for (int i = 0; i < ids.Length; i++)
@@ -461,6 +474,7 @@ namespace DrvInstaller
                 }
                 if (best == null) continue;
                 best.Install = ShouldInstall(d, best, out best.Reason);
+                best.Reason += string.Format(" [matched {0}; current {1}]", MatchedId(d, best.Score), d.MatchingId ?? "none");
                 result.Add(best);
             }
             return result;
@@ -485,6 +499,10 @@ namespace DrvInstaller
                 reason = cand < cur ? "more specific match than current driver" : "current driver matches more specifically";
                 return cand < cur;
             }
+            // A vendor-less ID (*PNP0A08, HID_DEVICE_UP:FF00_U:0001) is claimed by unrelated
+            // vendors' INFs, and inbox drivers carry the date 2006-06-21, so "newer" proves nothing.
+            if (IsGenericId(MatchedId(d, ch.Score)))
+            { reason = "generic ID: current driver kept (only a more specific match replaces it)"; return false; }
             if (ch.Inf.Date != d.DriverDate)
             {
                 reason = ch.Inf.Date > d.DriverDate ? "newer than current driver" : "current driver is newer";
@@ -826,6 +844,12 @@ namespace DrvInstaller
             var C = cand("C", Id, "01/01/2021,2.0");
             var G = cand("G", "PCI\\CC_0604", "01/01/2024,9.0");
             Func<DeviceInfo, InfCandidate[], DriverChoice> pick = (d, cs) => ChooseDrivers(new[] { d }, cs).Single();
+            // A root bridge whose hardware IDs are generic: newer must not win, more specific must.
+            Func<string, DeviceInfo> bridge = m => {
+                var d = TestDevice(m, "6-21-2006", "10.0"); d.HardwareIds = new[] { "ACPI\\PNP0A08", "*PNP0A08" }; return d; };
+            var bridgeIds = HwidSet.FromDevices(new List<DeviceInfo> { bridge(null) }, os);
+            var P = bridgeIds.Match("P", TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, *PNP0A08", "[Version]", "DriverVer=01/01/2012,1.0"));
+            var Q = bridgeIds.Match("Q", TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, ACPI\\PNP0A08", "[Version]", "DriverVer=01/01/2025,1.0"));
             var picks = new[]
             {
                 Tuple.Create("newer wins at the same score", pick(TestDevice(null, null, null), new[] { A, C }), C, true),
@@ -834,6 +858,8 @@ namespace DrvInstaller
                 Tuple.Create("older than current driver", pick(TestDevice(Id, "6-1-2020", "1.5"), new[] { A }), A, false),
                 Tuple.Create("same version installed", pick(TestDevice(Id, "1-1-2020", "1.0"), new[] { A }), A, false),
                 Tuple.Create("more specific than current, though older", pick(TestDevice(Id, "6-1-2020", "1.5"), new[] { B }), B, true),
+                Tuple.Create("newer on the same generic ID", pick(bridge("*PNP0A08"), new[] { P }), P, false),
+                Tuple.Create("more specific than a generic ID", pick(bridge("*PNP0A08"), new[] { Q }), Q, true),
                 Tuple.Create("generic match on a working device", pick(TestDevice("PCI\\CC_0604", "6-21-2006", "10.0"), new[] { G }), G, false),
                 Tuple.Create("generic match on a device without driver", pick(TestDevice(null, null, null, 28), new[] { G }), G, true),
             };

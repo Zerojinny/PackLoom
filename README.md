@@ -43,6 +43,9 @@ drvinst selftest                               INF 매처(섹션 장식 포함) 
 - 지금 드라이버(레지스트리 `Enum\<장치>` → `Control\Class\<Driver>`의 MatchingDeviceId·DriverDate·DriverVersion)와 비교해
   더 구체적인 ID로 맞거나, 같은 구체성에서 날짜·버전이 더 새로울 때만 설치한다. 문제 장치·드라이버 없는 장치는 항상 설치.
 - 장치 호환 ID로만 맞는 범용 INF(`PCI\CC_0604` 등)는 정상 동작 중인 장치에는 설치하지 않는다.
+- 제조사 정보가 없는 범용 ID(`*PNP0A08`, `HID_DEVICE_UP:FF00_U:0001`, `\CC_`, `\CLASS_`)로 맞으면 날짜·버전만으로는 바꾸지 않는다.
+  상관없는 제조사 INF들이 같은 ID를 적어 두고, Windows 기본 드라이버 날짜가 2006-06-21이라 "더 새로움"이 의미가 없기 때문.
+- 이유 끝에 `[matched <맞은 장치 ID>; current <지금 드라이버의 MatchingDeviceId>]`를 붙여 판단 근거를 보여 준다.
 - 서명 순위(WHQL 여부)는 보지 않는다. Windows는 서명 점수도 따지므로 결과가 다를 수 있다.
 - `list`가 장치별 선택(+ 설치 / - 유지)과 이유를 보여 준다. 레지스트리 읽기는 관리자 권한이 필요 없다.
 
