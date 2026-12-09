@@ -21,7 +21,8 @@ namespace DrvInstaller
         {
             Console.WriteLine("drvinst - basic driver installer");
             Console.WriteLine("  drvinst scan [/problem]     list PnP devices + hardware IDs");
-            Console.WriteLine("  drvinst install <folder|.zip|.7z|.wim>   install matching drivers (admin)");
+            Console.WriteLine("  drvinst install [/all] <folder|.zip|.7z|.wim>   install matching drivers (admin)");
+            Console.WriteLine("      /all = extract the whole archive instead of only matching drivers");
         }
 
         static int CmdScan(string[] a)
@@ -44,16 +45,17 @@ namespace DrvInstaller
 
         static int CmdInstall(string[] a)
         {
-            if (a.Length < 1) { Console.WriteLine("usage: drvinst install <folder|.zip|.7z|.wim>"); return 1; }
+            bool all = a.Any(x => x.Equals("/all", StringComparison.OrdinalIgnoreCase));
+            string src = a.FirstOrDefault(x => !x.StartsWith("/"));
+            if (src == null) { Console.WriteLine("usage: drvinst install [/all] <folder|.zip|.7z|.wim>"); return 1; }
             if (!DriverService.IsAdmin())
             {
                 Console.WriteLine("ERROR: driver install requires Administrator. Re-run elevated.");
                 return 2;
             }
-            string src = a[0];
-            Console.WriteLine("Installing matching drivers from: " + src);
+            Console.WriteLine("Installing matching drivers from: " + src + (all ? " (/all)" : ""));
             string output;
-            int rc = DriverService.InstallFrom(src, out output);
+            int rc = DriverService.InstallFrom(src, all, out output);
             Console.WriteLine(output);
             Console.WriteLine("--- pnputil exit code " + rc + " ---");
             return rc;
