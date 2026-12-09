@@ -1,0 +1,8 @@
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
+
+# build output — regenerable via build.cmd
+/bin/
+
+# local, machine-specific Claude Code settings
+/.claude/settings.local.json
