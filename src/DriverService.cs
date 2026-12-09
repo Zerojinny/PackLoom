@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Management;
 using System.Security.Principal;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace DrvInstaller
@@ -102,11 +104,16 @@ namespace DrvInstaller
             if (!File.Exists(path))
                 throw new FileNotFoundException("path not found: " + path);
 
-            string temp = Path.Combine(Path.GetTempPath(), "drvinst_" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(temp);
+            string temp = NewTempDir("drvinst_");
             try
             {
                 ExtractForInstall(path, temp, all);
+                if (!Directory.EnumerateFiles(temp, "*.inf", SearchOption.AllDirectories).Any())
+                {
+                    output = all ? "No .inf found in this source."
+                                 : "No driver in this source matches this PC's hardware (try /all).";
+                    return 0;
+                }
                 return Install(temp, out output);
             }
             finally
@@ -146,29 +153,79 @@ namespace DrvInstaller
             }
         }
 
-        // Read each .inf entry in the zip, keep the directories whose INF matches this
-        // PC, then extract only entries under those directories. No external tools.
+        // INFs in a source (folder, .zip, or .7z with 7z.exe) that match this PC, as paths
+        // relative to the source root with '/' separators. anyInf tells "no INF at all"
+        // (e.g. nested archives) apart from "none match". Used by preview and extraction.
+        public static List<string> ListMatchingInfs(string path, HwidSet present, out bool anyInf)
+        {
+            var hits = new List<string>();
+            anyInf = false;
+            if (Directory.Exists(path))
+            {
+                string root = Path.GetFullPath(path).TrimEnd('\\');
+                foreach (var inf in Directory.EnumerateFiles(root, "*.inf", SearchOption.AllDirectories))
+                {
+                    if (!inf.EndsWith(".inf", StringComparison.OrdinalIgnoreCase)) continue; // *.inf also hits .info
+                    anyInf = true;
+                    if (present.InfMatches(File.ReadAllText(inf)))
+                        hits.Add(inf.Substring(root.Length + 1).Replace('\\', '/'));
+                }
+                return hits;
+            }
+            if (!File.Exists(path))
+                throw new FileNotFoundException("path not found: " + path);
+            switch (Path.GetExtension(path).ToLowerInvariant())
+            {
+                case ".zip":
+                    using (var za = ZipFile.OpenRead(path))
+                        foreach (var e in za.Entries)
+                        {
+                            if (!e.FullName.EndsWith(".inf", StringComparison.OrdinalIgnoreCase)) continue;
+                            anyInf = true;
+                            string text;
+                            using (var r = new StreamReader(e.Open())) text = r.ReadToEnd();
+                            if (present.InfMatches(text))
+                                hits.Add(e.FullName.Replace('\\', '/')); // .NET Framework may write '\'
+                        }
+                    return hits;
+                case ".7z":
+                    string sevenZip = Find7z();
+                    if (sevenZip == null)
+                        throw new NotSupportedException("listing a .7z needs 7-Zip (7z.exe); install with /all instead");
+                    string tmp = NewTempDir("drvinst_inf_");
+                    try
+                    {
+                        RunOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -r \"*.inf\" -y", path, tmp));
+                        return ListMatchingInfs(tmp, present, out anyInf);
+                    }
+                    finally
+                    {
+                        try { Directory.Delete(tmp, true); } catch { }
+                    }
+                default:
+                    throw new NotSupportedException("can't list INFs inside " + Path.GetExtension(path)
+                                                    + " without extracting it; install with /all instead");
+            }
+        }
+
+        // Directories (with trailing '/', "" = root) that hold the given INF paths.
+        static HashSet<string> MatchDirs(IEnumerable<string> infs)
+        {
+            return new HashSet<string>(infs.Select(ZipDir), StringComparer.OrdinalIgnoreCase);
+        }
+
+        // Keep the directories whose INF matches this PC, then extract only entries
+        // under those directories. No external tools.
         static void ExtractZipMatching(string archive, string dest, HwidSet present)
         {
+            bool anyInf;
+            var dirs = MatchDirs(ListMatchingInfs(archive, present, out anyInf));
             using (var za = ZipFile.OpenRead(archive))
             {
-                var keepDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                bool anyInf = false, rootMatched = false;
-                foreach (var e in za.Entries)
-                {
-                    if (!e.FullName.EndsWith(".inf", StringComparison.OrdinalIgnoreCase)) continue;
-                    anyInf = true;
-                    string text;
-                    using (var r = new StreamReader(e.Open())) text = r.ReadToEnd();
-                    if (!present.InfMatches(text)) continue;
-                    string dir = ZipDir(e.FullName.Replace('\\', '/'));
-                    if (dir.Length == 0) rootMatched = true; else keepDirs.Add(dir);
-                }
-                if (!anyInf) { ExtractAllEntries(za, dest, _ => true); return; }
-                if (rootMatched) { ExtractAllEntries(za, dest, _ => true); return; }
-                if (keepDirs.Count == 0) return; // nothing matches -> install nothing
+                if (!anyInf || dirs.Contains("")) { ExtractAllEntries(za, dest, _ => true); return; }
+                if (dirs.Count == 0) return; // nothing matches -> install nothing
                 ExtractAllEntries(za, dest,
-                    name => keepDirs.Any(d => name.StartsWith(d, StringComparison.OrdinalIgnoreCase)));
+                    name => dirs.Any(d => name.StartsWith(d, StringComparison.OrdinalIgnoreCase)));
             }
         }
 
@@ -192,27 +249,21 @@ namespace DrvInstaller
         // find the matching driver folders, then extract only those folders.
         static void Extract7zMatching(string archive, string dest, HwidSet present)
         {
-            string sevenZip = Find7z();
-            string infTmp = Path.Combine(dest, "__inf__");
-            Directory.CreateDirectory(infTmp);
-            RunOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -r \"*.inf\" -y", archive, infTmp));
+            bool anyInf;
+            var dirs = MatchDirs(ListMatchingInfs(archive, present, out anyInf));
+            if (!anyInf || dirs.Contains("")) { Extract(archive, dest); return; }
+            if (dirs.Count == 0) return; // nothing matches -> install nothing
 
-            var keepDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            bool anyInf = false, rootMatched = false;
-            foreach (var inf in Directory.GetFiles(infTmp, "*.inf", SearchOption.AllDirectories))
-            {
-                anyInf = true;
-                if (!present.InfMatches(File.ReadAllText(inf))) continue;
-                string dir = Path.GetDirectoryName(inf.Substring(infTmp.Length).TrimStart('\\'));
-                if (string.IsNullOrEmpty(dir)) rootMatched = true; else keepDirs.Add(dir);
-            }
-            Directory.Delete(infTmp, true);
+            var includes = string.Join(" ", dirs.Select(d =>
+                string.Format("-ir!\"{0}\\*\"", d.TrimEnd('/').Replace('/', '\\'))));
+            RunOrThrow(Find7z(), string.Format("x \"{0}\" -o\"{1}\" -y {2}", archive, dest, includes));
+        }
 
-            if (!anyInf || rootMatched) { Extract(archive, dest); return; }
-            if (keepDirs.Count == 0) return; // nothing matches -> install nothing
-
-            var includes = string.Join(" ", keepDirs.Select(d => string.Format("-ir!\"{0}\\*\"", d)));
-            RunOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -y {2}", archive, dest, includes));
+        static string NewTempDir(string prefix)
+        {
+            string d = Path.Combine(Path.GetTempPath(), prefix + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(d);
+            return d;
         }
 
         // Directory part of a zip entry path (forward slashes), "" for a root entry.
@@ -276,9 +327,15 @@ namespace DrvInstaller
             psi.RedirectStandardError = true;
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
+            // Console tools write in the OEM code page; without this a GUI host (no
+            // console) decodes Korean output as mojibake.
+            var oem = Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
+            psi.StandardOutputEncoding = oem;
+            psi.StandardErrorEncoding = oem;
             using (var p = Process.Start(psi))
             {
-                output = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+                var err = p.StandardError.ReadToEndAsync(); // read both at once: a full stderr pipe would block
+                output = p.StandardOutput.ReadToEnd() + err.Result;
                 p.WaitForExit();
                 return p.ExitCode;
             }
@@ -312,11 +369,18 @@ namespace DrvInstaller
                 File.WriteAllText(Path.Combine(src, "good", "g.inf"), "x=PCI\\VEN_1234&DEV_5678");
                 File.WriteAllText(Path.Combine(src, "other", "o.inf"), "x=PCI\\VEN_AAAA&DEV_BBBB");
                 ZipFile.CreateFromDirectory(src, zip);
+                bool anyInf;
+                foreach (var source in new[] { src, zip })
+                {
+                    var hits = ListMatchingInfs(source, present, out anyInf);
+                    if (!anyInf || hits.Count != 1 || hits[0] != "good/g.inf")
+                    { msg = "selftest FAIL: preview listed [" + string.Join(", ", hits) + "] for " + source; return false; }
+                }
                 Directory.CreateDirectory(dest);
                 ExtractZipMatching(zip, dest, present);
                 bool ok = File.Exists(Path.Combine(dest, "good", "g.inf"))
                        && !Directory.Exists(Path.Combine(dest, "other"));
-                msg = ok ? "selftest OK: matcher + zip selective extract"
+                msg = ok ? "selftest OK: matcher + preview (folder, zip) + zip selective extract"
                          : "selftest FAIL: wrong folders extracted";
                 return ok;
             }

@@ -8,12 +8,21 @@ namespace DrvInstaller
         static int Main(string[] args)
         {
             if (args.Length == 0) { Usage(); return 1; }
-            switch (args[0].ToLowerInvariant())
+            try
             {
-                case "scan":     return CmdScan(args.Skip(1).ToArray());
-                case "install":  return CmdInstall(args.Skip(1).ToArray());
-                case "selftest": { string m; bool ok = DriverService.SelfTest(out m); Console.WriteLine(m); return ok ? 0 : 1; }
-                default:         Usage(); return 1;
+                switch (args[0].ToLowerInvariant())
+                {
+                    case "scan":     return CmdScan(args.Skip(1).ToArray());
+                    case "list":     return CmdList(args.Skip(1).ToArray());
+                    case "install":  return CmdInstall(args.Skip(1).ToArray());
+                    case "selftest": { string m; bool ok = DriverService.SelfTest(out m); Console.WriteLine(m); return ok ? 0 : 1; }
+                    default:         Usage(); return 1;
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("ERROR: " + ex.Message);
+                return 2;
             }
         }
 
@@ -21,6 +30,7 @@ namespace DrvInstaller
         {
             Console.WriteLine("drvinst - basic driver installer");
             Console.WriteLine("  drvinst scan [/problem]     list PnP devices + hardware IDs");
+            Console.WriteLine("  drvinst list <folder|.zip|.7z>   show INFs matching this PC (no install)");
             Console.WriteLine("  drvinst install [/all] <folder|.zip|.7z|.wim>   install matching drivers (admin)");
             Console.WriteLine("      /all = extract the whole archive instead of only matching drivers");
         }
@@ -43,6 +53,18 @@ namespace DrvInstaller
             return 0;
         }
 
+        static int CmdList(string[] a)
+        {
+            string src = a.FirstOrDefault(x => !x.StartsWith("/"));
+            if (src == null) { Console.WriteLine("usage: drvinst list <folder|.zip|.7z>"); return 1; }
+            bool anyInf;
+            var hits = DriverService.ListMatchingInfs(src, DriverService.PresentHardwareIds(), out anyInf);
+            foreach (var h in hits) Console.WriteLine(h);
+            Console.WriteLine(string.Format("--- {0} matching INF(s){1} ---",
+                hits.Count, anyInf ? "" : "; no .inf in source"));
+            return 0;
+        }
+
         static int CmdInstall(string[] a)
         {
             bool all = a.Any(x => x.Equals("/all", StringComparison.OrdinalIgnoreCase));
@@ -57,7 +79,7 @@ namespace DrvInstaller
             string output;
             int rc = DriverService.InstallFrom(src, all, out output);
             Console.WriteLine(output);
-            Console.WriteLine("--- pnputil exit code " + rc + " ---");
+            Console.WriteLine("--- exit code " + rc + " ---");
             return rc;
         }
     }
