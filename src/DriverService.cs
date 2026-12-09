@@ -6,9 +6,11 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Management;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.Win32;
 
 namespace DrvInstaller
 {
@@ -23,35 +25,194 @@ namespace DrvInstaller
         public bool HasProblem { get { return ErrorCode != 0; } }
     }
 
+    // The Windows an INF is matched against: decides which [Manufacturer] decoration
+    // (NTamd64.10.0...19041 etc.) applies, the same way Windows picks one.
+    public sealed class TargetOs
+    {
+        public readonly string Arch;      // "amd64", "arm64", "x86" (INF decoration spelling)
+        public readonly int Major, Minor, Build, ProductType; // ProductType 1=workstation, 2=DC, 3=server
+
+        public TargetOs(string arch, int major, int minor, int build, int productType)
+        {
+            Arch = arch; Major = major; Minor = minor; Build = build; ProductType = productType;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct OsVersionInfoEx
+        {
+            public int Size, Major, Minor, Build, PlatformId;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string CsdVersion;
+            public ushort SpMajor, SpMinor, SuiteMask;
+            public byte ProductType, Reserved;
+        }
+
+        [DllImport("ntdll.dll")]
+        static extern int RtlGetVersion(ref OsVersionInfoEx v);
+
+        // RtlGetVersion, because Environment.OSVersion reports Windows 10/11 as 6.2 to an
+        // unmanifested .NET Framework app. The registry holds the *native* architecture
+        // (an x64 build runs emulated on ARM64, where the process itself would say AMD64).
+        public static TargetOs Current()
+        {
+            var v = new OsVersionInfoEx { Size = Marshal.SizeOf(typeof(OsVersionInfoEx)) };
+            RtlGetVersion(ref v);
+            string native = (Registry.GetValue(
+                @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+                "PROCESSOR_ARCHITECTURE", "AMD64") as string ?? "AMD64").ToLowerInvariant();
+            return new TargetOs(native, v.Major, v.Minor, v.Build, v.ProductType);
+        }
+
+        public override string ToString()
+        {
+            return string.Format("{0} {1}.{2}.{3} {4}", Arch, Major, Minor, Build,
+                                 ProductType == 1 ? "workstation" : "server");
+        }
+
+        // The decoration Windows would use for one [Manufacturer] entry, or null if none
+        // applies. Format: nt[arch][.major[.minor[.productType[.suiteMask[.build]]]]].
+        public string BestDecoration(IEnumerable<string> decorations)
+        {
+            string best = null;
+            long bestKey = -1;
+            foreach (var d in decorations)
+            {
+                long key = Rank(d);
+                if (key > bestKey) { best = d; bestKey = key; }
+            }
+            return best;
+        }
+
+        // -1 if the decoration doesn't apply; otherwise higher = Windows prefers it
+        // (highest OS version, then build, then the more specific one).
+        long Rank(string decoration)
+        {
+            string[] p = decoration.Split('.');
+            string head = p[0].Trim().ToLowerInvariant();
+            if (!head.StartsWith("nt")) return -1;
+            string arch = head.Substring(2);
+            // Since Windows Server 2003 SP1 a non-x86 system needs the architecture spelled out.
+            if (arch.Length == 0 ? Arch != "x86" : arch != Arch) return -1;
+            int major = Field(p, 1), minor = Field(p, 2), productType = Field(p, 3), build = Field(p, 5);
+            if (major > Major || (major == Major && minor > Minor)) return -1;
+            if (build > Build) return -1;
+            if (productType != 0 && productType != ProductType) return -1;
+            return ((long)major << 44) | ((long)minor << 36) | ((long)build << 4)
+                 | (arch.Length > 0 ? 2L : 0) | (productType != 0 ? 1L : 0);
+        }
+
+        // A numeric decoration field (decimal or 0x hex); 0 when absent.
+        static int Field(string[] p, int i)
+        {
+            if (p.Length <= i) return 0;
+            string s = p[i].Trim();
+            int n;
+            if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                return int.TryParse(s.Substring(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out n) ? n : 0;
+            return int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out n) ? n : 0;
+        }
+    }
+
     // The set of hardware/compatible IDs present on this PC, used to decide which
     // INFs in an archive are worth extracting. pnputil still does the authoritative
     // match at install time, so this only gates extraction (over-including is safe).
     public sealed class HwidSet
     {
-        // INF model-section lines list hardware/compatible IDs like PCI\VEN_10DE&DEV_1C82.
-        static readonly Regex InfId =
-            new Regex(@"[A-Za-z0-9]{2,8}\\[A-Za-z0-9&_.\-]{3,}", RegexOptions.Compiled);
-
         readonly HashSet<string> _ids;
-        HwidSet(HashSet<string> ids) { _ids = ids; }
+        public readonly TargetOs Os;
+        HwidSet(HashSet<string> ids, TargetOs os) { _ids = ids; Os = os; }
 
         public static HwidSet FromIds(IEnumerable<string> ids)
+        {
+            return FromIds(ids, TargetOs.Current());
+        }
+
+        public static HwidSet FromIds(IEnumerable<string> ids, TargetOs os)
         {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var id in ids)
                 if (!string.IsNullOrEmpty(id)) set.Add(id);
-            return new HwidSet(set);
+            return new HwidSet(set, os);
         }
 
-        // True if any ID the INF text lists is present on this PC. A device enumerates
-        // its less-specific IDs too, so an exact (case-insensitive) match covers the
-        // same cases Windows' own match does. Coarse by design: it only picks what to
-        // extract. shortcut: misses non-backslash IDs (e.g. *PNP0C0A); use /all to force.
+        // True if a models section that applies to this OS lists an ID present on this PC.
+        // Like Windows: each [Manufacturer] entry uses only its best decoration for this
+        // OS (NTx86 and too-new sections are skipped), and IDs are fields 2+ of the model
+        // lines. A device enumerates its less-specific IDs too, so exact matching covers
+        // Windows' own match.
         public bool InfMatches(string infText)
         {
-            foreach (Match m in InfId.Matches(infText))
-                if (_ids.Contains(m.Value)) return true;
+            var sections = Inf.ReadSections(infText);
+            List<string> manufacturers;
+            if (!sections.TryGetValue("Manufacturer", out manufacturers)) return false;
+            foreach (var entry in manufacturers)
+            {
+                string[] f = Inf.Fields(Inf.Value(entry));
+                if (f.Length == 0 || f[0].Length == 0) continue;
+                string decoration = Os.BestDecoration(f.Skip(1));
+                string models = decoration != null ? f[0] + "." + decoration
+                              : Os.Arch == "x86" ? f[0] : null;   // undecorated = x86 only
+                List<string> lines;
+                if (models == null || !sections.TryGetValue(models, out lines)) continue;
+                foreach (var line in lines)
+                {
+                    if (line.IndexOf('=') < 0) continue;
+                    string[] ids = Inf.Fields(Inf.Value(line));  // install-section, hw-id, compatible-ids...
+                    for (int i = 1; i < ids.Length; i++)
+                        if (_ids.Contains(ids[i])) return true;
+                }
+            }
             return false;
+        }
+    }
+
+    // Just enough INF syntax for the matcher: sections, ';' comments, '\' continuations.
+    static class Inf
+    {
+        // Section name (case-insensitive) -> its lines; repeated sections are merged, as Windows does.
+        public static Dictionary<string, List<string>> ReadSections(string text)
+        {
+            var sections = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            List<string> current = null;
+            string pending = "";
+            foreach (var raw in text.Split('\n'))
+            {
+                string line = (pending + StripComment(raw)).Trim();
+                pending = "";
+                if (line.EndsWith("\\")) { pending = line.Substring(0, line.Length - 1); continue; }
+                if (line.Length == 0) continue;
+                if (line[0] == '[')
+                {
+                    int end = line.IndexOf(']');
+                    string name = (end > 0 ? line.Substring(1, end - 1) : line.Substring(1)).Trim();
+                    if (!sections.TryGetValue(name, out current)) sections[name] = current = new List<string>();
+                    continue;
+                }
+                if (current != null) current.Add(line);
+            }
+            return sections;
+        }
+
+        // Right side of "key = value", or the whole line when there is no '='.
+        public static string Value(string line)
+        {
+            int eq = line.IndexOf('=');
+            return eq < 0 ? line : line.Substring(eq + 1);
+        }
+
+        public static string[] Fields(string value)
+        {
+            return value.Split(',').Select(s => s.Trim().Trim('"').Trim()).ToArray();
+        }
+
+        static string StripComment(string s)
+        {
+            bool quoted = false;
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (s[i] == '"') quoted = !quoted;
+                else if (s[i] == ';' && !quoted) return s.Substring(0, i);
+            }
+            return s;
         }
     }
 
@@ -408,15 +569,40 @@ namespace DrvInstaller
                 throw new Exception(string.Format("{0} failed (exit {1}): {2}", exe, rc, output));
         }
 
-        // Self-check with no admin/hardware: (1) HWID matcher picks the right INF,
-        // (2) zip selective extraction keeps the matching folder and drops the rest.
+        // A minimal INF: one [Manufacturer] entry with the given decorations, plus models sections.
+        static string TestInf(string decorations, params string[] sections)
+        {
+            return "[Version]\r\nSignature=\"$WINDOWS NT$\"\r\n[Manufacturer]\r\n%Mfg%=Dev" + decorations
+                 + "\r\n" + string.Join("\r\n", sections) + "\r\n";
+        }
+
+        // Self-check with no admin/hardware: (1) HWID matcher and INF decorations,
+        // (2) zip/wim selective extraction keeps the matching folder and drops the rest.
         public static bool SelfTest(out string msg)
         {
-            var present = HwidSet.FromIds(new[] { "PCI\\VEN_1234&DEV_5678" });
-            if (!present.InfMatches("[Models]\n%d%=Sec, PCI\\VEN_1234&DEV_5678\n"))
-            { msg = "selftest FAIL: matcher missed a present ID"; return false; }
-            if (present.InfMatches("[Models]\n%d%=Sec, PCI\\VEN_AAAA&DEV_BBBB\n"))
-            { msg = "selftest FAIL: matcher matched an absent ID"; return false; }
+            const string Id = "PCI\\VEN_1234&DEV_5678";
+            var os = new TargetOs("amd64", 10, 0, 19045, 1);   // fixed, so the result doesn't depend on this PC
+            var present = HwidSet.FromIds(new[] { Id, "*PNP0C0A" }, os);
+            var cases = new[]
+            {
+                Tuple.Create("present ID, NTamd64", TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, " + Id), true),
+                Tuple.Create("absent ID", TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, PCI\\VEN_AAAA&DEV_BBBB"), false),
+                Tuple.Create("ID without backslash", TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst,*PNP0C0A"), true),
+                Tuple.Create("x86-only section", TestInf(",NTx86", "[Dev.NTx86]", "%D%=Inst, " + Id), false),
+                Tuple.Create("undecorated section on amd64", TestInf("", "[Dev]", "%D%=Inst, " + Id), false),
+                Tuple.Create("section for a newer build", TestInf(",NTamd64.10.0...99999", "[Dev.NTamd64.10.0...99999]", "%D%=Inst, " + Id), false),
+                Tuple.Create("server-only section", TestInf(",NTamd64.10.0.3", "[Dev.NTamd64.10.0.3]", "%D%=Inst, " + Id), false),
+                // Windows uses only the best decoration: 10.0 beats plain NTamd64, so the ID
+                // listed only under plain NTamd64 must not count.
+                Tuple.Create("best decoration only", TestInf(",NTamd64,NTamd64.10.0",
+                    "[Dev.NTamd64]", "%D%=Inst, " + Id, "[Dev.NTamd64.10.0]", "%D%=Inst, PCI\\VEN_AAAA&DEV_BBBB"), false),
+                Tuple.Create("too-new decoration falls back", TestInf(",NTamd64,NTamd64.10.0...99999",
+                    "[Dev.NTamd64]", "%D%=Inst, " + Id, "[Dev.NTamd64.10.0...99999]", "%D%=Inst, PCI\\VEN_AAAA&DEV_BBBB"), true),
+                Tuple.Create("comment and continuation", TestInf(",NTamd64 ; c", "[Dev.NTamd64]", "%D%=Inst, \\\r\n  " + Id + " ; c"), true),
+            };
+            foreach (var c in cases)
+                if (present.InfMatches(c.Item2) != c.Item3)
+                { msg = "selftest FAIL: matcher case '" + c.Item1 + "'"; return false; }
 
             int img;
             foreach (var c in new[] {
@@ -434,8 +620,8 @@ namespace DrvInstaller
             {
                 Directory.CreateDirectory(Path.Combine(src, "good"));
                 Directory.CreateDirectory(Path.Combine(src, "other"));
-                File.WriteAllText(Path.Combine(src, "good", "g.inf"), "x=PCI\\VEN_1234&DEV_5678");
-                File.WriteAllText(Path.Combine(src, "other", "o.inf"), "x=PCI\\VEN_AAAA&DEV_BBBB");
+                File.WriteAllText(Path.Combine(src, "good", "g.inf"), TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, " + Id));
+                File.WriteAllText(Path.Combine(src, "other", "o.inf"), TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, PCI\\VEN_AAAA&DEV_BBBB"));
                 ZipFile.CreateFromDirectory(src, zip);
                 bool anyInf;
                 foreach (var source in new[] { src, zip })

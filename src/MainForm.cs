@@ -185,7 +185,7 @@ namespace DrvInstaller
                     anyInf = a;
                     return h;
                 });
-                Log(string.Format("[미리보기] {0}", src));
+                Log(string.Format("[미리보기] {0}  (기준: {1})", src, present.Os));
                 foreach (var h in hits) Log("  " + h);
                 string summary = !anyInf ? "이 소스에 .inf가 없습니다"
                                : hits.Count == 0 ? "이 PC 하드웨어에 맞는 드라이버가 없습니다"

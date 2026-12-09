@@ -59,10 +59,11 @@ namespace DrvInstaller
             string src = a.FirstOrDefault(x => !x.StartsWith("/"));
             if (src == null) { Console.WriteLine("usage: drvinst list <folder|.zip|.7z|.wim[:N]>"); return 1; }
             bool anyInf;
-            var hits = DriverService.ListMatchingInfs(src, DriverService.PresentHardwareIds(), out anyInf);
+            var present = DriverService.PresentHardwareIds();
+            var hits = DriverService.ListMatchingInfs(src, present, out anyInf);
             foreach (var h in hits) Console.WriteLine(h);
-            Console.WriteLine(string.Format("--- {0} matching INF(s){1} ---",
-                hits.Count, anyInf ? "" : "; no .inf in source"));
+            Console.WriteLine(string.Format("--- {0} matching INF(s) for {1}{2} ---",
+                hits.Count, present.Os, anyInf ? "" : "; no .inf in source"));
             return 0;
         }
 
