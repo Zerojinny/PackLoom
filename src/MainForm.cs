@@ -198,15 +198,17 @@ namespace DrvInstaller
                 var present = PresentIds();
                 bool anyInf = false;
                 int matching = 0;
+                var errors = new List<string>();
                 var choices = await Task.Run(() =>
                 {
                     bool a;
-                    var h = DriverService.ListMatchingInfs(src, present, out a);
+                    var h = DriverService.ListMatchingInfs(src, present, out a, errors);
                     anyInf = a;
                     matching = h.Count;
                     return DriverService.ChooseDrivers(present.Devices, h);
                 });
                 Log(string.Format("[미리보기] {0}  (기준: {1})", src, present.Os));
+                foreach (var e in errors) Log("  건너뜀(읽을 수 없는 팩): " + e);
                 foreach (var c in choices.OrderBy(c => !c.Install).ThenBy(c => c.Inf.Path))
                     Log(string.Format("  {0} {1}\r\n      ← {2}: {3}", c.Install ? "설치" : "유지", c.Inf, c.Device.Name.Trim(), c.Reason));
                 int infs = choices.Where(c => c.Install).Select(c => c.Inf.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();

@@ -35,6 +35,7 @@ namespace DrvInstaller
             Console.WriteLine("      default: the best INF per device, only if better than its current driver");
             Console.WriteLine("      /all = add every INF in the source (whole archive) and let Windows pick");
             Console.WriteLine("      .wim:N = use WIM image N (default 1); .7z/.wim need 7-Zip to pick files");
+            Console.WriteLine("  a folder also takes every .zip/.7z/.wim inside it (subfolders too, WIM image 1)");
         }
 
         static int CmdScan(string[] a)
@@ -61,7 +62,9 @@ namespace DrvInstaller
             if (src == null) { Console.WriteLine("usage: drvinst list <folder|.zip|.7z|.wim[:N]>"); return 1; }
             bool anyInf;
             var present = DriverService.PresentHardwareIds();
-            var hits = DriverService.ListMatchingInfs(src, present, out anyInf);
+            var errors = new System.Collections.Generic.List<string>();
+            var hits = DriverService.ListMatchingInfs(src, present, out anyInf, errors);
+            foreach (var e in errors) Console.WriteLine("skipped: " + e);
             var choices = DriverService.ChooseDrivers(present.Devices, hits);
             // "+" = would be installed, "-" = best in the source but not better than the current driver.
             foreach (var c in choices.OrderBy(c => !c.Install).ThenBy(c => c.Inf.Path))

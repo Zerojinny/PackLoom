@@ -454,34 +454,31 @@ namespace DrvInstaller
             try
             {
                 string folder = path;
-                bool archive = !Directory.Exists(path);
-                if (archive && (all || !CanPickFiles(path)))
+                if (!Directory.Exists(path) && (all || !CanPickFiles(path)))
                 {   // whole archive: /all, or a .7z/.wim with no 7-Zip to pick files with
                     temp = NewTempDir("drvinst_");
                     Extract(path, temp);
                     folder = temp;
-                    archive = false;
                 }
-                if (all) return Install(folder, out output);
+                if (all) return InstallAll(folder, out output);
 
                 var present = PresentHardwareIds();
                 bool anyInf;
-                var choices = ChooseDrivers(present.Devices, ListMatchingInfs(folder, present, out anyInf));
+                var errors = new List<string>();
+                var choices = ChooseDrivers(present.Devices, ListMatchingInfs(folder, present, out anyInf, errors));
                 var infs = choices.Where(c => c.Install).Select(c => c.Inf.Path)
                                   .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                string skipped = string.Concat(errors.Select(e => "skipped: " + e + Environment.NewLine));
                 if (infs.Count == 0)
                 {
-                    output = !anyInf ? "No .inf found in this source."
+                    output = skipped + (!anyInf ? "No .inf found in this source."
                            : choices.Count == 0 ? "No driver in this source matches this PC's hardware."
-                           : "Nothing to install: this PC already has the same or better drivers (try /all).";
+                           : "Nothing to install: this PC already has the same or better drivers (try /all).");
                     return 0;
                 }
-                if (archive)
-                {
-                    temp = NewTempDir("drvinst_");
-                    folder = ExtractDirs(path, MatchDirs(infs), temp);
-                }
-                return InstallInfs(folder, infs, out output);
+                int rc = InstallSelected(folder, infs, out output);
+                output = skipped + output;
+                return rc;
             }
             finally
             {
@@ -490,28 +487,70 @@ namespace DrvInstaller
             }
         }
 
+        // /all from a folder: its loose INFs (pnputil /subdirs) and every pack file in it, each
+        // extracted whole. Returns the worst exit code.
+        static int InstallAll(string folder, out string output)
+        {
+            var sb = new StringBuilder();
+            int worst = 0;
+            string o;
+            if (Directory.EnumerateFiles(folder, "*.inf", SearchOption.AllDirectories).Any())
+            {
+                worst = Worse(worst, Install(folder, out o));
+                sb.AppendLine(o.TrimEnd());
+            }
+            foreach (var pack in PackFiles(folder))
+            {
+                string temp = NewTempDir("drvinst_");
+                try
+                {
+                    Extract(pack, temp);
+                    sb.AppendLine("== " + pack);
+                    worst = Worse(worst, Install(temp, out o));
+                    sb.AppendLine(o.TrimEnd());
+                }
+                catch (Exception ex) { sb.AppendLine("skipped: " + pack + ": " + ex.Message); }
+                finally { try { Directory.Delete(temp, true); } catch { } }
+            }
+            output = sb.Length > 0 ? sb.ToString() : "No .inf found in this source.";
+            return worst;
+        }
+
         // Install just the given INFs (paths as ListMatchingInfs returns them), e.g. those the
-        // user ticked in the GUI. From an archive only their folders are extracted.
+        // user ticked in the GUI. From an archive only their folders are extracted; from a
+        // folder, "pack.7z|dir/x.inf" entries are installed out of that pack file.
         public static int InstallSelected(string path, List<string> infs, out string output)
         {
             if (!SourceExists(path))
                 throw new FileNotFoundException("path not found: " + path);
-            string temp = null;
+            if (Directory.Exists(path))
+            {
+                var sb = new StringBuilder();
+                int worst = 0;
+                foreach (var g in infs.GroupBy(i => i.IndexOf(PackSep) < 0 ? "" : i.Substring(0, i.IndexOf(PackSep)),
+                                               StringComparer.OrdinalIgnoreCase))
+                {
+                    string o;
+                    var inner = g.Select(i => i.Substring(g.Key.Length == 0 ? 0 : g.Key.Length + 1)).ToList();
+                    worst = Worse(worst, g.Key.Length == 0 ? InstallInfs(path, inner, out o)
+                                       : InstallSelected(Path.Combine(path, g.Key.Replace('/', '\\')), inner, out o));
+                    if (g.Key.Length > 0) sb.AppendLine("== pack " + g.Key);
+                    sb.Append(o);
+                }
+                output = sb.ToString();
+                return worst;
+            }
+            string temp = NewTempDir("drvinst_");
             try
             {
-                string folder = path;
-                if (!Directory.Exists(path))
-                {
-                    temp = NewTempDir("drvinst_");
-                    if (CanPickFiles(path)) folder = ExtractDirs(path, MatchDirs(infs), temp);
-                    else { Extract(path, temp); folder = temp; }
-                }
+                string folder = temp;
+                if (CanPickFiles(path)) folder = ExtractDirs(path, MatchDirs(infs), temp);
+                else Extract(path, temp);
                 return InstallInfs(folder, infs, out output);
             }
             finally
             {
-                if (temp != null)
-                    try { Directory.Delete(temp, true); } catch { /* temp cleanup is best-effort */ }
+                try { Directory.Delete(temp, true); } catch { /* temp cleanup is best-effort */ }
             }
         }
 
@@ -526,11 +565,29 @@ namespace DrvInstaller
                 int rc = Run("pnputil.exe", string.Format("/add-driver \"{0}\" /install",
                              Path.Combine(root, rel.Replace('/', '\\'))), out o);
                 sb.AppendLine(string.Format("== {0} (exit {1})", rel, rc)).AppendLine(o.TrimEnd());
-                if (rc == 3010) { if (worst == 0) worst = rc; }                 // reboot needed
-                else if (rc != 0 && (worst == 0 || worst == 3010)) worst = rc;  // first real failure wins
+                worst = Worse(worst, rc);
             }
             output = sb.ToString();
             return worst;
+        }
+
+        // The exit code to report: 3010 (reboot needed) over 0, the first real failure over both.
+        static int Worse(int worst, int rc)
+        {
+            if (rc == 3010) return worst == 0 ? rc : worst;
+            return rc != 0 && (worst == 0 || worst == 3010) ? rc : worst;
+        }
+
+        // Separates a pack file from the INF inside it in a folder source's paths
+        // ("DP_Chipset.7z|AMD/x.inf"): '|' can't occur in a Windows file name.
+        public const char PackSep = '|';
+
+        // Driver pack files in a folder and its subfolders.
+        static List<string> PackFiles(string folder)
+        {
+            return Directory.EnumerateFiles(folder, "*.*", SearchOption.AllDirectories)
+                .Where(f => new[] { ".zip", ".7z", ".wim" }.Contains(Path.GetExtension(f).ToLowerInvariant()))
+                .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         // ---- choosing one driver per device ----
@@ -693,6 +750,14 @@ namespace DrvInstaller
         // separators. anyInf tells "no INF at all" (e.g. nested archives) apart from "none match".
         public static List<InfCandidate> ListMatchingInfs(string path, HwidSet present, out bool anyInf)
         {
+            return ListMatchingInfs(path, present, out anyInf, null);
+        }
+
+        // A folder source also takes every pack file (.zip/.7z/.wim, image 1) in it: their INFs
+        // come back as "pack.7z|dir/x.inf". A pack that can't be read goes to errors (when
+        // given) instead of failing the whole folder.
+        public static List<InfCandidate> ListMatchingInfs(string path, HwidSet present, out bool anyInf, List<string> errors)
+        {
             var hits = new List<InfCandidate>();
             anyInf = false;
             if (Directory.Exists(path))
@@ -707,6 +772,25 @@ namespace DrvInstaller
                     string catPath = c.Catalog == null ? null : Path.Combine(Path.GetDirectoryName(inf), c.Catalog);
                     present.SetCatalog(c, catPath != null && File.Exists(catPath) ? File.ReadAllBytes(catPath) : null);
                     hits.Add(c);
+                }
+                foreach (var pack in PackFiles(root))
+                {
+                    string rel = pack.Substring(root.Length + 1).Replace('\\', '/');
+                    try
+                    {
+                        bool a;
+                        foreach (var c in ListMatchingInfs(pack, present, out a))
+                        {
+                            c.Path = rel + PackSep + c.Path;
+                            hits.Add(c);
+                        }
+                        anyInf |= a;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (errors == null) throw;
+                        errors.Add(rel + ": " + ex.Message);
+                    }
                 }
                 return hits;
             }
@@ -1042,6 +1126,21 @@ namespace DrvInstaller
                     if (!hits[0].CatalogOk || hits[0].CatOsAttr != "2:6.1,2:10.0")
                     { msg = "selftest FAIL: catalog OSAttr read as '" + hits[0].CatOsAttr + "' from " + source; return false; }
                 }
+                // A folder of packs: the zip's INF comes back as "sub/pack.zip|good/g.inf", and an
+                // unreadable pack is reported, not fatal.
+                string packs = Path.Combine(root, "packs");
+                Directory.CreateDirectory(Path.Combine(packs, "sub"));
+                File.Copy(zip, Path.Combine(packs, "sub", "pack.zip"));
+                File.WriteAllText(Path.Combine(packs, "broken.7z"), "not an archive");
+                var packErrors = new List<string>();
+                var packHits = ListMatchingInfs(packs, present, out anyInf, packErrors);
+                if (!anyInf || packHits.Count != 1 || packHits[0].Path != "sub/pack.zip|good/g.inf" || packErrors.Count != 1)
+                {
+                    msg = "selftest FAIL: folder of packs listed [" + string.Join(", ", packHits) + "], errors "
+                        + string.Join("; ", packErrors);
+                    return false;
+                }
+
                 var dirs = MatchDirs(new[] { "good/g.inf" });
                 Directory.CreateDirectory(dest);
                 ExtractDirs(zip, dirs, dest);
@@ -1060,7 +1159,7 @@ namespace DrvInstaller
                     { msg = "selftest FAIL: wim selective extract took wrong folders"; return false; }
                     wimNote = " + wim selective extract";
                 }
-                msg = "selftest OK: matcher + one driver per device (SDIO rules) + wim:N parse + preview with catalog (folder, zip) + zip selective extract" + wimNote;
+                msg = "selftest OK: matcher + one driver per device (SDIO rules) + wim:N parse + preview with catalog (folder, zip, folder of packs) + zip selective extract" + wimNote;
                 return true;
             }
             finally
