@@ -29,6 +29,7 @@ namespace DrvInstaller
         public string MatchingId, DriverInf;
         public DateTime DriverDate = DateTime.MinValue;
         public Version DriverVersion;
+        public long CurrentRank = long.MaxValue;   // SDIO-style score of the current driver (DriverService.Score), MaxValue = unknown
     }
 
     // One INF in a source that lists an ID present on this PC, parsed for ranking.
@@ -38,6 +39,10 @@ namespace DrvInstaller
         public DateTime Date = DateTime.MinValue;   // [Version] DriverVer
         public Version Version = new Version(0, 0);
         public readonly List<string[]> Models = new List<string[]>(); // applicable model lines: install section, hardware ID, compatible IDs...
+        public readonly List<long> ModelRanks = new List<long>();     // per model line: (signature + FeatureScore) << 16, as SDIO's calc_score
+        public string Catalog;     // [Version] CatalogFile picked for this arch (SDIO pickcat), null = none
+        public string CatOsAttr;   // OSAttr of that .cat ("2:6.1,2:10.0"), null = not found
+        public bool CatalogOk;     // CatOsAttr lists this Windows version: the only drivers SDIO offers a working device
 
         public override string ToString()
         {
@@ -50,7 +55,8 @@ namespace DrvInstaller
     {
         public DeviceInfo Device;
         public InfCandidate Inf;
-        public int Score;          // Windows-style identifier score, lower = more specific (see DriverService.Score)
+        public long Score;         // SDIO-style score, lower = better (see DriverService.Score)
+        public string MatchedId;   // the device ID the score came from
         public bool Install;
         public string Reason;
     }
@@ -179,6 +185,20 @@ namespace DrvInstaller
             List<string> manufacturers;
             if (!sections.TryGetValue("Manufacturer", out manufacturers)) return null;
             var c = new InfCandidate { Path = path };
+            var ver = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            List<string> version;
+            if (sections.TryGetValue("Version", out version))
+                foreach (var line in version)
+                {
+                    int eq = line.IndexOf('=');
+                    if (eq > 0) ver[line.Substring(0, eq).Trim()] = Inf.Value(line).Trim().Trim('"');
+                }
+            Func<string, string> cat = key => { string v; return ver.TryGetValue(key, out v) && v.Length > 0 ? v : null; };
+            // SDIO calc_signature/pickcat; arm64 isn't in SDIO, it gets the same treatment by analogy.
+            string own = Os.Arch == "amd64" ? "CatalogFile.NTamd64" : Os.Arch == "arm64" ? "CatalogFile.NTarm64" : "CatalogFile.NTx86";
+            bool signed = cat("CatalogFile") != null || cat("CatalogFile.NT") != null || cat(own) != null
+                          || (Os.Arch == "amd64" && cat("CatalogFile.NTia64") != null);
+            c.Catalog = cat(own) ?? (Os.Arch == "amd64" ? cat("CatalogFile.NTx86") : null) ?? cat("CatalogFile.NT") ?? cat("CatalogFile");
             bool hit = false;
             foreach (var entry in manufacturers)
             {
@@ -197,20 +217,68 @@ namespace DrvInstaller
                     for (int i = 1; i < ids.Length && !present; i++) present = _ids.Contains(ids[i]);
                     if (!present) continue;
                     c.Models.Add(ids);
+                    c.ModelRanks.Add(ModelRank(sections, ids[0], signed));
                     hit = true;
                 }
             }
             if (!hit) return null;
-            List<string> version;
-            if (sections.TryGetValue("Version", out version))
-                foreach (var line in version)
-                    if (line.StartsWith("DriverVer", StringComparison.OrdinalIgnoreCase) && line.IndexOf('=') > 0)
-                    {
-                        string[] dv = Inf.Fields(Inf.Value(line));   // "mm/dd/yyyy, w.x.y.z"
-                        c.Date = Inf.ParseDate(dv[0]);
-                        if (dv.Length > 1) c.Version = Inf.ParseVersion(dv[1]) ?? c.Version;
-                    }
+            string driverVer = cat("DriverVer");
+            if (driverVer != null)
+            {
+                string[] dv = Inf.Fields(driverVer);   // "mm/dd/yyyy, w.x.y.z"
+                c.Date = Inf.ParseDate(dv[0]);
+                if (dv.Length > 1) c.Version = Inf.ParseVersion(dv[1]) ?? c.Version;
+            }
             return c;
+        }
+
+        // SDIO: the install section is "<section>.nt" when that exists; its FeatureScore
+        // (default 0xFF) and the signature (0 signed, 0x8000 unsigned .nt, 0xC000 unsigned)
+        // go above the identifier score.
+        static long ModelRank(Dictionary<string, List<string>> sections, string install, bool signed)
+        {
+            string picked = sections.ContainsKey(install + ".nt") ? install + ".nt" : install;
+            int feature = 0xFF;
+            List<string> lines;
+            if (sections.TryGetValue(picked, out lines))
+                foreach (var line in lines)
+                {
+                    int eq = line.IndexOf('='), n;
+                    string v = Inf.Value(line).Trim();
+                    if (v.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) v = v.Substring(2);
+                    if (eq > 0 && line.Substring(0, eq).Trim().Equals("FeatureScore", StringComparison.OrdinalIgnoreCase)
+                        && int.TryParse(v, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out n))
+                        feature = n;
+                }
+            int sig = signed ? 0 : picked.IndexOf(".nt", StringComparison.OrdinalIgnoreCase) >= 0 ? 0x8000 : 0xC000;
+            return (long)(sig + feature) << 16;
+        }
+
+        static readonly byte[] OsAtt = Encoding.Unicode.GetBytes("OSAtt");
+
+        // The candidate's .cat (null = missing): its OSAttr, as SDIO's findosattr reads it (the
+        // longest "2:x.y,..." after "OSAtt"), and whether it lists this Windows. The name is a
+        // big-endian BMPString, so its bytes match little-endian "OSAtt" one byte in, and the
+        // value may sit at either byte parity after it.
+        public void SetCatalog(InfCandidate c, byte[] catBytes)
+        {
+            if (catBytes == null) return;
+            for (int p = 0; p + OsAtt.Length <= catBytes.Length; p++)
+            {
+                int k = 0;
+                while (k < OsAtt.Length && catBytes[p + k] == OsAtt[k]) k++;
+                if (k < OsAtt.Length) continue;
+                foreach (int off in new[] { 0, 1 })
+                {
+                    int len = Math.Min(800, catBytes.Length - p - off) & ~1;
+                    if (len <= 0) continue;
+                    var m = Regex.Match(Encoding.Unicode.GetString(catBytes, p + off, len), @"\d:\d+\.\d+(,\d:\d+\.\d+)*");
+                    if (m.Success && (c.CatOsAttr == null || m.Value.Length > c.CatOsAttr.Length)) c.CatOsAttr = m.Value;
+                }
+            }
+            // SDIO: "for the purposes of matching with the inf file then 11 = 10"
+            c.CatalogOk = c.CatOsAttr != null
+                && c.CatOsAttr.Contains(string.Format("2:{0}.{1}", Os.Major == 11 ? 10 : Os.Major, Os.Minor));
         }
 
         public bool InfMatches(string infText)
@@ -314,7 +382,9 @@ namespace DrvInstaller
                     });
                 }
             }
-            foreach (var d in list) ReadCurrentDriver(d);
+            var os = TargetOs.Current();
+            var infTexts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var d in list) { ReadCurrentDriver(d); RankCurrentDriver(d, os, infTexts); }
             return list;
         }
 
@@ -341,6 +411,30 @@ namespace DrvInstaller
             }
             catch (System.Security.SecurityException) { }
             catch (UnauthorizedAccessException) { }
+        }
+
+        // SDIO's Driver::calc_score_h: score the current driver's own INF (%windir%\INF\<InfPath>)
+        // on its MatchingDeviceId, so it compares with the candidates on equal terms. When the
+        // INF can't be read, the ID position alone, taken as signed with FeatureScore 0xFF.
+        static void RankCurrentDriver(DeviceInfo d, TargetOs os, Dictionary<string, string> infTexts)
+        {
+            if (d.MatchingId == null) return;
+            if (d.DriverInf != null)
+            {
+                string text;
+                if (!infTexts.TryGetValue(d.DriverInf, out text))
+                {
+                    string p = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF", d.DriverInf);
+                    try { text = File.Exists(p) ? File.ReadAllText(p) : null; } catch (IOException) { text = null; } catch (UnauthorizedAccessException) { text = null; }
+                    infTexts[d.DriverInf] = text;
+                }
+                var cur = text == null ? null : HwidSet.FromDevices(new List<DeviceInfo> { d }, os).Match(d.DriverInf, text);
+                string matched;
+                if (cur != null) d.CurrentRank = Score(d, cur, d.MatchingId, out matched);
+                if (d.CurrentRank != long.MaxValue) return;
+            }
+            int i = IdIndex(d.HardwareIds, d.MatchingId), j = IdIndex(d.CompatibleIds, d.MatchingId);
+            if (i >= 0 || j >= 0) d.CurrentRank = (0xFFL << 16) + (i >= 0 ? i : 0x2000 + j);
         }
 
         public static HwidSet PresentHardwareIds()
@@ -416,35 +510,31 @@ namespace DrvInstaller
 
         // ---- choosing one driver per device ----
 
-        // Windows-style identifier score, lower = better (int.MaxValue = no match):
-        // device hardware ID = INF hardware ID 0x0000+i, = INF compatible ID 0x1000+i,
-        // device compatible ID = INF hardware ID 0x2000+j, = INF compatible ID 0x3000+j,
-        // where i/j is the device ID's position (earlier = more specific).
-        public static int Score(DeviceInfo d, InfCandidate c)
+        // SDIO's score (calc_score + calc_identifierscore), lower = better, long.MaxValue = no
+        // match: the model line's (signature + FeatureScore) << 16, plus where the IDs meet:
+        // device hardware ID = INF hardware ID 0x0000+i, = INF compatible ID 0x1000+i+0x100*p,
+        // device compatible ID = INF hardware ID 0x2000+j, = INF compatible ID 0x3000+j+0x100*p
+        // (i/j = position in the device's list, p = position among the INF's compatible IDs, from 1).
+        // onlyId restricts it to one device ID (the current driver's MatchingDeviceId).
+        public static long Score(DeviceInfo d, InfCandidate c, string onlyId, out string matched)
         {
-            int best = int.MaxValue;
-            foreach (var f in c.Models)
+            long best = long.MaxValue;
+            matched = null;
+            for (int m = 0; m < c.Models.Count; m++)
+            {
+                string[] f = c.Models[m];
                 for (int k = 1; k < f.Length; k++)
                 {
-                    int i = IdIndex(d.HardwareIds, f[k]);
-                    if (i >= 0) best = Math.Min(best, (k == 1 ? 0x0000 : 0x1000) + i);
-                    int j = IdIndex(d.CompatibleIds, f[k]);
-                    if (j >= 0) best = Math.Min(best, (k == 1 ? 0x2000 : 0x3000) + j);
+                    if (onlyId != null && !string.Equals(f[k], onlyId, StringComparison.OrdinalIgnoreCase)) continue;
+                    int i = IdIndex(d.HardwareIds, f[k]), j = IdIndex(d.CompatibleIds, f[k]);
+                    long s = i >= 0 ? (k == 1 ? i : 0x1000 + i + 0x100 * (k - 1))
+                           : j >= 0 ? (k == 1 ? 0x2000 + j : 0x3000 + j + 0x100 * (k - 1)) : -1;
+                    if (s < 0) continue;
+                    s += c.ModelRanks[m];
+                    if (s < best) { best = s; matched = f[k]; }
                 }
+            }
             return best;
-        }
-
-        // shortcut: a fixed list of vendor-less ID forms; extend it when a pack shows another.
-        static bool IsGenericId(string id)
-        {
-            string u = id.ToUpperInvariant();
-            return u.StartsWith("*") || u.StartsWith("HID_DEVICE") || u.Contains("\\CC_") || u.Contains("\\CLASS_");
-        }
-
-        // The device ID a Score refers to.
-        static string MatchedId(DeviceInfo d, int score)
-        {
-            return (score >= 0x2000 ? d.CompatibleIds : d.HardwareIds)[score & 0xFFF];
         }
 
         static int IdIndex(string[] ids, string id)
@@ -454,7 +544,8 @@ namespace DrvInstaller
             return -1;
         }
 
-        // Per device: the best candidate (score, then newer date, then higher version), and
+        // Per device, SDIO's order (Hwidmatch::cmp): catalog signed for this Windows first,
+        // then lower score, then newer date (then higher version, our tie-break); and
         // whether to install it.
         public static List<DriverChoice> ChooseDrivers(IEnumerable<DeviceInfo> devices, IEnumerable<InfCandidate> candidates)
         {
@@ -465,52 +556,51 @@ namespace DrvInstaller
                 DriverChoice best = null;
                 foreach (var c in list)
                 {
-                    int s = Score(d, c);
-                    if (s == int.MaxValue) continue;
-                    if (best == null || s < best.Score
-                        || (s == best.Score && (c.Date > best.Inf.Date
-                            || (c.Date == best.Inf.Date && c.Version > best.Inf.Version))))
-                        best = new DriverChoice { Device = d, Inf = c, Score = s };
+                    string matched;
+                    long s = Score(d, c, null, out matched);
+                    if (s == long.MaxValue) continue;
+                    if (best == null || Better(c, s, best.Inf, best.Score))
+                        best = new DriverChoice { Device = d, Inf = c, Score = s, MatchedId = matched };
                 }
                 if (best == null) continue;
                 best.Install = ShouldInstall(d, best, out best.Reason);
-                best.Reason += string.Format(" [matched {0}; current {1}]", MatchedId(d, best.Score), d.MatchingId ?? "none");
+                best.Reason += string.Format(" [matched {0}; current {1}]", best.MatchedId, d.MatchingId ?? "none");
                 result.Add(best);
             }
             return result;
         }
 
-        // Compare with the driver the device has now. Only the device side of the current
-        // match is known (its hardware vs compatible ID list and position), since its INF
-        // isn't parsed: a more specific match wins, then the newer date, then the version.
-        // A working device is never offered a driver that matches only one of its compatible
-        // IDs: those are generic (e.g. PCI\CC_0604, every PCI bridge) and Windows' inbox
-        // drivers carry the date 2006-06-21, so "newer" would win for the wrong reason.
+        static bool Better(InfCandidate a, long sa, InfCandidate b, long sb)
+        {
+            if (a.CatalogOk != b.CatalogOk) return a.CatalogOk;
+            if (sa != sb) return sa < sb;
+            if (a.Date != b.Date) return a.Date > b.Date;
+            return a.Version > b.Version;
+        }
+
+        // SDIO's default filter (missing + better, one per device): a device that is missing
+        // its driver takes the best match; a working one only a better-ranked driver whose
+        // catalog is signed for this Windows. "Newer date" alone is off by default in SDIO.
         static bool ShouldInstall(DeviceInfo d, DriverChoice ch, out string reason)
         {
-            if (d.HasProblem) { reason = "device has a problem (code " + d.ErrorCode + ")"; return true; }
+            // SDIO isMissing: any problem but "disabled" (22), or the basic display driver.
+            if (d.HasProblem && d.ErrorCode != 22) { reason = "device has a problem (code " + d.ErrorCode + ")"; return true; }
             if (d.MatchingId == null) { reason = "no driver installed"; return true; }
-            int cand = ch.Score >= 0x2000 ? 0x1000 + (ch.Score & 0xFFF) : (ch.Score & 0xFFF);
-            if (cand >= 0x1000) { reason = "generic match only (device compatible ID)"; return false; }
-            int i = IdIndex(d.HardwareIds, d.MatchingId), j = IdIndex(d.CompatibleIds, d.MatchingId);
-            int cur = i >= 0 ? i : j >= 0 ? 0x1000 + j : -1;
-            if (cur >= 0 && cand != cur)
+            if (string.Equals(d.MatchingId, "PCI\\CC_0300", StringComparison.OrdinalIgnoreCase))
+            { reason = "basic display driver only"; return true; }
+            if (d.CurrentRank == long.MaxValue) { reason = "current driver's rank unknown"; return false; }
+            if (ch.Score >= d.CurrentRank)
             {
-                reason = cand < cur ? "more specific match than current driver" : "current driver matches more specifically";
-                return cand < cur;
+                reason = string.Format("current driver ranks same or better ({0:X8} vs {1:X8})", d.CurrentRank, ch.Score);
+                return false;
             }
-            // A vendor-less ID (*PNP0A08, HID_DEVICE_UP:FF00_U:0001) is claimed by unrelated
-            // vendors' INFs, and inbox drivers carry the date 2006-06-21, so "newer" proves nothing.
-            if (IsGenericId(MatchedId(d, ch.Score)))
-            { reason = "generic ID: current driver kept (only a more specific match replaces it)"; return false; }
-            if (ch.Inf.Date != d.DriverDate)
+            if (!ch.Inf.CatalogOk)
             {
-                reason = ch.Inf.Date > d.DriverDate ? "newer than current driver" : "current driver is newer";
-                return ch.Inf.Date > d.DriverDate;
+                reason = "better rank, but catalog not signed for this Windows (OSAttr " + (ch.Inf.CatOsAttr ?? "none") + ")";
+                return false;
             }
-            int v = ch.Inf.Version.CompareTo(d.DriverVersion ?? new Version(0, 0));
-            reason = v > 0 ? "newer version than current driver" : v == 0 ? "same version installed" : "current driver is newer";
-            return v > 0;
+            reason = string.Format("better rank than current driver ({0:X8} < {1:X8})", ch.Score, d.CurrentRank);
+            return true;
         }
 
         // Install every INF in a folder tree (the /all path): pnputil adds each package to
@@ -588,7 +678,10 @@ namespace DrvInstaller
                     if (!inf.EndsWith(".inf", StringComparison.OrdinalIgnoreCase)) continue; // *.inf also hits .info
                     anyInf = true;
                     var c = present.Match(inf.Substring(root.Length + 1).Replace('\\', '/'), File.ReadAllText(inf));
-                    if (c != null) hits.Add(c);
+                    if (c == null) continue;
+                    string catPath = c.Catalog == null ? null : Path.Combine(Path.GetDirectoryName(inf), c.Catalog);
+                    present.SetCatalog(c, catPath != null && File.Exists(catPath) ? File.ReadAllBytes(catPath) : null);
+                    hits.Add(c);
                 }
                 return hits;
             }
@@ -608,7 +701,16 @@ namespace DrvInstaller
                             string text;
                             using (var r = new StreamReader(e.Open())) text = r.ReadToEnd();
                             var c = present.Match(e.FullName.Replace('\\', '/'), text); // .NET Framework may write '\'
-                            if (c != null) hits.Add(c);
+                            if (c == null) continue;
+                            if (c.Catalog != null)
+                            {
+                                string catName = ZipDir(c.Path) + c.Catalog;
+                                var ce = za.Entries.FirstOrDefault(x => string.Equals(x.FullName.Replace('\\', '/'), catName, StringComparison.OrdinalIgnoreCase));
+                                if (ce != null)
+                                    using (var s = ce.Open())
+                                    using (var ms = new MemoryStream()) { s.CopyTo(ms); present.SetCatalog(c, ms.ToArray()); }
+                            }
+                            hits.Add(c);
                         }
                     return hits;
                 case ".7z":
@@ -639,14 +741,14 @@ namespace DrvInstaller
             return images > 1 ? image + "\\" : "";
         }
 
-        // Extract just the .inf files (small), then match those under the image prefix.
+        // Extract just the .inf and .cat files (small), then match those under the image prefix.
         static List<InfCandidate> ListMatchingInfs7z(string sevenZip, string archive, string prefix,
                                                      HwidSet present, out bool anyInf)
         {
             string tmp = NewTempDir("drvinst_inf_");
             try
             {
-                RunOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -r \"*.inf\" -y", archive, tmp));
+                RunOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -r \"*.inf\" \"*.cat\" -y", archive, tmp));
                 string root = Path.Combine(tmp, prefix);
                 if (!Directory.Exists(root)) { anyInf = false; return new List<InfCandidate>(); }
                 return ListMatchingInfs(root, present, out anyInf);
@@ -834,34 +936,47 @@ namespace DrvInstaller
                 if (present.InfMatches(c.Item2) != c.Item3)
                 { msg = "selftest FAIL: matcher case '" + c.Item1 + "'"; return false; }
 
-            // Candidates: A = less specific hardware ID (2020, 1.0), B = most specific
-            // hardware ID but older (2019), C = same as A but newer (2021, 2.0), G = generic
-            // class code only (2024).
-            Func<string, string, string, InfCandidate> cand = (name, id, driverVer) =>
-                present.Match(name, TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, " + id, "[Version]", "DriverVer=" + driverVer));
-            var A = cand("A", Id, "01/01/2020,1.0");
-            var B = cand("B", Id + "&SUBSYS_1", "01/01/2019,1.0");
-            var C = cand("C", Id, "01/01/2021,2.0");
-            var G = cand("G", "PCI\\CC_0604", "01/01/2024,9.0");
+            // Candidates (catOk = .cat signed for this Windows): A = less specific hardware ID,
+            // signed (2020); B = most specific, signed (2019); C = as A but newer (2021);
+            // X = most specific, catalog for an older Windows only; U = most specific, no
+            // CatalogFile (unsigned); F = as A but FeatureScore 0 (2018).
+            Func<string, string, string, bool, bool, string, InfCandidate> cand = (name, id, date, signed, catOk, install) =>
+            {
+                var c = present.Match(name, TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, " + id, install,
+                                      "[Version]", "DriverVer=" + date + ",1.0" + (signed ? "\r\nCatalogFile=x.cat" : "")));
+                c.CatalogOk = catOk;
+                return c;
+            };
+            const string Specific = Id + "&SUBSYS_1";
+            var A = cand("A", Id, "01/01/2020", true, true, "");
+            var B = cand("B", Specific, "01/01/2019", true, true, "");
+            var C = cand("C", Id, "01/01/2021", true, true, "");
+            var X = cand("X", Specific, "01/01/2025", true, false, "");
+            var U = cand("U", Specific, "01/01/2025", false, true, "");
+            var F = cand("F", Id, "01/01/2018", true, true, "[Inst]\r\nFeatureScore=0x00");
             Func<DeviceInfo, InfCandidate[], DriverChoice> pick = (d, cs) => ChooseDrivers(new[] { d }, cs).Single();
-            // A root bridge whose hardware IDs are generic: newer must not win, more specific must.
-            Func<string, DeviceInfo> bridge = m => {
-                var d = TestDevice(m, "6-21-2006", "10.0"); d.HardwareIds = new[] { "ACPI\\PNP0A08", "*PNP0A08" }; return d; };
-            var bridgeIds = HwidSet.FromDevices(new List<DeviceInfo> { bridge(null) }, os);
-            var P = bridgeIds.Match("P", TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, *PNP0A08", "[Version]", "DriverVer=01/01/2012,1.0"));
-            var Q = bridgeIds.Match("Q", TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, ACPI\\PNP0A08", "[Version]", "DriverVer=01/01/2025,1.0"));
+            // A device whose current driver is the given INF, matched on the given ID.
+            Func<InfCandidate, string, uint, DeviceInfo> running = (cur, id, error) =>
+            {
+                var d = TestDevice(id, "1-1-2020", "1.0", error);
+                string m;
+                d.CurrentRank = Score(d, cur, id, out m);
+                return d;
+            };
+            var unsignedCur = cand("u", Id, "01/01/2006", false, false, "");
             var picks = new[]
             {
-                Tuple.Create("newer wins at the same score", pick(TestDevice(null, null, null), new[] { A, C }), C, true),
                 Tuple.Create("more specific beats newer", pick(TestDevice(null, null, null), new[] { A, B, C }), B, true),
-                Tuple.Create("newer than current driver", pick(TestDevice(Id, "6-1-2020", "1.5"), new[] { C }), C, true),
-                Tuple.Create("older than current driver", pick(TestDevice(Id, "6-1-2020", "1.5"), new[] { A }), A, false),
-                Tuple.Create("same version installed", pick(TestDevice(Id, "1-1-2020", "1.0"), new[] { A }), A, false),
-                Tuple.Create("more specific than current, though older", pick(TestDevice(Id, "6-1-2020", "1.5"), new[] { B }), B, true),
-                Tuple.Create("newer on the same generic ID", pick(bridge("*PNP0A08"), new[] { P }), P, false),
-                Tuple.Create("more specific than a generic ID", pick(bridge("*PNP0A08"), new[] { Q }), Q, true),
-                Tuple.Create("generic match on a working device", pick(TestDevice("PCI\\CC_0604", "6-21-2006", "10.0"), new[] { G }), G, false),
-                Tuple.Create("generic match on a device without driver", pick(TestDevice(null, null, null, 28), new[] { G }), G, true),
+                Tuple.Create("newer wins at the same score", pick(TestDevice(null, null, null), new[] { A, C }), C, true),
+                Tuple.Create("catalog for this Windows first", pick(TestDevice(null, null, null), new[] { X, A }), A, true),
+                Tuple.Create("signed beats more specific unsigned", pick(TestDevice(null, null, null), new[] { U, A }), A, true),
+                Tuple.Create("lower FeatureScore beats newer", pick(TestDevice(null, null, null), new[] { A, F }), F, true),
+                Tuple.Create("newer alone is not enough", pick(running(A, Id, 0), new[] { C }), C, false),
+                Tuple.Create("better rank, signed for this Windows", pick(running(A, Id, 0), new[] { B }), B, true),
+                Tuple.Create("better rank, catalog for older Windows", pick(running(A, Id, 0), new[] { X }), X, false),
+                Tuple.Create("signed replaces unsigned on the same ID", pick(running(unsignedCur, Id, 0), new[] { A }), A, true),
+                Tuple.Create("missing driver takes any match", pick(TestDevice(null, null, null, 28), new[] { X }), X, true),
+                Tuple.Create("disabled device is not missing", pick(running(A, Id, 22), new[] { C }), C, false),
             };
             foreach (var p in picks)
                 if (p.Item2.Inf != p.Item3 || p.Item2.Install != p.Item4)
@@ -887,7 +1002,10 @@ namespace DrvInstaller
             {
                 Directory.CreateDirectory(Path.Combine(src, "good"));
                 Directory.CreateDirectory(Path.Combine(src, "other"));
-                File.WriteAllText(Path.Combine(src, "good", "g.inf"), TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, " + Id));
+                File.WriteAllText(Path.Combine(src, "good", "g.inf"), TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, " + Id, "[Version]", "CatalogFile=g.cat"));
+                // As in a real catalog: the name is big-endian UTF-16, the value little-endian at an odd offset.
+                File.WriteAllBytes(Path.Combine(src, "good", "g.cat"), Encoding.BigEndianUnicode.GetBytes("\u0001OSAttr")
+                    .Concat(new byte[] { 0x31, 0x1a }).Concat(Encoding.Unicode.GetBytes("2:6.1,2:10.0\u0000")).ToArray());
                 File.WriteAllText(Path.Combine(src, "other", "o.inf"), TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, PCI\\VEN_AAAA&DEV_BBBB"));
                 ZipFile.CreateFromDirectory(src, zip);
                 bool anyInf;
@@ -896,6 +1014,8 @@ namespace DrvInstaller
                     var hits = ListMatchingInfs(source, present, out anyInf);
                     if (!anyInf || hits.Count != 1 || hits[0].Path != "good/g.inf")
                     { msg = "selftest FAIL: preview listed [" + string.Join(", ", hits) + "] for " + source; return false; }
+                    if (!hits[0].CatalogOk || hits[0].CatOsAttr != "2:6.1,2:10.0")
+                    { msg = "selftest FAIL: catalog OSAttr read as '" + hits[0].CatOsAttr + "' from " + source; return false; }
                 }
                 var dirs = MatchDirs(new[] { "good/g.inf" });
                 Directory.CreateDirectory(dest);
@@ -915,7 +1035,7 @@ namespace DrvInstaller
                     { msg = "selftest FAIL: wim selective extract took wrong folders"; return false; }
                     wimNote = " + wim selective extract";
                 }
-                msg = "selftest OK: matcher + one driver per device + wim:N parse + preview (folder, zip) + zip selective extract" + wimNote;
+                msg = "selftest OK: matcher + one driver per device (SDIO rules) + wim:N parse + preview with catalog (folder, zip) + zip selective extract" + wimNote;
                 return true;
             }
             finally

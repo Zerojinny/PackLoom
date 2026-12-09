@@ -37,16 +37,20 @@ drvinst selftest                               INF 매처(섹션 장식 포함) 
 `pnputil /add-driver "<x.inf>" /install`로 하나씩 설치한다. 압축이면 고른 INF의 폴더만 임시 폴더에 풀고 끝나면 지운다.
 `/all`은 고르지 않고 전체를 풀어 `pnputil /add-driver "<folder>\*.inf" /subdirs /install`(Windows가 매칭)을 호출한다.
 
-**장치당 최적 INF** (Windows 순위 방식):
-- 점수: 장치 하드웨어 ID↔INF 하드웨어 ID가 가장 좋고, 그다음 INF 호환 ID, 장치 호환 ID 순. 같은 단계 안에서는 목록 앞쪽 ID일수록 좋다.
-  점수가 같으면 날짜가 새로운 것, 그다음 버전이 높은 것.
-- 지금 드라이버(레지스트리 `Enum\<장치>` → `Control\Class\<Driver>`의 MatchingDeviceId·DriverDate·DriverVersion)와 비교해
-  더 구체적인 ID로 맞거나, 같은 구체성에서 날짜·버전이 더 새로울 때만 설치한다. 문제 장치·드라이버 없는 장치는 항상 설치.
-- 장치 호환 ID로만 맞는 범용 INF(`PCI\CC_0604` 등)는 정상 동작 중인 장치에는 설치하지 않는다.
-- 제조사 정보가 없는 범용 ID(`*PNP0A08`, `HID_DEVICE_UP:FF00_U:0001`, `\CC_`, `\CLASS_`)로 맞으면 날짜·버전만으로는 바꾸지 않는다.
-  상관없는 제조사 INF들이 같은 ID를 적어 두고, Windows 기본 드라이버 날짜가 2006-06-21이라 "더 새로움"이 의미가 없기 때문.
-- 이유 끝에 `[matched <맞은 장치 ID>; current <지금 드라이버의 MatchingDeviceId>]`를 붙여 판단 근거를 보여 준다.
-- 서명 순위(WHQL 여부)는 보지 않는다. Windows는 서명 점수도 따지므로 결과가 다를 수 있다.
+**장치당 최적 INF** (SDIO 기본 동작을 그대로 따름, `matcher.cpp`/`enum.cpp`/`manager.cpp` 기준):
+- 점수(낮을수록 좋음) = (서명 + FeatureScore) << 16 + ID 점수.
+  - 서명: `[Version]`에 이 아키텍처용 `CatalogFile`(`CatalogFile`, `.NT`, `.NTamd64`)이 있으면 0, 없으면 0x8000(`.nt` 설치 섹션) / 0xC000.
+  - FeatureScore: 설치 섹션(`<섹션>.nt`가 있으면 그것)의 값, 없으면 0xFF.
+  - ID 점수: 장치 HWID↔INF HWID 0x0000+i, ↔INF 호환 ID 0x1000+i+0x100·p, 장치 호환 ID↔INF HWID 0x2000+j, ↔INF 호환 ID 0x3000+j+0x100·p.
+- 고르는 순서: **`.cat`이 이 Windows용으로 서명됨**(OSAttr에 `2:10.0`) → 점수 → 날짜 → 버전.
+  `.cat`은 INF의 `CatalogFile`이 가리키는 파일(amd64: `.NTamd64` → `.NTx86` → `.NT` → 기본 순)이며, 미리보기 때 INF와 함께 읽는다.
+- 설치 여부:
+  - 드라이버 없음, 문제 장치(코드 22 "사용 안 함" 제외), 기본 디스플레이(`PCI\CC_0300`) → 설치.
+  - 정상 장치 → 지금 드라이버보다 **점수가 낮고** `.cat`이 이 Windows용일 때만 설치. **날짜만 새로운 것은 설치하지 않는다**(SDIO 기본값에서 "Newer"는 꺼져 있다).
+- 지금 드라이버의 점수는 레지스트리(`Enum\<장치>` → `Control\Class\<Driver>`의 MatchingDeviceId·InfPath)로
+  `%windir%\INF\<InfPath>`를 같은 방식으로 채점한다. INF를 못 읽으면 ID 위치만으로 추정(서명 있음, FeatureScore 0xFF 가정).
+- 이유 끝에 `[matched <맞은 장치 ID>; current <지금 드라이버의 MatchingDeviceId>]`와 점수(16진)를 보여 준다.
+- SDIO 팩 전용 폴더 규칙(`intel_2nd\`, `_nb\`, `matchver\`, `matchmarker\` 등)과 하드웨어 블랙리스트는 따르지 않는다.
 - `list`가 장치별 선택(+ 설치 / - 유지)과 이유를 보여 준다. 레지스트리 읽기는 관리자 권한이 필요 없다.
 
 **선별 추출**: 압축을 통째로 풀지 않고, 먼저 INF만 읽어 이 PC의 하드웨어 ID(HardwareID+CompatibleID)와
