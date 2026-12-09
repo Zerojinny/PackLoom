@@ -33,7 +33,7 @@ namespace DrvInstaller
         readonly Button _browseFolder = new Button(), _browseFile = new Button();
         readonly CheckBox _all = new CheckBox();
         readonly Button _preview = new Button(), _install = new Button(), _elevate = new Button();
-        readonly CheckBox _problemOnly = new CheckBox();
+        readonly CheckBox _showAll = new CheckBox();
         readonly Button _rescan = new Button();
         readonly ListView _devices = new ListView();
         readonly TextBox _log = new TextBox();
@@ -42,6 +42,9 @@ namespace DrvInstaller
         readonly bool _admin = DriverService.IsAdmin();
         List<DeviceInfo> _scan = new List<DeviceInfo>();
         readonly Dictionary<DeviceInfo, DriverChoice> _choices = new Dictionary<DeviceInfo, DriverChoice>();
+        readonly HashSet<DeviceInfo> _ticked = new HashSet<DeviceInfo>();   // devices whose chosen INF will be installed
+        string _previewedSource;   // the source _choices came from
+        bool _filling;             // FillDevices sets Checked itself: don't treat that as the user's click
 
         public MainForm(string initialSource)
         {
@@ -76,23 +79,34 @@ namespace DrvInstaller
             Setup(_install, "설치", Install);
             Setup(_elevate, "관리자로 다시 실행", Elevate);
             _elevate.Visible = !_admin;
-            _problemOnly.Text = "문제 장치만";
-            _problemOnly.AutoSize = true;
-            _problemOnly.Margin = new Padding(24, 7, 3, 3);
-            _problemOnly.CheckedChanged += delegate { FillDevices(); };
+            _showAll.Text = "모든 장치 보기";
+            _showAll.AutoSize = true;
+            _showAll.Margin = new Padding(24, 7, 3, 3);
+            _showAll.CheckedChanged += delegate { FillDevices(); };
             Setup(_rescan, "장치 다시 검색", Rescan);
-            actions.Controls.AddRange(new Control[] { _all, _preview, _install, _elevate, _problemOnly, _rescan });
+            actions.Controls.AddRange(new Control[] { _all, _preview, _install, _elevate, _showAll, _rescan });
 
-            // Body: device list above, log below.
+            // Body: device list above, log below. By default only devices that need a driver
+            // are listed; a tick means "install the driver chosen for it".
             _devices.Dock = DockStyle.Fill;
             _devices.View = View.Details;
+            _devices.CheckBoxes = true;
             _devices.FullRowSelect = true;
             _devices.HideSelection = false;
-            _devices.Columns.Add("장치", (int)(280 * k));
+            _devices.Columns.Add("장치", (int)(300 * k));
             _devices.Columns.Add("상태", (int)(120 * k));
-            _devices.Columns.Add("선택한 드라이버 (미리보기 후)", (int)(360 * k));
+            _devices.Columns.Add("고른 드라이버", (int)(360 * k));
+            _devices.Columns.Add("판단", (int)(200 * k));
             _devices.Columns.Add("하드웨어 ID", (int)(420 * k));
             _devices.KeyDown += CopySelectedDevices;
+            _devices.ItemCheck += (s, e) =>
+            {
+                if (_filling) return;
+                var d = (DeviceInfo)_devices.Items[e.Index].Tag;
+                if (!_choices.ContainsKey(d)) { e.NewValue = CheckState.Unchecked; return; }  // nothing to install for it
+                if (e.NewValue == CheckState.Checked) _ticked.Add(d); else _ticked.Remove(d);
+                UpdateInstallStatus();
+            };
 
             _log.Dock = DockStyle.Fill;
             _log.Multiline = true;
@@ -161,9 +175,11 @@ namespace DrvInstaller
             {
                 _scan = await Task.Run(() => DriverService.Scan());
                 _choices.Clear();   // drivers may have changed; preview again to re-decide
+                _ticked.Clear();
+                _previewedSource = null;
                 FillDevices();
                 int problems = _scan.Count(d => d.HasProblem);
-                SetBusy(false, string.Format("장치 {0}개, 문제 장치 {1}개", _scan.Count, problems));
+                SetBusy(false, string.Format("장치 {0}개, 문제 장치 {1}개. '미리보기'를 누르면 드라이버를 설치할 장치가 표시됩니다.", _scan.Count, problems));
             }
             catch (Exception ex)
             {
@@ -200,9 +216,15 @@ namespace DrvInstaller
                                                infs, choices.Count(c => c.Install), choices.Count(c => !c.Install), matching);
                 Log("  → " + summary);
                 _choices.Clear();
-                foreach (var c in choices) _choices[c.Device] = c;
+                _ticked.Clear();
+                foreach (var c in choices)
+                {
+                    _choices[c.Device] = c;
+                    if (c.Install) _ticked.Add(c.Device);
+                }
+                _previewedSource = src;
                 FillDevices();
-                SetBusy(false, summary);
+                SetBusy(false, summary + (choices.Any(c => c.Install) ? ". 체크한 장치만 설치합니다." : ""));
             }
             catch (Exception ex)
             {
@@ -216,14 +238,33 @@ namespace DrvInstaller
             string src = SourceOrComplain();
             if (src == null) return;
             bool all = _all.Checked;
-            if (MessageBox.Show(this,
-                    string.Format("다음 소스에서 이 PC에 맞는 드라이버를 설치합니다.\n\n{0}{1}\n\n계속할까요?",
-                                  src, all ? "\n(전체 추출)" : ""),
-                    "드라이버 설치", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            List<string> infs = null;
+            string question;
+            if (all)
+                question = string.Format("다음 소스의 드라이버를 모두 드라이버 저장소에 넣고 설치합니다(전체 추출).\n\n{0}\n\n계속할까요?", src);
+            else
+            {
+                if (!string.Equals(_previewedSource, src, StringComparison.OrdinalIgnoreCase))
+                {   // the ticks belong to a preview of this source: make one first
+                    Log("먼저 미리보기로 설치할 장치를 확인합니다. 체크를 확인한 뒤 '설치'를 다시 누르세요.");
+                    Preview();
+                    return;
+                }
+                infs = _ticked.Select(d => _choices[d].Inf.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (infs.Count == 0)
+                {
+                    MessageBox.Show(this, "체크한 장치가 없습니다. 설치할 장치를 체크하세요.", "드라이버 설치",
+                                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                question = string.Format("체크한 장치 {0}개에 드라이버(INF {1}개)를 설치합니다.\n\n{2}\n\n계속할까요?",
+                                         _ticked.Count, infs.Count, string.Join("\n", infs.Take(15)) + (infs.Count > 15 ? "\n..." : ""));
+            }
+            if (MessageBox.Show(this, question, "드라이버 설치", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return;
 
             SetBusy(true, "설치 중... (큰 드라이버 팩은 몇 분 걸릴 수 있습니다)");
-            Log(string.Format("[설치] {0}{1}", src, all ? " (/all)" : ""));
+            Log(string.Format("[설치] {0}{1}", src, all ? " (/all)" : string.Format(" (체크한 장치 {0}개, INF {1}개)", _ticked.Count, infs.Count)));
             int rc;
             string output = "";
             try
@@ -231,7 +272,7 @@ namespace DrvInstaller
                 rc = await Task.Run(() =>
                 {
                     string o;
-                    int r = DriverService.InstallFrom(src, all, out o);
+                    int r = all ? DriverService.InstallFrom(src, true, out o) : DriverService.InstallSelected(src, infs, out o);
                     output = o;
                     return r;
                 });
@@ -299,30 +340,51 @@ namespace DrvInstaller
 
         // ---- helpers ----
 
+        // Default: only devices that need a driver (a recommended install after preview, or a
+        // problem device). "모든 장치 보기" lists every device; any one with a chosen INF can be ticked.
         void FillDevices()
         {
+            _filling = true;
             _devices.BeginUpdate();
             _devices.Items.Clear();
             DriverChoice c;
-            foreach (var d in _scan.Where(d => !_problemOnly.Checked || d.HasProblem)
-                                   .OrderByDescending(d => d.HasProblem)
-                                   .ThenByDescending(d => _choices.TryGetValue(d, out c) && c.Install)
+            // A ticked device always stays listed, so nothing gets installed out of sight.
+            foreach (var d in _scan.Where(d => _showAll.Checked || d.HasProblem || _ticked.Contains(d)
+                                               || (_choices.TryGetValue(d, out c) && c.Install))
+                                   .OrderByDescending(d => _ticked.Contains(d))
+                                   .ThenByDescending(d => d.HasProblem)
                                    .ThenBy(d => d.Name.Trim()))
             {
-                string choice = _choices.TryGetValue(d, out c)
-                    ? string.Format("{0}: {1} ({2})", c.Install ? "설치" : "유지", c.Inf.Path, c.Inf.Version) : "";
+                bool has = _choices.TryGetValue(d, out c);
                 var item = new ListViewItem(new[]
                 {
                     d.Name.Trim(),
                     Status(d),
-                    choice,
+                    has ? string.Format("{0} ({1:yyyy-MM-dd}, {2})", c.Inf.Path, c.Inf.Date, c.Inf.Version)
+                        : d.HasProblem && _previewedSource != null ? "소스에 맞는 드라이버 없음" : "",
+                    has ? (c.Install ? "설치 권장" : "지금 드라이버 유지 권장") : "",
                     d.HardwareIds.Length > 0 ? d.HardwareIds[0] : d.DeviceId
-                }) { Tag = d };
+                }) { Tag = d, Checked = _ticked.Contains(d) };
+                if (has) item.ToolTipText = c.Reason;
                 if (d.HasProblem) item.ForeColor = Color.Firebrick;
-                else if (_choices.TryGetValue(d, out c) && c.Install) item.ForeColor = Color.RoyalBlue;
+                else if (has && c.Install) item.ForeColor = Color.RoyalBlue;
+                else if (!has) item.ForeColor = SystemColors.GrayText;
                 _devices.Items.Add(item);
             }
+            _devices.ShowItemToolTips = true;
             _devices.EndUpdate();
+            _filling = false;
+            UpdateInstallStatus();
+        }
+
+        void UpdateInstallStatus()
+        {
+            _install.Text = "설치";
+            if (_previewedSource == null) return;
+            int infs = _ticked.Select(d => _choices[d].Inf.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            if (_ticked.Count > 0) _install.Text = string.Format("설치 ({0})", _ticked.Count);
+            _status.Text = string.Format("체크한 장치 {0}개 (INF {1}개)를 설치합니다.{2}", _ticked.Count, infs,
+                                         _showAll.Checked ? "" : " 다른 장치는 '모든 장치 보기'에서 고를 수 있습니다.");
         }
 
         // Matching uses the scan already on screen; scan again only if there is none yet.

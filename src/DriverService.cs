@@ -490,6 +490,31 @@ namespace DrvInstaller
             }
         }
 
+        // Install just the given INFs (paths as ListMatchingInfs returns them), e.g. those the
+        // user ticked in the GUI. From an archive only their folders are extracted.
+        public static int InstallSelected(string path, List<string> infs, out string output)
+        {
+            if (!SourceExists(path))
+                throw new FileNotFoundException("path not found: " + path);
+            string temp = null;
+            try
+            {
+                string folder = path;
+                if (!Directory.Exists(path))
+                {
+                    temp = NewTempDir("drvinst_");
+                    if (CanPickFiles(path)) folder = ExtractDirs(path, MatchDirs(infs), temp);
+                    else { Extract(path, temp); folder = temp; }
+                }
+                return InstallInfs(folder, infs, out output);
+            }
+            finally
+            {
+                if (temp != null)
+                    try { Directory.Delete(temp, true); } catch { /* temp cleanup is best-effort */ }
+            }
+        }
+
         // pnputil /add-driver per chosen INF: only those packages enter the driver store.
         static int InstallInfs(string root, List<string> infs, out string output)
         {

@@ -10,7 +10,8 @@ param(
   [Parameter(Mandatory = $true)][string]$Source,
   [Parameter(Mandatory = $true)][string]$Shot,
   [string]$Button = "미리보기 (설치 안 함)",
-  [switch]$Yes   # press Enter on the confirmation dialog (its default button is Yes)
+  [switch]$Yes,  # press Enter on the confirmation dialog (its default button is Yes)
+  [int]$Wait = 3 # seconds to wait after the click (a .7z preview takes longer)
 )
 $ErrorActionPreference = 'Stop'
 # $PSScriptRoot is empty inside param defaults on PowerShell 5.1, so resolve here.
@@ -43,7 +44,7 @@ $b = $btn.Current.BoundingRectangle
 [W]::SetCursorPos([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2)) | Out-Null
 [W]::mouse_event(2, 0, 0, 0, 0); [W]::mouse_event(4, 0, 0, 0, 0)   # left button down, up
 if ($Yes) { Start-Sleep -Seconds 1; (New-Object -ComObject WScript.Shell).SendKeys("{ENTER}") }
-Start-Sleep -Seconds 3
+Start-Sleep -Seconds $Wait
 
 [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 500
 $r = New-Object W+R; [W]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
