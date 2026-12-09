@@ -30,9 +30,10 @@ namespace DrvInstaller
         {
             Console.WriteLine("drvinst - basic driver installer");
             Console.WriteLine("  drvinst scan [/problem]     list PnP devices + hardware IDs");
-            Console.WriteLine("  drvinst list <folder|.zip|.7z>   show INFs matching this PC (no install)");
-            Console.WriteLine("  drvinst install [/all] <folder|.zip|.7z|.wim>   install matching drivers (admin)");
+            Console.WriteLine("  drvinst list <folder|.zip|.7z|.wim[:N]>   show INFs matching this PC (no install)");
+            Console.WriteLine("  drvinst install [/all] <folder|.zip|.7z|.wim[:N]>   install matching drivers (admin)");
             Console.WriteLine("      /all = extract the whole archive instead of only matching drivers");
+            Console.WriteLine("      .wim:N = use WIM image N (default 1); .7z/.wim need 7-Zip to pick files");
         }
 
         static int CmdScan(string[] a)
@@ -56,7 +57,7 @@ namespace DrvInstaller
         static int CmdList(string[] a)
         {
             string src = a.FirstOrDefault(x => !x.StartsWith("/"));
-            if (src == null) { Console.WriteLine("usage: drvinst list <folder|.zip|.7z>"); return 1; }
+            if (src == null) { Console.WriteLine("usage: drvinst list <folder|.zip|.7z|.wim[:N]>"); return 1; }
             bool anyInf;
             var hits = DriverService.ListMatchingInfs(src, DriverService.PresentHardwareIds(), out anyInf);
             foreach (var h in hits) Console.WriteLine(h);
@@ -69,7 +70,7 @@ namespace DrvInstaller
         {
             bool all = a.Any(x => x.Equals("/all", StringComparison.OrdinalIgnoreCase));
             string src = a.FirstOrDefault(x => !x.StartsWith("/"));
-            if (src == null) { Console.WriteLine("usage: drvinst install [/all] <folder|.zip|.7z|.wim>"); return 1; }
+            if (src == null) { Console.WriteLine("usage: drvinst install [/all] <folder|.zip|.7z|.wim[:N]>"); return 1; }
             if (!DriverService.IsAdmin())
             {
                 Console.WriteLine("ERROR: driver install requires Administrator. Re-run elevated.");

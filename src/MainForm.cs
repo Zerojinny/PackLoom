@@ -318,9 +318,10 @@ namespace DrvInstaller
         string SourceOrComplain()
         {
             string src = _source.Text.Trim().Trim('"');
-            if (src.Length == 0 || (!Directory.Exists(src) && !File.Exists(src)))
+            if (src.Length == 0 || !DriverService.SourceExists(src))
             {
-                MessageBox.Show(this, "드라이버 폴더나 드라이버 팩 파일(.zip/.7z/.wim)을 먼저 고르세요.\n창에 끌어다 놓아도 됩니다.",
+                MessageBox.Show(this, "드라이버 폴더나 드라이버 팩 파일(.zip/.7z/.wim)을 먼저 고르세요.\n창에 끌어다 놓아도 됩니다.\n"
+                                    + "WIM의 다른 이미지는 경로 뒤에 :2 처럼 번호를 붙입니다.",
                                 "소스 없음", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return null;
             }

@@ -101,7 +101,7 @@ namespace DrvInstaller
         {
             if (Directory.Exists(path))
                 return Install(path, out output);
-            if (!File.Exists(path))
+            if (!SourceExists(path))
                 throw new FileNotFoundException("path not found: " + path);
 
             string temp = NewTempDir("drvinst_");
@@ -133,29 +133,45 @@ namespace DrvInstaller
                 out output);
         }
 
-        // Extract only what's needed to install. all=true, .wim, or .7z without 7z.exe
+        // "pack.wim:2" picks WIM image 2 (default 1), as pedrv does. Returns the file part.
+        public static string SplitImageIndex(string path, out int image)
+        {
+            image = 1;
+            int c = path.LastIndexOf(':');
+            int n;
+            if (c > 1 && path.Substring(0, c).EndsWith(".wim", StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(path.Substring(c + 1), NumberStyles.None, CultureInfo.InvariantCulture, out n) && n >= 1)
+            {
+                image = n;
+                return path.Substring(0, c);
+            }
+            return path;
+        }
+
+        // A folder, or an archive file (a .wim may carry an ":N" image suffix).
+        public static bool SourceExists(string path)
+        {
+            int image;
+            return Directory.Exists(path) || File.Exists(SplitImageIndex(path, out image));
+        }
+
+        // Extract only what's needed to install. all=true, or .7z/.wim without 7z.exe,
         // fall back to full extraction (pnputil still filters at install).
         static void ExtractForInstall(string archive, string dest, bool all)
         {
+            int image;
+            string file = SplitImageIndex(archive, out image);
+            string ext = Path.GetExtension(file).ToLowerInvariant();
             if (all) { Extract(archive, dest); return; }
-            switch (Path.GetExtension(archive).ToLowerInvariant())
-            {
-                case ".zip":
-                    ExtractZipMatching(archive, dest, PresentHardwareIds());
-                    break;
-                case ".7z":
-                    if (Find7z() != null) Extract7zMatching(archive, dest, PresentHardwareIds());
-                    else Extract(archive, dest); // tar.exe can't filter cheaply -> full
-                    break;
-                default: // .wim (selective needs a mount) and anything else -> full
-                    Extract(archive, dest);
-                    break;
-            }
+            if (ext == ".zip") { ExtractZipMatching(file, dest, PresentHardwareIds()); return; }
+            if ((ext == ".7z" || ext == ".wim") && Find7z() != null)
+            { Extract7zMatching(file, image, dest, PresentHardwareIds()); return; }
+            Extract(archive, dest); // no 7z.exe: tar.exe/dism can't filter cheaply -> full
         }
 
-        // INFs in a source (folder, .zip, or .7z with 7z.exe) that match this PC, as paths
-        // relative to the source root with '/' separators. anyInf tells "no INF at all"
-        // (e.g. nested archives) apart from "none match". Used by preview and extraction.
+        // INFs in a source (folder, .zip, or .7z/.wim with 7z.exe) that match this PC, as
+        // paths relative to the source (or WIM image) root with '/' separators. anyInf
+        // tells "no INF at all" (e.g. nested archives) apart from "none match".
         public static List<string> ListMatchingInfs(string path, HwidSet present, out bool anyInf)
         {
             var hits = new List<string>();
@@ -172,9 +188,12 @@ namespace DrvInstaller
                 }
                 return hits;
             }
-            if (!File.Exists(path))
+            int image;
+            string file = SplitImageIndex(path, out image);
+            if (!File.Exists(file))
                 throw new FileNotFoundException("path not found: " + path);
-            switch (Path.GetExtension(path).ToLowerInvariant())
+            string ext = Path.GetExtension(file).ToLowerInvariant();
+            switch (ext)
             {
                 case ".zip":
                     using (var za = ZipFile.OpenRead(path))
@@ -189,22 +208,48 @@ namespace DrvInstaller
                         }
                     return hits;
                 case ".7z":
+                case ".wim":
                     string sevenZip = Find7z();
                     if (sevenZip == null)
-                        throw new NotSupportedException("listing a .7z needs 7-Zip (7z.exe); install with /all instead");
-                    string tmp = NewTempDir("drvinst_inf_");
-                    try
-                    {
-                        RunOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -r \"*.inf\" -y", path, tmp));
-                        return ListMatchingInfs(tmp, present, out anyInf);
-                    }
-                    finally
-                    {
-                        try { Directory.Delete(tmp, true); } catch { }
-                    }
+                        throw new NotSupportedException("listing a " + ext + " needs 7-Zip (7z.exe); install with /all instead");
+                    return ListMatchingInfs7z(sevenZip, file, ImagePrefix(sevenZip, file, image), present, out anyInf);
                 default:
-                    throw new NotSupportedException("can't list INFs inside " + Path.GetExtension(path)
-                                                    + " without extracting it; install with /all instead");
+                    throw new NotSupportedException("unsupported source type: " + ext);
+            }
+        }
+
+        // 7-Zip shows a multi-image WIM's images as top folders "1\", "2\", ...; a single
+        // image (and any .7z) sits at the root. Returns the folder prefix for one image.
+        static string ImagePrefix(string sevenZip, string archive, int image)
+        {
+            if (!archive.EndsWith(".wim", StringComparison.OrdinalIgnoreCase)) return "";
+            string o;
+            // -x!* excludes every entry, so only the archive header (with "Images = N") prints.
+            if (Run(sevenZip, string.Format("l -slt \"{0}\" \"-x!*\"", archive), out o) != 0)
+                throw new IOException("7-Zip can't read " + archive + ": " + o.Trim());
+            var m = Regex.Match(o, @"^Images = (\d+)", RegexOptions.Multiline);
+            int images = m.Success ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : 1;
+            if (image > images)
+                throw new ArgumentException(string.Format("{0} has {1} image(s); there is no image {2}",
+                                                          Path.GetFileName(archive), images, image));
+            return images > 1 ? image + "\\" : "";
+        }
+
+        // Extract just the .inf files (small), then match those under the image prefix.
+        static List<string> ListMatchingInfs7z(string sevenZip, string archive, string prefix,
+                                               HwidSet present, out bool anyInf)
+        {
+            string tmp = NewTempDir("drvinst_inf_");
+            try
+            {
+                RunOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -r \"*.inf\" -y", archive, tmp));
+                string root = Path.Combine(tmp, prefix);
+                if (!Directory.Exists(root)) { anyInf = false; return new List<string>(); }
+                return ListMatchingInfs(root, present, out anyInf);
+            }
+            finally
+            {
+                try { Directory.Delete(tmp, true); } catch { }
             }
         }
 
@@ -245,18 +290,27 @@ namespace DrvInstaller
             }
         }
 
-        // 7z can't stream single entries from here, so: extract just the .inf files,
-        // find the matching driver folders, then extract only those folders.
-        static void Extract7zMatching(string archive, string dest, HwidSet present)
+        // .7z / .wim via 7z.exe: extract just the .inf files, find the matching driver
+        // folders, then extract only those folders (of the chosen WIM image).
+        static void Extract7zMatching(string archive, int image, string dest, HwidSet present)
         {
+            string sevenZip = Find7z();
+            string prefix = ImagePrefix(sevenZip, archive, image);
             bool anyInf;
-            var dirs = MatchDirs(ListMatchingInfs(archive, present, out anyInf));
-            if (!anyInf || dirs.Contains("")) { Extract(archive, dest); return; }
-            if (dirs.Count == 0) return; // nothing matches -> install nothing
+            var dirs = MatchDirs(ListMatchingInfs7z(sevenZip, archive, prefix, present, out anyInf));
+            if (anyInf && dirs.Count == 0) return; // nothing matches -> install nothing
+            if (!anyInf || dirs.Contains("")) dirs = new HashSet<string> { "" }; // whole archive/image
+            Extract7zDirs(sevenZip, archive, prefix, dirs, dest);
+        }
 
-            var includes = string.Join(" ", dirs.Select(d =>
-                string.Format("-ir!\"{0}\\*\"", d.TrimEnd('/').Replace('/', '\\'))));
-            RunOrThrow(Find7z(), string.Format("x \"{0}\" -o\"{1}\" -y {2}", archive, dest, includes));
+        // Extract the given folders ('/' separated, "" = all) under an image prefix.
+        // No prefix and "" means the whole archive.
+        static void Extract7zDirs(string sevenZip, string archive, string prefix, IEnumerable<string> dirs, string dest)
+        {
+            var includes = dirs.Select(d => (prefix + d.Replace('/', '\\')).TrimEnd('\\'))
+                               .Where(p => p.Length > 0)
+                               .Select(p => string.Format("-ir!\"{0}\\*\"", p));
+            RunOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -y {2}", archive, dest, string.Join(" ", includes)));
         }
 
         static string NewTempDir(string prefix)
@@ -273,22 +327,27 @@ namespace DrvInstaller
             return i < 0 ? "" : full.Substring(0, i + 1);
         }
 
-        // Extract an archive into dest (which must exist and be empty). Dispatches by
-        // extension. Public so the GUI can reuse it.
+        // Extract a whole archive into dest (which must exist and be empty). Dispatches by
+        // extension; "pack.wim:N" extracts image N. Public so the GUI can reuse it.
         public static void Extract(string archive, string dest)
         {
-            switch (Path.GetExtension(archive).ToLowerInvariant())
+            int image;
+            string file = SplitImageIndex(archive, out image);
+            switch (Path.GetExtension(file).ToLowerInvariant())
             {
                 case ".zip":
-                    ZipFile.ExtractToDirectory(archive, dest);
+                    ZipFile.ExtractToDirectory(file, dest);
                     break;
                 case ".wim":
-                    // shortcut: applies image index 1 only; upgrade when a pack ships multiple indexes.
-                    RunOrThrow("dism.exe", string.Format(
-                        "/apply-image /imagefile:\"{0}\" /index:1 /applydir:\"{1}\"", archive, dest));
+                    string sevenZip = Find7z();
+                    if (sevenZip != null)
+                        Extract7zDirs(sevenZip, file, ImagePrefix(sevenZip, file, image), new[] { "" }, dest);
+                    else // dism /apply-image needs admin; install needs it anyway
+                        RunOrThrow("dism.exe", string.Format(
+                            "/apply-image /imagefile:\"{0}\" /index:{1} /applydir:\"{2}\"", file, image, dest));
                     break;
                 case ".7z":
-                    Extract7z(archive, dest);
+                    Extract7z(file, dest);
                     break;
                 default:
                     throw new NotSupportedException("unsupported archive type: " + archive);
@@ -359,6 +418,15 @@ namespace DrvInstaller
             if (present.InfMatches("[Models]\n%d%=Sec, PCI\\VEN_AAAA&DEV_BBBB\n"))
             { msg = "selftest FAIL: matcher matched an absent ID"; return false; }
 
+            int img;
+            foreach (var c in new[] {
+                Tuple.Create(@"D:\p\pack.wim:2", @"D:\p\pack.wim", 2),
+                Tuple.Create(@"D:\p\pack.wim", @"D:\p\pack.wim", 1),
+                Tuple.Create(@"D:\p\pack.zip:2", @"D:\p\pack.zip:2", 1),   // only .wim takes an image
+                Tuple.Create(@"D:\p\pack.wim:x", @"D:\p\pack.wim:x", 1) })
+                if (SplitImageIndex(c.Item1, out img) != c.Item2 || img != c.Item3)
+                { msg = "selftest FAIL: image suffix parse of " + c.Item1; return false; }
+
             string root = Path.Combine(Path.GetTempPath(), "drvinst_selftest_" + Guid.NewGuid().ToString("N"));
             string src = Path.Combine(root, "src"), dest = Path.Combine(root, "out");
             string zip = Path.Combine(root, "pack.zip");
@@ -378,11 +446,23 @@ namespace DrvInstaller
                 }
                 Directory.CreateDirectory(dest);
                 ExtractZipMatching(zip, dest, present);
-                bool ok = File.Exists(Path.Combine(dest, "good", "g.inf"))
-                       && !Directory.Exists(Path.Combine(dest, "other"));
-                msg = ok ? "selftest OK: matcher + preview (folder, zip) + zip selective extract"
-                         : "selftest FAIL: wrong folders extracted";
-                return ok;
+                if (!File.Exists(Path.Combine(dest, "good", "g.inf")) || Directory.Exists(Path.Combine(dest, "other")))
+                { msg = "selftest FAIL: zip selective extract took wrong folders"; return false; }
+
+                // Same check for a WIM through 7-Zip, when it is installed.
+                string sevenZip = Find7z(), wimNote = " (7-Zip not found: wim skipped)";
+                if (sevenZip != null)
+                {
+                    string wim = Path.Combine(root, "pack.wim"), wdest = Path.Combine(root, "wout");
+                    RunOrThrow(sevenZip, string.Format("a -twim \"{0}\" \"{1}\\*\"", wim, src));
+                    Directory.CreateDirectory(wdest);
+                    Extract7zMatching(wim, 1, wdest, present);
+                    if (!File.Exists(Path.Combine(wdest, "good", "g.inf")) || Directory.Exists(Path.Combine(wdest, "other")))
+                    { msg = "selftest FAIL: wim selective extract took wrong folders"; return false; }
+                    wimNote = " + wim selective extract";
+                }
+                msg = "selftest OK: matcher + wim:N parse + preview (folder, zip) + zip selective extract" + wimNote;
+                return true;
             }
             finally
             {
