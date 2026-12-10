@@ -72,7 +72,8 @@ namespace DrvInstaller
         public readonly List<InfManufacturer> Manufacturers = new List<InfManufacturer>();
 
         public static readonly string[] VersionKeys =
-            { "CatalogFile", "CatalogFile.NT", "CatalogFile.NTx86", "CatalogFile.NTia64", "CatalogFile.NTamd64", "CatalogFile.NTarm64", "DriverVer" };
+            { "CatalogFile", "CatalogFile.NT", "CatalogFile.NTx86", "CatalogFile.NTia64", "CatalogFile.NTamd64", "CatalogFile.NTarm64", "DriverVer",
+              "Class", "ClassGuid", "Provider" };
 
         public string VersionValue(string key)
         {
@@ -97,7 +98,7 @@ namespace DrvInstaller
                 {
                     int eq = line.IndexOf('=');
                     string key = eq > 0 ? line.Substring(0, eq).Trim() : "";
-                    if (VersionKeys.Contains(key, StringComparer.OrdinalIgnoreCase)) r.Ver[key] = Inf.Value(line).Trim().Trim('"');
+                    if (VersionKeys.Contains(key, StringComparer.OrdinalIgnoreCase)) r.Ver[key] = Resolve(sections, Inf.Value(line).Trim().Trim('"'));
                 }
             if (!sections.TryGetValue("Manufacturer", out lines)) return r;
             foreach (var entry in lines)
@@ -123,6 +124,25 @@ namespace DrvInstaller
                 r.Manufacturers.Add(man);
             }
             return r;
+        }
+
+        // "%token%" -> its value in [Strings] (then any localized [Strings.xxxx]); other values as is.
+        static string Resolve(Dictionary<string, List<string>> sections, string value)
+        {
+            if (value.Length < 3 || value[0] != '%' || value[value.Length - 1] != '%') return value;
+            string token = value.Substring(1, value.Length - 2);
+            foreach (var name in new[] { "Strings" }.Concat(sections.Keys.Where(k => k.StartsWith("Strings.", StringComparison.OrdinalIgnoreCase))))
+            {
+                List<string> lines;
+                if (!sections.TryGetValue(name, out lines)) continue;
+                foreach (var line in lines)
+                {
+                    int eq = line.IndexOf('=');
+                    if (eq > 0 && line.Substring(0, eq).Trim().Equals(token, StringComparison.OrdinalIgnoreCase))
+                        return Inf.Value(line).Trim().Trim('"');
+                }
+            }
+            return value;
         }
 
         static int FeatureScore(Dictionary<string, List<string>> sections, string install)
@@ -442,7 +462,7 @@ namespace DrvInstaller
     }
 
     // Core engine shared by CLI now and the WinForms GUI later. No UI here.
-    public static class DriverService
+    public static partial class DriverService
     {
         public static bool IsAdmin()
         {
@@ -847,39 +867,36 @@ namespace DrvInstaller
         // given) instead of failing the whole folder.
         public static List<InfCandidate> ListMatchingInfs(string path, HwidSet present, out bool anyInf, List<string> errors)
         {
-            var hits = new List<InfCandidate>();
-            anyInf = false;
-            if (Directory.Exists(path))
-            {
-                string root = Path.GetFullPath(path).TrimEnd('\\');
-                var loose = RecordsFromFolder(root);
-                anyInf = loose.Count > 0;
-                hits.AddRange(loose.Select(present.Match).Where(c => c != null));
-                foreach (var pack in PackFiles(root))
-                {
-                    string rel = pack.Substring(root.Length + 1).Replace('\\', '/');
-                    try
-                    {
-                        bool a;
-                        foreach (var c in ListMatchingInfs(pack, present, out a))
-                        {
-                            c.Path = rel + PackSep + c.Path;
-                            hits.Add(c);
-                        }
-                        anyInf |= a;
-                    }
-                    catch (Exception ex)
-                    {
-                        if (errors == null) throw;
-                        errors.Add(rel + ": " + ex.Message);
-                    }
-                }
-                return hits;
-            }
-            string how;
-            var records = PackRecords(path, true, out how);
+            var records = ListRecords(path, errors);
             anyInf = records.Count > 0;
             return records.Select(present.Match).Where(c => c != null).ToList();
+        }
+
+        // Every INF in a source, PC-independent, paths as ListMatchingInfs gives them.
+        public static List<InfRecord> ListRecords(string path, List<string> errors)
+        {
+            string how;
+            if (!Directory.Exists(path)) return PackRecords(path, true, out how);
+            string root = Path.GetFullPath(path).TrimEnd('\\');
+            var records = RecordsFromFolder(root);
+            foreach (var pack in PackFiles(root))
+            {
+                string rel = pack.Substring(root.Length + 1).Replace('\\', '/');
+                try
+                {
+                    foreach (var r in PackRecords(pack, true, out how))
+                    {
+                        r.Path = rel + PackSep + r.Path;
+                        records.Add(r);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    if (errors == null) throw;
+                    errors.Add(rel + ": " + ex.Message);
+                }
+            }
+            return records;
         }
 
         // Every INF of a pack file (.zip/.7z/.wim[:N]) as records. With useIndex, our own
@@ -1097,7 +1114,7 @@ namespace DrvInstaller
             string tmp = file + ".tmp";
             using (var w = new StreamWriter(new GZipStream(File.Create(tmp), CompressionLevel.Optimal), new UTF8Encoding(false)))
             {
-                IndexLine(w, "drvidx", "1", pack.Length.ToString(CultureInfo.InvariantCulture),
+                IndexLine(w, "drvidx", "2", pack.Length.ToString(CultureInfo.InvariantCulture),
                           pack.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture));
                 foreach (var r in records)
                 {
@@ -1135,7 +1152,7 @@ namespace DrvInstaller
                 using (var r = new StreamReader(new GZipStream(File.OpenRead(file), CompressionMode.Decompress), Encoding.UTF8))
                 {
                     string[] h = (r.ReadLine() ?? "").Split('\t');
-                    if (h.Length != 4 || h[0] != "drvidx" || h[1] != "1"
+                    if (h.Length != 4 || h[0] != "drvidx" || h[1] != "2"
                         || h[2] != pack.Length.ToString(CultureInfo.InvariantCulture)
                         || h[3] != pack.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture))
                         return null;
@@ -1239,6 +1256,11 @@ namespace DrvInstaller
             {
                 int iat = start[0] + 132 * i;
                 var rec = recs[i] = new InfRecord { Path = ((S(U(iat)) ?? "") + (S(U(iat + 4)) ?? "")).Replace('\\', '/') };
+                for (int k = 0; k <= 2; k++)
+                {
+                    string v = S(U(iat + 8 + 4 * k));
+                    if (v != null) rec.Ver[new[] { "ClassGuid", "Class", "Provider" }[k]] = v;
+                }
                 for (int k = 3; k <= 7; k++)
                 {
                     string cat = S(U(iat + 8 + 4 * k));
@@ -1635,6 +1657,9 @@ namespace DrvInstaller
                     return false;
                 }
 
+                string packFail = TestDriverPack(root, zip, packs);
+                if (packFail != null) { msg = "selftest FAIL: driver pack: " + packFail; return false; }
+
                 // Our index: built for each pack (the broken one fails), then used instead of the
                 // pack with the same result, kept while fresh, and stale once the pack changes.
                 string idx = Path.Combine(root, "idx"), how;
@@ -1720,7 +1745,7 @@ namespace DrvInstaller
                     { msg = "selftest FAIL: own index from SDIO's read as [" + string.Join(", ", ix2) + "]; " + string.Join("; ", log); return false; }
                     wimNote += " + SDIO index";
                 }
-                msg = "selftest OK: matcher + one driver per device (SDIO rules) + wim:N parse + preview with catalog (folder, zip, folder of packs) + own index + zip selective extract" + wimNote;
+                msg = "selftest OK: matcher + one driver per device (SDIO rules) + wim:N parse + preview with catalog (folder, zip, folder of packs) + driver pack + own index + zip selective extract" + wimNote;
                 return true;
             }
             finally

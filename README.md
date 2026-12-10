@@ -81,6 +81,17 @@ drvinst selftest                               INF 매처(섹션 장식 포함) 
   다른 곳에 두었으면 CLI `/index:<폴더>`로 알려 준다(GUI는 색인을 만든 폴더를 기억한다). 팩 밖의 INF는 색인하지 않는다(직접 읽어도 빠름).
 - 색인 이름은 팩 이름만 쓴다: 하위 폴더에 같은 이름의 팩이 둘 있으면 서로 덮어쓴다.
 
+**드라이버팩 만들기** (GUI **도구 → 드라이버팩 만들기...**): 폴더나 팩 파일의 INF를 모두 나열하고, 체크한 드라이버만 새 팩으로 만든다.
+- 목록: INF, 장치 종류(`Class`), 제공자(`Provider`, `[Strings]` 풀이), 날짜·버전, OS, 아키텍처.
+  - OS: `.cat`의 OSAttr(서명된 Windows: XP, 7, 10/11 …). `.cat`이 없으면 모델 섹션 장식의 최소 버전(`10/11+`), 그것도 없으면 "미지정".
+  - 아키텍처: 있는 모델 섹션의 장식(`NTamd64` → amd64, 장식 없음·`NT` → x86).
+- 왼쪽 OS / 아키텍처 / 장치 종류 / 제공자 목록에서 값을 체크하면 그 값의 드라이버가 한꺼번에 선택되고, 풀면 해제된다.
+  일부만 선택된 값은 회색 체크로 보인다.
+- 형식: `.zip`(내장), `.7z`·`.wim`(7-Zip 필요). 한 파일로, 또는 장치 종류별·원본 팩별로 나눠 `<이름>_<장치 종류|팩>.<형식>` 여러 개로 만든다.
+- INF마다 그 폴더(하위 폴더 포함)를 통째로 담는다(설치 때와 같은 단위). 같은 폴더의 다른 INF도 함께 들어간다.
+  폴더 소스의 팩은 팩 이름 폴더 아래에 담긴다(`DP_LAN.7z|x/a.inf` → `DP_LAN/x/a.inf`).
+- 목록은 색인(자체·SDIO)을 쓰므로 색인을 먼저 만들어 두면 빠르다. 자체 색인 형식이 2가 되어(장치 종류·제공자 추가) 예전 색인은 다시 만들어진다.
+
 **선별 추출**: 압축을 통째로 풀지 않고, 먼저 INF만 읽어 이 PC의 하드웨어 ID(HardwareID+CompatibleID)와
 대조한 뒤 고른 INF의 폴더만 추출한다(대형 팩에서 시간·용량 절약). 설계는 자매 프로젝트 `pedrv`를 참고했다.
 
@@ -101,8 +112,10 @@ drvinst selftest                               INF 매처(섹션 장식 포함) 
 ## 구조
 ```
 src\DriverService.cs   핵심 엔진: Scan(), ListMatchingInfs(), InstallFrom(path,all), Extract(), HwidSet 매처 (UI 없음)
-src\Program.cs         CLI 진입점 (scan / list / install / selftest)
+src\DriverPack.cs      INF 요약(장치 종류·제공자·OS·아키텍처)과 드라이버팩 만들기 (DriverService의 partial)
+src\Program.cs         CLI 진입점 (scan / list / install / index / selftest)
 src\MainForm.cs        WinForms GUI (DriverService를 백그라운드 스레드에서 호출)
+src\PackForm.cs        GUI 드라이버팩 만들기 창
 tools\gui-smoke.ps1    GUI 화면 자동 점검 스크립트
 build.cmd              csc 빌드 스크립트 (CLI + GUI)
 bin\                   산출물 (git 제외)
@@ -120,6 +133,7 @@ bin\                   산출물 (git 제외)
 - [x] 자체 INF 색인(`.drvidx`) 만들기·저장 (CLI `index`, GUI 색인 메뉴), 바뀐 팩만 다시 색인
 - [ ] ezdrv(EDv9) 지원: `.infx`와 `.db`의 BLOB이 암호화돼 있음(팩마다 32바이트 `.key`, 단순 AES-256 ECB/CBC는 아님) → 복호화 방식 분석 필요
 - [x] WinForms GUI: 장치 목록, 소스 선택/드래그&드롭, 미리보기, 설치(진행 표시·결과·재검색), 관리자 재실행
+- [x] 드라이버팩 만들기: INF 목록에서 OS·아키텍처·장치 종류·제공자로 골라 zip/7z/wim 한 파일 또는 여러 파일로
 - [ ] GUI 다듬기: 엔진 메시지 한글화, 설치 진행 단계(추출/설치) 구분
 
 ## 주의

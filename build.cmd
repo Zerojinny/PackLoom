@@ -7,12 +7,12 @@ set REFS=/reference:System.dll /reference:System.Core.dll /reference:System.Mana
 if not exist bin mkdir bin
 
 "%CSC%" /nologo /codepage:65001 /target:exe /platform:x64 /out:bin\drvinst.exe %REFS% ^
-  src\DriverService.cs src\Program.cs
+  src\DriverService.cs src\DriverPack.cs src\Program.cs
 if errorlevel 1 (echo BUILD FAILED: drvinst.exe & exit /b 1)
 
 "%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /out:bin\drvinst-gui.exe %REFS% ^
   /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
-  src\DriverService.cs src\MainForm.cs
+  src\DriverService.cs src\DriverPack.cs src\MainForm.cs src\PackForm.cs
 if errorlevel 1 (echo BUILD FAILED: drvinst-gui.exe & exit /b 1)
 
 echo BUILD OK: bin\drvinst.exe, bin\drvinst-gui.exe

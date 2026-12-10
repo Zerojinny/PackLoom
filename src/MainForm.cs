@@ -141,6 +141,9 @@ namespace DrvInstaller
             var indexMenu = new ToolStripMenuItem("색인(&I)");
             indexMenu.DropDownItems.Add("색인 만들기(&B)...", null, delegate { BuildIndex(); });
             _menu.Items.Add(indexMenu);
+            var toolsMenu = new ToolStripMenuItem("도구(&T)");
+            toolsMenu.DropDownItems.Add("드라이버팩 만들기(&P)...", null, delegate { new PackForm(_source.Text.Trim().Trim('"')).Show(this); });
+            _menu.Items.Add(toolsMenu);
             var settingsMenu = new ToolStripMenuItem("설정(&S)");
             settingsMenu.DropDownItems.Add("SDIO 색인 위치(&L)...", null, delegate { EditSdioIndexPlace(); });
             _menu.Items.Add(settingsMenu);
