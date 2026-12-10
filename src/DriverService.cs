@@ -194,11 +194,8 @@ namespace DrvInstaller
                     if (eq > 0) ver[line.Substring(0, eq).Trim()] = Inf.Value(line).Trim().Trim('"');
                 }
             Func<string, string> cat = key => { string v; return ver.TryGetValue(key, out v) && v.Length > 0 ? v : null; };
-            // SDIO calc_signature/pickcat; arm64 isn't in SDIO, it gets the same treatment by analogy.
-            string own = Os.Arch == "amd64" ? "CatalogFile.NTamd64" : Os.Arch == "arm64" ? "CatalogFile.NTarm64" : "CatalogFile.NTx86";
-            bool signed = cat("CatalogFile") != null || cat("CatalogFile.NT") != null || cat(own) != null
-                          || (Os.Arch == "amd64" && cat("CatalogFile.NTia64") != null);
-            c.Catalog = cat(own) ?? (Os.Arch == "amd64" ? cat("CatalogFile.NTx86") : null) ?? cat("CatalogFile.NT") ?? cat("CatalogFile");
+            bool signed;
+            c.Catalog = PickCatalog(cat, out signed);
             bool hit = false;
             foreach (var entry in manufacturers)
             {
@@ -250,8 +247,29 @@ namespace DrvInstaller
                         && int.TryParse(v, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out n))
                         feature = n;
                 }
-            int sig = signed ? 0 : picked.IndexOf(".nt", StringComparison.OrdinalIgnoreCase) >= 0 ? 0x8000 : 0xC000;
+            return RankOf(signed, picked, feature);
+        }
+
+        internal static long RankOf(bool signed, string installPicked, int feature)
+        {
+            int sig = signed ? 0 : installPicked.IndexOf(".nt", StringComparison.OrdinalIgnoreCase) >= 0 ? 0x8000 : 0xC000;
             return (long)(sig + feature) << 16;
+        }
+
+        // SDIO calc_signature/pickcat over the [Version] CatalogFile entries (cat(key) = value
+        // or null): whether a catalog is named for this arch, and the one to read.
+        // arm64 isn't in SDIO; it gets the same treatment by analogy.
+        internal string PickCatalog(Func<string, string> cat, out bool signed)
+        {
+            string own = Os.Arch == "amd64" ? "CatalogFile.NTamd64" : Os.Arch == "arm64" ? "CatalogFile.NTarm64" : "CatalogFile.NTx86";
+            signed = cat("CatalogFile") != null || cat("CatalogFile.NT") != null || cat(own) != null
+                     || (Os.Arch == "amd64" && cat("CatalogFile.NTia64") != null);
+            return cat(own) ?? (Os.Arch == "amd64" ? cat("CatalogFile.NTx86") : null) ?? cat("CatalogFile.NT") ?? cat("CatalogFile");
+        }
+
+        public bool Has(string id)
+        {
+            return _ids.Contains(id);
         }
 
         static readonly byte[] OsAtt = Encoding.Unicode.GetBytes("OSAtt");
@@ -276,6 +294,12 @@ namespace DrvInstaller
                     if (m.Success && (c.CatOsAttr == null || m.Value.Length > c.CatOsAttr.Length)) c.CatOsAttr = m.Value;
                 }
             }
+            SetOsAttr(c, c.CatOsAttr);
+        }
+
+        internal void SetOsAttr(InfCandidate c, string osAttr)
+        {
+            c.CatOsAttr = string.IsNullOrEmpty(osAttr) ? null : osAttr;
             // SDIO: "for the purposes of matching with the inf file then 11 = 10"
             c.CatalogOk = c.CatOsAttr != null
                 && c.CatOsAttr.Contains(string.Format("2:{0}.{1}", Os.Major == 11 ? 10 : Os.Major, Os.Minor));
@@ -825,6 +849,15 @@ namespace DrvInstaller
                 case ".7z":
                 case ".wim":
                     string sevenZip = Find7z();
+                    string index = ext == ".7z" ? FindSdioIndex(file) : null;
+                    List<string> unparsed = null;
+                    var indexed = index != null ? ReadSdioIndex(index, present, out anyInf, out unparsed) : null;
+                    if (indexed != null)
+                    {
+                        if (unparsed.Count > 0 && sevenZip != null)
+                            indexed.AddRange(ListMatchingInfsPicked(sevenZip, file, unparsed, present));
+                        return indexed;
+                    }
                     if (sevenZip == null)
                         throw new NotSupportedException("listing a " + ext + " needs 7-Zip (7z.exe); install with /all instead");
                     return ListMatchingInfs7z(sevenZip, file, ImagePrefix(sevenZip, file, image), present, out anyInf);
@@ -848,6 +881,195 @@ namespace DrvInstaller
                 throw new ArgumentException(string.Format("{0} has {1} image(s); there is no image {2}",
                                                           Path.GetFileName(archive), images, image));
             return images > 1 ? image + "\\" : "";
+        }
+
+        // ---- SDIO's prebuilt pack indexes ----
+
+        // SDIO keeps indexes\<pack name>.bin beside its drivers\ folder.
+        static string FindSdioIndex(string pack)
+        {
+            string dir = Path.GetDirectoryName(Path.GetFullPath(pack));
+            string name = Path.GetFileNameWithoutExtension(pack) + ".bin";
+            foreach (var d in new[] { Path.Combine(dir, "indexes"), Path.Combine(dir, "..", "indexes") })
+            {
+                string f = Path.Combine(d, name);
+                if (File.Exists(f)) return Path.GetFullPath(f);
+            }
+            return null;
+        }
+
+        static readonly int[] SdioStructSize = { 132, 16, 24, 12, 1 };   // inffile, manufacturer, model, hardware ID, text
+
+        // The pack's INFs that list an ID present on this PC, read from SDIO's index instead of
+        // the pack (seconds instead of minutes). Format (SDIO indexing.cpp saveindex, VER_INDEX
+        // 0x205; 0x204 reads the same): "SDW", int version, then an LZMA-alone stream holding
+        // arrays of raw structs, each "int bytes, int count, data": inffiles, manufacturers,
+        // models, hardware IDs, the text pool (strings and section lists by offset), and a hash
+        // table we don't need. Null when the index can't be used: the caller reads the pack.
+        // shortcut: trusts the index to match the pack by name, as SDIO does.
+        static List<InfCandidate> ReadSdioIndex(string bin, HwidSet present, out bool anyInf, out List<string> unparsed)
+        {
+            anyInf = false;
+            unparsed = null;
+            byte[] raw = File.ReadAllBytes(bin);
+            if (raw.Length < 20 || raw[0] != 'S' || raw[1] != 'D' || raw[2] != 'W') return null;
+            int version = BitConverter.ToInt32(raw, 3);
+            if (version != 0x205 && version != 0x204) return null;
+            // SDIO writes the body as is when its LZMA option is off: try that first.
+            var hits = ParseSdioIndex(raw.Skip(7).ToArray(), present, out anyInf, out unparsed);
+            string sevenZip = Find7z();
+            if (hits != null || sevenZip == null) return hits;
+            string tmp = NewTempDir("drvinst_idx_");
+            try
+            {
+                string lz = Path.Combine(tmp, "i.lzma"), unpacked = Path.Combine(tmp, "i");
+                using (var f = File.Create(lz)) f.Write(raw, 7, raw.Length - 7);
+                string o;
+                Run(sevenZip, string.Format("e \"{0}\" -o\"{1}\" -y", lz, tmp), out o);  // exit 1 is only a trailing-data warning
+                return File.Exists(unpacked) ? ParseSdioIndex(File.ReadAllBytes(unpacked), present, out anyInf, out unparsed) : null;
+            }
+            finally
+            {
+                try { Directory.Delete(tmp, true); } catch { }
+            }
+        }
+
+        // The given INFs (and the .cat files beside them) from a .7z, matched like a folder.
+        static List<InfCandidate> ListMatchingInfsPicked(string sevenZip, string archive, List<string> infs, HwidSet present)
+        {
+            string tmp = NewTempDir("drvinst_inf_");
+            try
+            {
+                string list = Path.Combine(tmp, "files.txt"), root = Path.Combine(tmp, "x");
+                File.WriteAllLines(list, infs.Select(i => i.Replace('/', '\\'))
+                    .Concat(infs.Select(i => Path.Combine(Path.GetDirectoryName(i.Replace('/', '\\')), "*.cat"))).Distinct(),
+                    new UTF8Encoding(false));
+                RunOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -y -scsUTF-8 \"@{2}\"", archive, root, list));
+                bool any;
+                return Directory.Exists(root) ? ListMatchingInfs(root, present, out any) : new List<InfCandidate>();
+            }
+            finally
+            {
+                try { Directory.Delete(tmp, true); } catch { }
+            }
+        }
+
+        // Null when the bytes aren't the expected arrays (wrong struct sizes = other format).
+        static List<InfCandidate> ParseSdioIndex(byte[] b, HwidSet present, out bool anyInf, out List<string> unparsed)
+        {
+            anyInf = false;
+            unparsed = null;
+            int[] start = new int[5], count = new int[5];
+            for (int v = 0, p = 0; v < 5; v++)
+            {
+                if (p + 8 > b.Length) return null;
+                int bytes = BitConverter.ToInt32(b, p), num = BitConverter.ToInt32(b, p + 4);
+                count[v] = v == 4 ? bytes : num;
+                if (bytes < 0 || p + 8 + bytes > b.Length || bytes != count[v] * SdioStructSize[v]) return null;
+                start[v] = p + 8;
+                p += 8 + bytes;
+            }
+            int text = start[4], textEnd = start[4] + count[4];
+            var strings = new Dictionary<uint, string>();
+            Func<int, uint> U = at => BitConverter.ToUInt32(b, at);
+            Func<uint, string> S = off =>
+            {
+                string s;
+                if (off == 0 || off >= count[4]) return null;
+                if (strings.TryGetValue(off, out s)) return s;
+                int e = text + (int)off;
+                while (e < textEnd && b[e] != 0) e++;
+                return strings[off] = Encoding.Default.GetString(b, text + (int)off, e - text - (int)off);
+            };
+            anyInf = count[0] > 0;
+            // INFs SDIO's indexer couldn't parse (no [Version] field, no manufacturer: many
+            // UTF-16 INFs in its own packs): the caller reads those from the pack instead.
+            var parsed = new HashSet<uint>();
+            for (int m = 0; m < count[1]; m++) parsed.Add(U(start[1] + 16 * m));
+            unparsed = new List<string>();
+            for (int i = 0; i < count[0]; i++)
+            {
+                int iat = start[0] + 132 * i;
+                bool anyField = false;
+                for (int k = 0; k < 11 && !anyField; k++) anyField = U(iat + 8 + 4 * k) != 0;
+                if (!anyField && !parsed.Contains((uint)i))
+                    unparsed.Add(((S(U(iat)) ?? "") + (S(U(iat + 4)) ?? "")).Replace('\\', '/'));
+            }
+
+            // Per manufacturer, the section position Windows would use: its sections are
+            // [base, decoration1, ...] (lowercase) and a model's sect_pos points into them.
+            var sectPos = new int[count[1]];
+            for (int m = 0; m < count[1]; m++)
+            {
+                int at = start[1] + 16 * m, n = (int)U(at + 12), list = text + (int)U(at + 8);
+                var decorations = new List<string>();
+                for (int k = 1; k < n; k++) decorations.Add(S(U(list + 4 * k)) ?? "");
+                string best = n > 0 ? present.Os.BestDecoration(decorations) : null;
+                sectPos[m] = best != null ? 1 + decorations.IndexOf(best) : n > 0 && present.Os.Arch == "x86" ? 0 : -1;
+            }
+
+            // Models in an applicable section that list a present ID, then all their IDs.
+            var hit = new HashSet<uint>();
+            for (int h = 0; h < count[3]; h++)
+            {
+                int at = start[3] + 12 * h;
+                uint model = U(at);
+                string id = S(U(at + 8));
+                if (id == null || !present.Has(id) || model >= count[2]) continue;
+                int mat = start[2] + 24 * (int)model;
+                uint man = U(mat);
+                if (man < count[1] && (int)U(mat + 4) == sectPos[man]) hit.Add(model);
+            }
+            var ids = new Dictionary<uint, List<string>>();
+            for (int h = 0; h < count[3]; h++)
+            {
+                int at = start[3] + 12 * h;
+                uint model = U(at);
+                if (!hit.Contains(model)) continue;
+                int pos = (int)U(at + 4) + 1;   // inf_pos 0 = hardware ID -> field 1
+                List<string> f;
+                if (!ids.TryGetValue(model, out f)) ids[model] = f = new List<string> { null };
+                while (f.Count <= pos) f.Add("");
+                f[pos] = S(U(at + 8)) ?? "";
+            }
+
+            var byInf = new Dictionary<uint, InfCandidate>();
+            foreach (var model in ids.Keys.OrderBy(x => x))
+            {
+                int mat = start[2] + 24 * (int)model;
+                uint inf = U(start[1] + 16 * (int)U(mat));
+                if (inf >= count[0]) continue;
+                int iat = start[0] + 132 * (int)inf;
+                bool signed = SdioSigned(present, b, iat, S);
+                InfCandidate c;
+                if (!byInf.TryGetValue(inf, out c))
+                {
+                    c = new InfCandidate { Path = ((S(U(iat)) ?? "") + (S(U(iat + 4)) ?? "")).Replace('\\', '/') };
+                    // fields[]: ClassGuid, Class, Provider, CatalogFile, .nt, .ntx86, .ntia64, .ntamd64, DriverVer, ...; cats[] mirror them
+                    int[] order = present.Os.Arch == "amd64" ? new[] { 7, 5, 4, 3 } : present.Os.Arch == "x86" ? new[] { 5, 4, 3 } : new[] { 4, 3 };
+                    int pick = order.FirstOrDefault(k => S(U(iat + 8 + 4 * k)) != null);
+                    if (pick != 0) c.Catalog = S(U(iat + 8 + 4 * pick));
+                    present.SetOsAttr(c, pick != 0 ? S(U(iat + 52 + 4 * pick)) : null);
+                    int d = (int)U(iat + 96), mo = (int)U(iat + 100), y = (int)U(iat + 104);
+                    if (y > 0 && mo >= 1 && mo <= 12 && d >= 1 && d <= DateTime.DaysInMonth(Math.Min(y, 9999), mo))
+                        c.Date = new DateTime(Math.Min(y, 9999), mo, d);
+                    int v1 = (int)U(iat + 108), v2 = (int)U(iat + 112), v3 = (int)U(iat + 116), v4 = (int)U(iat + 120);
+                    if (v1 >= 0 && v2 >= 0 && v3 >= 0 && v4 >= 0) c.Version = new Version(v1, v2, v3, v4);
+                    byInf[inf] = c;
+                }
+                var fields = ids[model];
+                fields[0] = S(U(mat + 12)) ?? "";
+                c.Models.Add(fields.ToArray());
+                c.ModelRanks.Add(HwidSet.RankOf(signed, S(U(mat + 16)) ?? "", (int)U(mat + 20)));
+            }
+            return byInf.Values.ToList();
+        }
+
+        // SDIO calc_signature from an index inffile entry's CatalogFile fields (3..7).
+        static bool SdioSigned(HwidSet present, byte[] b, int iat, Func<uint, string> S)
+        {
+            Func<int, bool> has = k => S(BitConverter.ToUInt32(b, iat + 8 + 4 * k)) != null;
+            return has(3) || has(4) || (present.Os.Arch == "amd64" ? has(7) || has(6) : present.Os.Arch == "x86" && has(5));
         }
 
         // Extract just the .inf and .cat files (small), then match those under the image prefix.
@@ -1000,6 +1222,43 @@ namespace DrvInstaller
         {
             return "[Version]\r\nSignature=\"$WINDOWS NT$\"\r\n[Manufacturer]\r\n%Mfg%=Dev" + decorations
                  + "\r\n" + string.Join("\r\n", sections) + "\r\n";
+        }
+
+        // An uncompressed SDIO index body: INF "good\g.inf" (CatalogFile g.cat signed
+        // 2:6.1,2:10.0, 2024-03-02, 1.2.3.4) with sections [dev, ntamd64, ntx86]: model 0
+        // lists id under ntamd64, model 1 under ntx86 (which must not count on amd64); and
+        // "other\u.inf", left unparsed.
+        static byte[] TestSdioIndexBody(string id)
+        {
+            var text = new List<byte> { 0 };
+            Func<string, int> T = s => { int o = text.Count; text.AddRange(Encoding.ASCII.GetBytes(s)); text.Add(0); return o; };
+            int path = T("good\\"), name = T("g.inf"), cat = T("g.cat"), attr = T("2:6.1,2:10.0"), mfg = T("Dev"),
+                bas = T("dev"), dec64 = T("ntamd64"), dec86 = T("ntx86"), inst = T("Inst"), hw = T(id),
+                upath = T("other\\"), uname = T("u.inf");
+            int sects = text.Count;
+            foreach (var o in new[] { bas, dec64, dec86 }) text.AddRange(BitConverter.GetBytes(o));
+            var inf = new int[66];   // entry 1, "other\u.inf", is one the indexer couldn't parse: all fields empty
+            inf[0] = path; inf[1] = name; inf[2 + 3] = cat; inf[13 + 3] = attr;
+            new[] { 2, 3, 2024, 1, 2, 3, 4 }.CopyTo(inf, 24);
+            inf[33] = upath; inf[34] = uname;
+            var parts = new[]
+            {
+                inf,
+                new[] { 0, mfg, sects, 3 },
+                new[] { 0, 1, 0, inst, inst, 0xFF,   0, 2, 0, inst, inst, 0xFF },
+                new[] { 0, 0, hw,   1, 0, hw },
+            };
+            var ms = new MemoryStream();
+            var w = new BinaryWriter(ms);
+            for (int v = 0; v < parts.Length; v++)
+            {
+                w.Write(parts[v].Length * 4);
+                w.Write(parts[v].Length * 4 / SdioStructSize[v]);
+                foreach (var x in parts[v]) w.Write(x);
+            }
+            w.Write(text.Count); w.Write(text.Count); w.Write(text.ToArray());
+            w.Flush();
+            return ms.ToArray();
         }
 
         // A test device; matchingId/date/version describe its current driver (null = none).
@@ -1158,6 +1417,32 @@ namespace DrvInstaller
                     if (!File.Exists(Path.Combine(wroot, "good", "g.inf")) || Directory.Exists(Path.Combine(wroot, "other")))
                     { msg = "selftest FAIL: wim selective extract took wrong folders"; return false; }
                     wimNote = " + wim selective extract";
+
+                    // An SDIO index beside the packs is used instead of opening the pack.
+                    // (Uncompressed body: 7-Zip can't write LZMA-alone; real indexes go through 7-Zip's reader.)
+                    string sdio = Path.Combine(root, "sdio");
+                    Directory.CreateDirectory(Path.Combine(sdio, "drivers"));
+                    Directory.CreateDirectory(Path.Combine(sdio, "indexes"));
+                    // The pack holds good/g.inf, which must come from the index only (its pack copy
+                    // matches nothing), and other/u.inf, unparsed in the index, read from the pack.
+                    string packSrc = Path.Combine(sdio, "src");
+                    Directory.CreateDirectory(Path.Combine(packSrc, "good"));
+                    Directory.CreateDirectory(Path.Combine(packSrc, "other"));
+                    File.WriteAllText(Path.Combine(packSrc, "good", "g.inf"), TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, PCI\\VEN_AAAA&DEV_BBBB"));
+                    File.WriteAllText(Path.Combine(packSrc, "other", "u.inf"), TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, " + Id), Encoding.Unicode);
+                    RunOrThrow(sevenZip, string.Format("a \"{0}\" \"{1}\\*\"", Path.Combine(sdio, "drivers", "pack.7z"), packSrc));
+                    File.WriteAllBytes(Path.Combine(sdio, "indexes", "pack.bin"),
+                        Encoding.ASCII.GetBytes("SDW").Concat(BitConverter.GetBytes(0x205)).Concat(TestSdioIndexBody(Id)).ToArray());
+                    var ix = ListMatchingInfs(Path.Combine(sdio, "drivers"), present, out anyInf, packErrors = new List<string>());
+                    if (ix.Count != 2 || ix[1].Path != "pack.7z|other/u.inf"
+                        || ix[0].Path != "pack.7z|good/g.inf" || ix[0].Models.Count != 1 || !ix[0].CatalogOk
+                        || ix[0].Catalog != "g.cat" || ix[0].Date != new DateTime(2024, 3, 2) || ix[0].Version != new Version(1, 2, 3, 4)
+                        || ix[0].ModelRanks[0] != 0xFFL << 16 || packErrors.Count != 0)
+                    {
+                        msg = "selftest FAIL: SDIO index read as [" + string.Join(", ", ix) + "] " + string.Join("; ", packErrors);
+                        return false;
+                    }
+                    wimNote += " + SDIO index";
                 }
                 msg = "selftest OK: matcher + one driver per device (SDIO rules) + wim:N parse + preview with catalog (folder, zip, folder of packs) + zip selective extract" + wimNote;
                 return true;
