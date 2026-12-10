@@ -22,6 +22,7 @@ namespace DrvInstaller
             SetProcessDPIAware();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            try { DriverService.LoadSettings(DriverService.SettingsFile); } catch (Exception) { }   // unreadable settings = defaults
             Application.Run(new MainForm(args.Length > 0 ? args[0] : ""));
         }
     }
@@ -140,6 +141,9 @@ namespace DrvInstaller
             var indexMenu = new ToolStripMenuItem("색인(&I)");
             indexMenu.DropDownItems.Add("색인 만들기(&B)...", null, delegate { BuildIndex(); });
             _menu.Items.Add(indexMenu);
+            var settingsMenu = new ToolStripMenuItem("설정(&S)");
+            settingsMenu.DropDownItems.Add("SDIO 색인 위치(&L)...", null, delegate { EditSdioIndexPlace(); });
+            _menu.Items.Add(settingsMenu);
             MainMenuStrip = _menu;
 
             Controls.Add(root);
@@ -402,6 +406,87 @@ namespace DrvInstaller
                     MessageBox.Show(dlg, "색인할 폴더나 팩 파일, 저장할 폴더를 고르세요.", "색인 만들기", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 return false;
+            }
+        }
+
+        // Where SDIO's indexes\<pack>.bin is looked for; saved to drvinst.ini (the CLI reads it too).
+        void EditSdioIndexPlace()
+        {
+            float k = DeviceDpi / 96f;
+            using (var dlg = new Form
+            {
+                Text = "SDIO 색인 위치", Font = Font, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+                StartPosition = FormStartPosition.CenterParent, ClientSize = new Size((int)(560 * k), 100), ShowInTaskbar = false
+            })
+            {
+                var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(8), AutoSize = true };
+                grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+                grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                var choices = new[]
+                {
+                    Tuple.Create(DriverService.SdioIndexPlace.Auto, "자동: 팩 폴더의 indexes\\, 없으면 상위 폴더의 indexes\\ (SDIO 기본 구조)"),
+                    Tuple.Create(DriverService.SdioIndexPlace.Same, "팩과 같은 폴더의 indexes\\ 에서만 찾기"),
+                    Tuple.Create(DriverService.SdioIndexPlace.Folder, "지정한 폴더에서 찾기:"),
+                    Tuple.Create(DriverService.SdioIndexPlace.Off, "SDIO 색인 사용 안 함 (팩을 직접 읽음)"),
+                };
+                var radios = choices.Select(c => new RadioButton { Text = c.Item2, AutoSize = true, Checked = DriverService.SdioPlace == c.Item1 }).ToArray();
+                var folderBox = new TextBox { Text = DriverService.SdioIndexFolder, Anchor = AnchorStyles.Left | AnchorStyles.Right };
+                Button browse = new Button(), ok = new Button(), cancel = new Button();
+                Setup(browse, "폴더...", () =>
+                {
+                    using (var f = new FolderBrowserDialog { Description = "SDIO 색인(*.bin)이 있는 폴더" })
+                        if (f.ShowDialog(dlg) == DialogResult.OK) { folderBox.Text = f.SelectedPath; radios[2].Checked = true; }
+                });
+                folderBox.TextChanged += delegate { if (folderBox.Focused) radios[2].Checked = true; };
+                Setup(ok, "확인", () => { });
+                Setup(cancel, "취소", () => { });
+                ok.DialogResult = DialogResult.OK;
+                cancel.DialogResult = DialogResult.Cancel;
+                dlg.AcceptButton = ok;
+                dlg.CancelButton = cancel;
+                for (int i = 0; i < radios.Length; i++)
+                {
+                    grid.Controls.Add(radios[i], 0, grid.RowCount);
+                    grid.SetColumnSpan(radios[i], 2);
+                    grid.RowCount++;
+                    if (i == 2)
+                    {
+                        folderBox.Margin = new Padding((int)(20 * k), 0, 3, 3);
+                        grid.Controls.Add(folderBox, 0, grid.RowCount);
+                        grid.Controls.Add(browse, 1, grid.RowCount);
+                        grid.RowCount++;
+                    }
+                }
+                var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill };
+                buttons.Controls.AddRange(new Control[] { cancel, ok });
+                grid.Controls.Add(buttons, 0, grid.RowCount);
+                grid.SetColumnSpan(buttons, 2);
+                dlg.Controls.Add(grid);
+                dlg.ClientSize = new Size(dlg.ClientSize.Width, grid.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height);
+
+                while (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    var place = choices[Array.FindIndex(radios, r => r.Checked)].Item1;
+                    string folder = folderBox.Text.Trim().Trim('"');
+                    if (place == DriverService.SdioIndexPlace.Folder && !Directory.Exists(folder))
+                    {
+                        MessageBox.Show(dlg, "SDIO 색인 폴더가 없습니다: " + folder, "SDIO 색인 위치", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        continue;
+                    }
+                    DriverService.SdioPlace = place;
+                    DriverService.SdioIndexFolder = folder;
+                    try
+                    {
+                        DriverService.SaveSettings(DriverService.SettingsFile);
+                        Log("설정 저장: SDIO 색인 위치 = " + place + (place == DriverService.SdioIndexPlace.Folder ? " (" + folder + ")" : "")
+                            + " → " + DriverService.SettingsFile);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log("설정을 저장하지 못했습니다(이번 실행에만 적용): " + ex.Message);
+                    }
+                    return;
+                }
             }
         }
 

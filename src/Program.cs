@@ -11,6 +11,10 @@ namespace DrvInstaller
             Func<string, bool> isIndexOpt = x => x.StartsWith("/index:", StringComparison.OrdinalIgnoreCase);
             DriverService.IndexDirs.AddRange(args.Where(isIndexOpt).Select(x => x.Substring(7)));
             args = args.Where(x => !isIndexOpt(x)).ToArray();
+            // selftest runs on defaults, whatever drvinst.ini says.
+            if (args.Length > 0 && !args[0].Equals("selftest", StringComparison.OrdinalIgnoreCase))
+                DriverService.LoadSettings(DriverService.SettingsFile);
+            if (args.Length == 0) { Usage(); return 1; }
             try
             {
                 switch (args[0].ToLowerInvariant())
@@ -43,6 +47,8 @@ namespace DrvInstaller
             Console.WriteLine("  drvinst index <folder|.zip|.7z|.wim> [<outdir>]   save an INF index per pack (default <source>\\indexes)");
             Console.WriteLine("      only missing or outdated indexes are rebuilt; SDIO's indexes\\*.bin are reused");
             Console.WriteLine("  /index:<dir> (list/install) = also look for indexes there; indexes\\ beside or above a pack is found anyway");
+            Console.WriteLine("  drvinst.ini beside the exe (GUI 설정 menu): SdioIndex=Auto|Same|Folder|Off, SdioIndexFolder=<dir>");
+            Console.WriteLine("      where SDIO's indexes\\<pack>.bin is looked for: Auto = pack folder, then its parent; Same = pack folder only");
         }
 
         static int CmdIndex(string[] a)

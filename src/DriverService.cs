@@ -902,7 +902,7 @@ namespace DrvInstaller
                 if (records != null) { how = "index " + own; return records; }
             }
             string sevenZip = Find7z();
-            string bin = ext == ".7z" ? FindIndex(file, ".bin") : null;
+            string bin = ext == ".7z" ? FindSdioIndex(file) : null;
             if (bin != null)
             {
                 List<string> unparsed;
@@ -997,6 +997,46 @@ namespace DrvInstaller
         // above it (SDIO keeps drivers\ and indexes\ side by side; ours default to <source>\indexes).
         // Indexes are found by pack name.
         public static readonly List<string> IndexDirs = new List<string>();
+
+        // Where SDIO's indexes\<pack>.bin is looked for (setting "SdioIndex"):
+        // Auto = <pack folder>\indexes, then <pack folder>\..\indexes (SDIO keeps drivers\ and indexes\ side by side);
+        // Same = only <pack folder>\indexes; Folder = only SdioIndexFolder; Off = never.
+        public enum SdioIndexPlace { Auto, Same, Folder, Off }
+        public static SdioIndexPlace SdioPlace = SdioIndexPlace.Auto;
+        public static string SdioIndexFolder = "";
+
+        static string FindSdioIndex(string pack)
+        {
+            string dir = Path.GetDirectoryName(Path.GetFullPath(pack));
+            var dirs = SdioPlace == SdioIndexPlace.Auto ? new[] { Path.Combine(dir, "indexes"), Path.Combine(dir, "..", "indexes") }
+                     : SdioPlace == SdioIndexPlace.Same ? new[] { Path.Combine(dir, "indexes") }
+                     : SdioPlace == SdioIndexPlace.Folder && SdioIndexFolder.Length > 0 ? new[] { SdioIndexFolder }
+                     : new string[0];
+            string name = Path.GetFileNameWithoutExtension(pack) + ".bin";
+            return dirs.Select(d => Path.Combine(d, name)).Where(File.Exists).Select(Path.GetFullPath).FirstOrDefault();
+        }
+
+        // Settings shared by drvinst.exe and drvinst-gui.exe: drvinst.ini (key=value) beside the exe.
+        public static readonly string SettingsFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "drvinst.ini");
+
+        public static void LoadSettings(string file)
+        {
+            if (!File.Exists(file)) return;
+            foreach (var line in File.ReadAllLines(file))
+            {
+                int eq = line.IndexOf('=');
+                if (eq < 0) continue;
+                string key = line.Substring(0, eq).Trim(), value = line.Substring(eq + 1).Trim();
+                SdioIndexPlace place;
+                if (key.Equals("SdioIndex", StringComparison.OrdinalIgnoreCase) && Enum.TryParse(value, true, out place)) SdioPlace = place;
+                if (key.Equals("SdioIndexFolder", StringComparison.OrdinalIgnoreCase)) SdioIndexFolder = value;
+            }
+        }
+
+        public static void SaveSettings(string file)
+        {
+            File.WriteAllLines(file, new[] { "SdioIndex=" + SdioPlace, "SdioIndexFolder=" + SdioIndexFolder }, new UTF8Encoding(false));
+        }
 
         static string FindIndex(string pack, string ext)
         {
@@ -1655,6 +1695,22 @@ namespace DrvInstaller
                         msg = "selftest FAIL: SDIO index read as [" + string.Join(", ", ix) + "] " + string.Join("; ", packErrors);
                         return false;
                     }
+                    // Where SDIO's index is looked for follows the setting, and the setting survives a save/load.
+                    string pack7z = Path.Combine(sdio, "drivers", "pack.7z"), ini = Path.Combine(root, "drvinst.ini");
+                    SdioPlace = SdioIndexPlace.Same;
+                    bool sameMiss = FindSdioIndex(pack7z) == null;
+                    SdioIndexFolder = Path.Combine(sdio, "indexes");
+                    SdioPlace = SdioIndexPlace.Folder;
+                    SaveSettings(ini);
+                    SdioPlace = SdioIndexPlace.Off; SdioIndexFolder = "";
+                    LoadSettings(ini);
+                    bool folderHit = SdioPlace == SdioIndexPlace.Folder && FindSdioIndex(pack7z) != null;
+                    SdioPlace = SdioIndexPlace.Off;
+                    bool offMiss = FindSdioIndex(pack7z) == null;
+                    SdioPlace = SdioIndexPlace.Auto; SdioIndexFolder = "";
+                    if (!sameMiss || !folderHit || !offMiss || FindSdioIndex(pack7z) == null)
+                    { msg = string.Format("selftest FAIL: SDIO index place same-miss={0} folder-hit={1} off-miss={2}", sameMiss, folderHit, offMiss); return false; }
+
                     // Our index built from SDIO's (plus the INF it couldn't parse) gives the same list.
                     log.Clear();
                     BuildIndexes(Path.Combine(sdio, "drivers"), idx, log.Add);
@@ -1670,6 +1726,7 @@ namespace DrvInstaller
             finally
             {
                 IndexDirs.Clear();
+                SdioPlace = SdioIndexPlace.Auto; SdioIndexFolder = "";
                 try { Directory.Delete(root, true); } catch { }
             }
         }

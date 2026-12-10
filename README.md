@@ -70,6 +70,8 @@ drvinst selftest                               INF 매처(섹션 장식 포함) 
   그런 INF만 팩에서 골라 풀어(`7z x @목록`) 직접 읽으므로, 결과는 팩을 직접 읽을 때와 같다.
 - SDIO 109개 팩 전체 미리보기: 534초 → 102초.
 - 색인과 팩은 이름으로만 맞춘다(SDIO와 같음). 팩을 같은 이름으로 바꿔 넣으면 색인을 지우거나 갱신해야 한다.
+- 찾는 위치는 GUI **설정 → SDIO 색인 위치...**에서 바꾼다: 자동(팩 폴더의 `indexes\` → 상위 폴더의 `indexes\`, 기본) /
+  팩과 같은 폴더의 `indexes\`만 / 지정한 폴더 / 사용 안 함. exe 옆 `drvinst.ini`(`SdioIndex=Auto|Same|Folder|Off`, `SdioIndexFolder=`)에 저장되고 CLI도 읽는다.
 
 **자체 색인(`.drvidx`)**: `drvinst index <폴더|팩> [<저장 폴더>]` 또는 GUI의 **색인 → 색인 만들기...**.
 팩마다 `<저장 폴더>\<팩 이름>.drvidx`(gzip, 탭 구분 텍스트)를 만든다. 기본 저장 폴더는 `<소스>\indexes`.
