@@ -8,8 +8,8 @@ using System.Windows.Forms;
 
 namespace DrvInstaller
 {
-    // Driver pack builder: list every INF of a folder or pack file, tick some (one at a time or
-    // a whole OS / architecture / device class / provider at once), and write the ticked
+    // Driver pack builder: list every INF of a folder or pack file, narrow the list by OS /
+    // architecture / device class / provider (combined), tick some, and write the ticked
     // drivers' folders as one .zip/.7z/.wim, or one file per device class or source pack.
     sealed class PackForm : Form
     {
@@ -30,15 +30,16 @@ namespace DrvInstaller
         readonly Button _browseFolder = new Button(), _browseFile = new Button(), _load = new Button();
         readonly ListView _list = new ListView();
         readonly CheckedListBox[] _groups = GroupNames.Select(n => new CheckedListBox { CheckOnClick = true, IntegralHeight = false, Dock = DockStyle.Fill }).ToArray();
-        readonly Button _all = new Button(), _none = new Button(), _make = new Button();
+        readonly Button _all = new Button(), _none = new Button(), _clearFilter = new Button(), _make = new Button();
         readonly ComboBox _format = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly ComboBox _split = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly Label _status = new Label { AutoSize = true, Anchor = AnchorStyles.Left };
         readonly TextBox _log = new TextBox();
         List<InfSummary> _rows = new List<InfSummary>();
         bool[] _ticked = new bool[0];   // per row; the list is virtual (tens of thousands of INFs)
+        int[] _visible = new int[0];    // rows that pass the filters, in list order
         string _loadedSource;
-        bool _sync, _syncQueued;   // _sync: the code is ticking, not the user
+        bool _filterQueued;
 
         public PackForm(string initialSource)
         {
@@ -59,12 +60,12 @@ namespace DrvInstaller
             sourceRow.Controls.Add(_source, 1, 0);
             Setup(_browseFolder, "폴더...", () =>
             {
-                using (var f = new FolderBrowserDialog { Description = "드라이버 폴더 (안의 .zip/.7z/.wim 포함)" })
+                using (var f = new FolderBrowserDialog { Description = "드라이버 폴더 (안의 .zip/.7z/.wim 포함)", SelectedPath = DriverService.BrowseStart(_source.Text) })
                     if (f.ShowDialog(this) == DialogResult.OK) { _source.Text = f.SelectedPath; LoadList(); }
             });
             Setup(_browseFile, "파일...", () =>
             {
-                using (var f = new OpenFileDialog { Title = "드라이버 팩", Filter = "드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim" })
+                using (var f = new OpenFileDialog { Title = "드라이버 팩", Filter = "드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim", InitialDirectory = DriverService.BrowseStart(_source.Text) })
                     if (f.ShowDialog(this) == DialogResult.OK) { _source.Text = f.FileName; LoadList(); }
             });
             Setup(_load, "목록 읽기", LoadList);
@@ -72,23 +73,22 @@ namespace DrvInstaller
             sourceRow.Controls.Add(_browseFile, 3, 0);
             sourceRow.Controls.Add(_load, 4, 0);
 
-            // Left: one list per grouping; ticking a value ticks every driver with it.
-            var groupPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = GroupNames.Length * 2 };
+            // Left: one filter list per grouping. Values checked in one list are OR'ed, lists are
+            // AND'ed (10/11 + x64 = drivers for both); the counts follow the other lists' filters.
+            var groupPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = GroupNames.Length * 2 + 1 };
+            groupPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            groupPanel.Controls.Add(new Label
+            {
+                Text = "체크한 조건에 맞는 드라이버만 오른쪽에 보입니다. 한 목록 안에서는 하나라도, 목록끼리는 모두 만족해야 합니다.",
+                AutoSize = true, MaximumSize = new Size((int)(250 * k), 0),
+            }, 0, 0);
             for (int g = 0; g < GroupNames.Length; g++)
             {
                 groupPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 groupPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 25));
-                groupPanel.Controls.Add(new Label { Text = GroupNames[g] + " (체크 = 모두 선택)", AutoSize = true, Margin = new Padding(0, 6, 0, 2) }, 0, 2 * g);
-                groupPanel.Controls.Add(_groups[g], 0, 2 * g + 1);
-                int dim = g;
-                _groups[g].ItemCheck += (s, e) =>
-                {
-                    if (_sync) return;
-                    bool select = e.CurrentValue != CheckState.Checked;
-                    e.NewValue = select ? CheckState.Checked : CheckState.Unchecked;
-                    string value = ((GroupItem)_groups[dim].Items[e.Index]).Value;
-                    SetRows(row => GroupKeys[dim](row).Contains(value, StringComparer.OrdinalIgnoreCase), select);
-                };
+                groupPanel.Controls.Add(new Label { Text = GroupNames[g], AutoSize = true, Margin = new Padding(0, 6, 0, 2) }, 0, 2 * g + 1);
+                groupPanel.Controls.Add(_groups[g], 0, 2 * g + 2);
+                _groups[g].ItemCheck += delegate { QueueFilter(); };   // fires before the check changes
             }
 
             _list.Dock = DockStyle.Fill;
@@ -98,21 +98,22 @@ namespace DrvInstaller
             _list.StateImageList = CheckImages((int)(16 * k));
             _list.RetrieveVirtualItem += (s, e) =>
             {
-                var r = _rows[e.ItemIndex];
+                int i = _visible[e.ItemIndex];
+                var r = _rows[i];
                 e.Item = new ListViewItem(new[]
                 {
                     r.Record.Path, r.Class, r.Provider, r.DriverVer, string.Join(", ", r.Os), string.Join(", ", r.Arch),
-                }) { StateImageIndex = _ticked[e.ItemIndex] ? 1 : 0 };
+                }) { StateImageIndex = _ticked[i] ? 1 : 0 };
             };
             _list.MouseClick += (s, e) =>
             {
                 var hit = _list.HitTest(e.Location);
-                if (hit.Item != null && hit.Location == ListViewHitTestLocations.StateImage) Toggle(new[] { hit.Item.Index });
+                if (hit.Item != null && hit.Location == ListViewHitTestLocations.StateImage) Toggle(new[] { _visible[hit.Item.Index] });
             };
             _list.KeyDown += (s, e) =>
             {
                 if (e.KeyCode != Keys.Space || _list.SelectedIndices.Count == 0) return;
-                Toggle(_list.SelectedIndices.Cast<int>().ToArray());
+                Toggle(_list.SelectedIndices.Cast<int>().Select(x => _visible[x]).ToArray());
                 e.Handled = true;
             };
             _list.FullRowSelect = true;
@@ -129,8 +130,13 @@ namespace DrvInstaller
             split.Panel2.Controls.Add(_list);
 
             var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
-            Setup(_all, "모두 선택", () => SetRows(r => true, true));
-            Setup(_none, "모두 해제", () => SetRows(r => true, false));
+            Setup(_all, "보이는 것 모두 선택", () => SetVisible(true));
+            Setup(_none, "보이는 것 모두 해제", () => SetVisible(false));
+            Setup(_clearFilter, "조건 지우기", () =>
+            {
+                foreach (var lb in _groups)
+                    foreach (int j in lb.CheckedIndices.Cast<int>().ToList()) lb.SetItemChecked(j, false);
+            });
             _format.Items.AddRange(new object[] { ".zip", ".7z", ".wim" });
             _format.SelectedIndex = 0;
             _split.Items.AddRange(SplitNames);
@@ -139,7 +145,7 @@ namespace DrvInstaller
             Setup(_make, "만들기...", Make);
             actions.Controls.AddRange(new Control[]
             {
-                _all, _none,
+                _all, _none, _clearFilter,
                 new Label { Text = "형식:", AutoSize = true, Margin = new Padding(24, 7, 3, 3) }, _format, _split, _make, _status,
             });
             _status.Margin = new Padding(12, 7, 3, 3);
@@ -193,10 +199,8 @@ namespace DrvInstaller
                 foreach (var e in errors) Log("건너뜀(읽을 수 없는 팩): " + e);
                 _rows = rows;
                 _loadedSource = src;
-                _sync = true;
+                DriverService.RememberSource(src);
                 _ticked = new bool[rows.Count];
-                _list.VirtualListSize = rows.Count;
-                _list.Invalidate();
                 for (int g = 0; g < _groups.Length; g++)
                 {
                     _groups[g].Items.Clear();
@@ -204,24 +208,59 @@ namespace DrvInstaller
                         .OrderBy(x => g == 0 ? DriverService.OsOrder(x.Key) : 0).ThenBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
                         .Select(x => (object)new GroupItem { Value = x.Key, Count = x.Count() }).ToArray());
                 }
-                _sync = false;
+                ApplyFilter();
                 Log(string.Format("{0}: INF {1}개", src, rows.Count));
                 SetBusy(false, "");
             }
             catch (Exception ex)
             {
-                _sync = false;
                 Log("목록을 읽지 못했습니다: " + ex.Message);
                 SetBusy(false, "");
             }
         }
 
-        void SetRows(Func<InfSummary, bool> which, bool tick)
+        void SetVisible(bool tick)
         {
-            for (int i = 0; i < _rows.Count; i++)
-                if (which(_rows[i])) _ticked[i] = tick;
+            foreach (int i in _visible) _ticked[i] = tick;
             _list.Invalidate();
-            QueueSync();
+            UpdateStatus();
+        }
+
+        void QueueFilter()
+        {
+            if (_filterQueued) return;
+            _filterQueued = true;
+            BeginInvoke((Action)(() => { _filterQueued = false; ApplyFilter(); }));
+        }
+
+        // Show the rows that pass every filter list; recount each list's values over the rows
+        // that pass the other lists (what checking that value would show).
+        void ApplyFilter()
+        {
+            var keys = _groups.Select(lb => new HashSet<string>(lb.CheckedItems.Cast<GroupItem>().Select(x => x.Value), StringComparer.OrdinalIgnoreCase)).ToArray();
+            var counts = _groups.Select(lb => new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)).ToArray();
+            var visible = new List<int>();
+            for (int i = 0; i < _rows.Count; i++)
+            {
+                var values = GroupKeys.Select(f => f(_rows[i])).ToArray();
+                int fails = 0, failed = -1;
+                for (int g = 0; g < values.Length; g++)
+                    if (keys[g].Count > 0 && !values[g].Any(keys[g].Contains)) { fails++; failed = g; }
+                if (fails == 0) visible.Add(i);
+                for (int g = 0; g < values.Length; g++)
+                    if (fails == 0 || (fails == 1 && failed == g))
+                        foreach (var v in values[g].Distinct(StringComparer.OrdinalIgnoreCase)) { int n; counts[g].TryGetValue(v, out n); counts[g][v] = n + 1; }
+            }
+            for (int g = 0; g < _groups.Length; g++)
+            {
+                foreach (GroupItem item in _groups[g].Items) { int n; counts[g].TryGetValue(item.Value, out n); item.Count = n; }
+                _groups[g].Invalidate();
+            }
+            _list.SelectedIndices.Clear();
+            _visible = visible.ToArray();
+            _list.VirtualListSize = _visible.Length;
+            _list.Invalidate();
+            UpdateStatus();
         }
 
         // Click on a row's box, or Space on the selected rows: tick them all unless all are ticked.
@@ -230,7 +269,7 @@ namespace DrvInstaller
             bool tick = !rows.All(i => _ticked[i]);
             foreach (int i in rows) _ticked[i] = tick;
             _list.Invalidate();
-            QueueSync();
+            UpdateStatus();
         }
 
         static ImageList CheckImages(int size)
@@ -249,34 +288,6 @@ namespace DrvInstaller
             return images;
         }
 
-        // Group values show checked when all their drivers are ticked, grey when some are.
-        void QueueSync()
-        {
-            if (_syncQueued) return;
-            _syncQueued = true;
-            BeginInvoke((Action)(() =>
-            {
-                _syncQueued = false;
-                _sync = true;
-                for (int g = 0; g < _groups.Length; g++)
-                {
-                    var ticked = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-                    for (int i = 0; i < _rows.Count; i++)
-                        if (_ticked[i])
-                            foreach (var v in GroupKeys[g](_rows[i]).Distinct(StringComparer.OrdinalIgnoreCase)) { int n; ticked.TryGetValue(v, out n); ticked[v] = n + 1; }
-                    for (int j = 0; j < _groups[g].Items.Count; j++)
-                    {
-                        var item = (GroupItem)_groups[g].Items[j];
-                        int n;
-                        ticked.TryGetValue(item.Value, out n);
-                        _groups[g].SetItemCheckState(j, n == 0 ? CheckState.Unchecked : n == item.Count ? CheckState.Checked : CheckState.Indeterminate);
-                    }
-                }
-                _sync = false;
-                UpdateStatus();
-            }));
-        }
-
         List<InfSummary> Ticked()
         {
             return Enumerable.Range(0, _rows.Count).Where(i => _ticked[i]).Select(i => _rows[i]).ToList();
@@ -284,7 +295,10 @@ namespace DrvInstaller
 
         void UpdateStatus()
         {
-            _status.Text = string.Format("선택한 INF {0}개 / {1}개", _rows.Count == 0 ? 0 : Ticked().Count, _rows.Count);
+            // Ticks survive filter changes (combine several filtered picks); say when some are hidden.
+            int ticked = _ticked.Count(t => t), shown = _visible.Count(i => _ticked[i]);
+            _status.Text = string.Format("선택 {0}개{1} · 표시 {2}개 / 전체 {3}개", ticked,
+                                         ticked > shown ? string.Format(" (안 보이는 것 {0}개 포함)", ticked - shown) : "", _visible.Length, _rows.Count);
         }
 
         async void Make()

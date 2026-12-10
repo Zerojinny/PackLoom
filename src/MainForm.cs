@@ -65,7 +65,7 @@ namespace DrvInstaller
             sourceRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             sourceRow.Controls.Add(new Label { Text = "드라이버 소스:", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
             _source.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            _source.Text = initialSource;
+            _source.Text = initialSource.Length > 0 ? initialSource : DriverService.LastSource;   // last used source
             sourceRow.Controls.Add(_source, 1, 0);
             Setup(_browseFolder, "폴더...", BrowseFolder);
             Setup(_browseFile, "파일...", BrowseFile);
@@ -517,8 +517,8 @@ namespace DrvInstaller
 
         void BrowseFolder()
         {
-            using (var dlg = new FolderBrowserDialog { Description = "드라이버(.inf)가 들어 있는 폴더를 고르세요" })
-                if (dlg.ShowDialog(this) == DialogResult.OK) _source.Text = dlg.SelectedPath;
+            using (var dlg = new FolderBrowserDialog { Description = "드라이버(.inf)가 들어 있는 폴더를 고르세요", SelectedPath = DriverService.BrowseStart(_source.Text) })
+                if (dlg.ShowDialog(this) == DialogResult.OK) { _source.Text = dlg.SelectedPath; DriverService.RememberSource(dlg.SelectedPath); }
         }
 
         void BrowseFile()
@@ -526,9 +526,10 @@ namespace DrvInstaller
             using (var dlg = new OpenFileDialog
             {
                 Title = "드라이버 팩 파일",
-                Filter = "드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim|모든 파일 (*.*)|*.*"
+                Filter = "드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim|모든 파일 (*.*)|*.*",
+                InitialDirectory = DriverService.BrowseStart(_source.Text)
             })
-                if (dlg.ShowDialog(this) == DialogResult.OK) _source.Text = dlg.FileName;
+                if (dlg.ShowDialog(this) == DialogResult.OK) { _source.Text = dlg.FileName; DriverService.RememberSource(dlg.FileName); }
         }
 
         // Ctrl+C on the device list copies name + all hardware IDs (handy for checking INFs).
@@ -606,6 +607,7 @@ namespace DrvInstaller
                                 "소스 없음", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return null;
             }
+            DriverService.RememberSource(src);
             return src;
         }
 

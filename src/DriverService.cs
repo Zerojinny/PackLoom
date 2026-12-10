@@ -1047,12 +1047,38 @@ namespace DrvInstaller
                 SdioIndexPlace place;
                 if (key.Equals("SdioIndex", StringComparison.OrdinalIgnoreCase) && Enum.TryParse(value, true, out place)) SdioPlace = place;
                 if (key.Equals("SdioIndexFolder", StringComparison.OrdinalIgnoreCase)) SdioIndexFolder = value;
+                if (key.Equals("LastSource", StringComparison.OrdinalIgnoreCase)) LastSource = value;
             }
         }
 
         public static void SaveSettings(string file)
         {
-            File.WriteAllLines(file, new[] { "SdioIndex=" + SdioPlace, "SdioIndexFolder=" + SdioIndexFolder }, new UTF8Encoding(false));
+            File.WriteAllLines(file, new[] { "SdioIndex=" + SdioPlace, "SdioIndexFolder=" + SdioIndexFolder, "LastSource=" + LastSource },
+                               new UTF8Encoding(false));
+        }
+
+        // The driver source (folder or pack) the GUI used last; it opens with it next time.
+        public static string LastSource = "";
+
+        public static void RememberSource(string source)
+        {
+            if (string.Equals(LastSource, source, StringComparison.OrdinalIgnoreCase)) return;
+            LastSource = source;
+            try { SaveSettings(SettingsFile); } catch (Exception) { }   // read-only exe folder: remembered for this run only
+        }
+
+        // Where a browse dialog starts: the source itself if it is a folder, else its folder.
+        public static string BrowseStart(string source)
+        {
+            int image;
+            string s = SplitImageIndex((source ?? "").Trim().Trim('"'), out image);
+            try
+            {
+                if (Directory.Exists(s)) return Path.GetFullPath(s);
+                string dir = s.Length > 0 ? Path.GetDirectoryName(Path.GetFullPath(s)) : null;
+                return dir != null && Directory.Exists(dir) ? dir : "";
+            }
+            catch (Exception) { return ""; }
         }
 
         static string FindIndex(string pack, string ext)
