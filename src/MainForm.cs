@@ -35,6 +35,7 @@ namespace DrvInstaller
         readonly Button _preview = new Button(), _install = new Button(), _elevate = new Button();
         readonly CheckBox _showAll = new CheckBox();
         readonly Button _rescan = new Button();
+        readonly MenuStrip _menu = new MenuStrip();
         readonly ListView _devices = new ListView();
         readonly TextBox _log = new TextBox();
         readonly ToolStripStatusLabel _status = new ToolStripStatusLabel();
@@ -135,8 +136,15 @@ namespace DrvInstaller
             _progress.Visible = false;
             statusStrip.Items.AddRange(new ToolStripItem[] { _status, _progress });
 
+
+            var indexMenu = new ToolStripMenuItem("색인(&I)");
+            indexMenu.DropDownItems.Add("색인 만들기(&B)...", null, delegate { BuildIndex(); });
+            _menu.Items.Add(indexMenu);
+            MainMenuStrip = _menu;
+
             Controls.Add(root);
             Controls.Add(statusStrip);
+            Controls.Add(_menu);
 
             // Drop a folder or archive anywhere on the window to use it as the source.
             foreach (var c in new Control[] { this, _source, _devices, _log })
@@ -292,6 +300,111 @@ namespace DrvInstaller
             Rescan(); // show which problem devices got fixed
         }
 
+        // Save an INF index per pack of a folder or pack file; preview and install then read
+        // the index instead of the pack. Only missing or outdated indexes are rebuilt.
+        async void BuildIndex()
+        {
+            string src, outDir;
+            if (!AskIndexPaths(_source.Text.Trim().Trim('"'), out src, out outDir)) return;
+            SetBusy(true, "색인 만드는 중...");
+            Log("색인 만들기: " + src + " → " + outDir);
+            try
+            {
+                int failed = await Task.Run(() => DriverService.BuildIndexes(src, outDir,
+                    line => BeginInvoke((Action)(() => Log("  " + line)))));
+                if (!DriverService.IndexDirs.Contains(outDir, StringComparer.OrdinalIgnoreCase)) DriverService.IndexDirs.Add(outDir);
+                SetBusy(false, failed == 0 ? "색인 만들기 완료" : string.Format("색인 만들기 완료 (팩 {0}개 실패, 로그 참고)", failed));
+            }
+            catch (Exception ex)
+            {
+                Log("색인 만들기 실패: " + ex.Message);
+                SetBusy(false, "색인 만들기 실패");
+            }
+        }
+
+        // Source (folder or pack file) and output folder; the output follows the source
+        // (<source>\indexes) until the user changes it.
+        bool AskIndexPaths(string initial, out string src, out string outDir)
+        {
+            float k = DeviceDpi / 96f;
+            using (var dlg = new Form
+            {
+                Text = "색인 만들기", Font = Font, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+                StartPosition = FormStartPosition.CenterParent, ClientSize = new Size((int)(640 * k), (int)(150 * k)), ShowInTaskbar = false
+            })
+            {
+                var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, Padding = new Padding(8) };
+                grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+                grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                var srcBox = new TextBox { Anchor = AnchorStyles.Left | AnchorStyles.Right, Text = initial };
+                var outBox = new TextBox { Anchor = AnchorStyles.Left | AnchorStyles.Right };
+                bool outEdited = false, setting = false;
+                Func<string, string> defaultOut = s =>
+                {
+                    s = s.Trim().Trim('"').TrimEnd('\\');
+                    try { return s.Length == 0 ? "" : Path.Combine(Directory.Exists(s) ? s : Path.GetDirectoryName(Path.GetFullPath(s)), "indexes"); }
+                    catch (Exception) { return ""; }
+                };
+                srcBox.TextChanged += delegate { if (!outEdited) { setting = true; outBox.Text = defaultOut(srcBox.Text); setting = false; } };
+                outBox.TextChanged += delegate { if (!setting) outEdited = true; };
+                outBox.Text = defaultOut(initial);
+                outEdited = false;
+                Button folder = new Button(), file = new Button(), outFolder = new Button(), ok = new Button(), cancel = new Button();
+                Setup(folder, "폴더...", () =>
+                {
+                    using (var f = new FolderBrowserDialog { Description = "색인할 드라이버 폴더 (안의 .zip/.7z/.wim 모두)" })
+                        if (f.ShowDialog(dlg) == DialogResult.OK) srcBox.Text = f.SelectedPath;
+                });
+                Setup(file, "파일...", () =>
+                {
+                    using (var f = new OpenFileDialog { Title = "색인할 드라이버 팩", Filter = "드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim" })
+                        if (f.ShowDialog(dlg) == DialogResult.OK) srcBox.Text = f.FileName;
+                });
+                Setup(outFolder, "폴더...", () =>
+                {
+                    using (var f = new FolderBrowserDialog { Description = "색인을 저장할 폴더", ShowNewFolderButton = true })
+                        if (f.ShowDialog(dlg) == DialogResult.OK) outBox.Text = f.SelectedPath;
+                });
+                Setup(ok, "만들기", () => { });
+                Setup(cancel, "취소", () => { });
+                ok.DialogResult = DialogResult.OK;
+                cancel.DialogResult = DialogResult.Cancel;
+                dlg.AcceptButton = ok;
+                dlg.CancelButton = cancel;
+                grid.Controls.Add(new Label { Text = "색인할 소스:", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
+                grid.Controls.Add(srcBox, 1, 0);
+                grid.Controls.Add(folder, 2, 0);
+                grid.Controls.Add(file, 3, 0);
+                grid.Controls.Add(new Label { Text = "저장할 폴더:", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 1);
+                grid.Controls.Add(outBox, 1, 1);
+                grid.Controls.Add(outFolder, 2, 1);
+                grid.Controls.Add(new Label
+                {
+                    Text = "팩 파일마다 <이름>.drvidx를 저장합니다. 이미 있는 최신 색인은 건너뛰고, SDIO 색인(indexes\\*.bin)이 있으면 그것을 바탕으로 만듭니다.",
+                    AutoSize = true, MaximumSize = new Size((int)(600 * k), 0)
+                }, 0, 2);
+                grid.SetColumnSpan(grid.GetControlFromPosition(0, 2), 4);
+                var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill };
+                buttons.Controls.AddRange(new Control[] { cancel, ok });
+                grid.Controls.Add(buttons, 0, 3);
+                grid.SetColumnSpan(buttons, 4);
+                dlg.Controls.Add(grid);
+                dlg.ClientSize = new Size(dlg.ClientSize.Width, grid.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height);
+
+                src = outDir = null;
+                while (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    src = srcBox.Text.Trim().Trim('"');
+                    outDir = outBox.Text.Trim().Trim('"');
+                    if (src.Length > 0 && DriverService.SourceExists(src) && outDir.Length > 0) return true;
+                    MessageBox.Show(dlg, "색인할 폴더나 팩 파일, 저장할 폴더를 고르세요.", "색인 만들기", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                return false;
+            }
+        }
+
         void Elevate()
         {
             // A trailing '\' would escape the closing quote ("D:\" -> D:"), so end it with '.'.
@@ -410,7 +523,7 @@ namespace DrvInstaller
 
         void SetBusy(bool busy, string status)
         {
-            foreach (var c in new Control[] { _source, _browseFolder, _browseFile, _all, _preview, _rescan, _elevate })
+            foreach (var c in new Control[] { _source, _browseFolder, _browseFile, _all, _preview, _rescan, _elevate, _menu })
                 c.Enabled = !busy;
             _install.Enabled = !busy && _admin;
             _progress.Visible = busy;

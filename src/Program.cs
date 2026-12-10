@@ -8,10 +8,14 @@ namespace DrvInstaller
         static int Main(string[] args)
         {
             if (args.Length == 0) { Usage(); return 1; }
+            Func<string, bool> isIndexOpt = x => x.StartsWith("/index:", StringComparison.OrdinalIgnoreCase);
+            DriverService.IndexDirs.AddRange(args.Where(isIndexOpt).Select(x => x.Substring(7)));
+            args = args.Where(x => !isIndexOpt(x)).ToArray();
             try
             {
                 switch (args[0].ToLowerInvariant())
                 {
+                    case "index":    return CmdIndex(args.Skip(1).ToArray());
                     case "scan":     return CmdScan(args.Skip(1).ToArray());
                     case "list":     return CmdList(args.Skip(1).ToArray());
                     case "install":  return CmdInstall(args.Skip(1).ToArray());
@@ -36,6 +40,18 @@ namespace DrvInstaller
             Console.WriteLine("      /all = add every INF in the source (whole archive) and let Windows pick");
             Console.WriteLine("      .wim:N = use WIM image N (default 1); .7z/.wim need 7-Zip to pick files");
             Console.WriteLine("  a folder also takes every .zip/.7z/.wim inside it (subfolders too, WIM image 1)");
+            Console.WriteLine("  drvinst index <folder|.zip|.7z|.wim> [<outdir>]   save an INF index per pack (default <source>\\indexes)");
+            Console.WriteLine("      only missing or outdated indexes are rebuilt; SDIO's indexes\\*.bin are reused");
+            Console.WriteLine("  /index:<dir> (list/install) = also look for indexes there; indexes\\ beside or above a pack is found anyway");
+        }
+
+        static int CmdIndex(string[] a)
+        {
+            if (a.Length == 0) { Console.WriteLine("usage: drvinst index <folder|.zip|.7z|.wim> [<outdir>]"); return 1; }
+            string src = a[0].TrimEnd('\\');
+            string outDir = a.Length > 1 ? a[1]
+                : System.IO.Path.Combine(System.IO.Directory.Exists(src) ? src : System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(src)), "indexes");
+            return DriverService.BuildIndexes(src, outDir, Console.WriteLine) == 0 ? 0 : 1;
         }
 
         static int CmdScan(string[] a)
