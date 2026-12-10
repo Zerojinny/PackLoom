@@ -137,8 +137,12 @@ namespace DrvInstaller
                 foreach (var lb in _groups)
                     foreach (int j in lb.CheckedIndices.Cast<int>().ToList()) lb.SetItemChecked(j, false);
             });
-            _format.Items.AddRange(new object[] { ".zip", ".7z", ".wim" });
+            // .7z first: zip compresses each file alone, so a pack of many similar driver versions
+            // comes out several times larger than the solid 7z it came from (SDIO: 393 MB -> 4.3 GB).
+            _format.Items.AddRange(new object[] { ".7z (작게, 권장)", ".zip (호환 좋음, 비슷한 드라이버가 많으면 몇 배 커짐)", ".wim (압축 안 함)" });
             _format.SelectedIndex = 0;
+            _format.DropDownWidth = (int)(330 * k);
+            _format.Width = (int)(150 * k);
             _split.Items.AddRange(SplitNames);
             _split.SelectedIndex = 0;
             _split.Width = (int)(170 * k);
@@ -305,7 +309,7 @@ namespace DrvInstaller
         {
             var picked = Ticked();
             if (picked.Count == 0) { MessageBox.Show(this, "드라이버를 하나 이상 체크하세요.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
-            string ext = (string)_format.SelectedItem, src = _loadedSource;
+            string ext = ((string)_format.SelectedItem).Split(' ')[0], src = _loadedSource;
             int mode = _split.SelectedIndex;
             string file;
             using (var dlg = new SaveFileDialog
