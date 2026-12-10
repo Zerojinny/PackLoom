@@ -35,7 +35,7 @@ namespace DrvInstaller
                     string[] p = man.Decorations[pos - 1].Split('.');
                     string head = p[0].Trim().ToLowerInvariant();
                     if (!head.StartsWith("nt")) continue;
-                    arch.Add(head.Length == 2 ? "x86" : head.Substring(2));
+                    arch.Add(ArchName(head.Substring(2)));
                     int major, minor;
                     if (p.Length > 2 && int.TryParse(p[1], out major) && int.TryParse(p[2], out minor))
                         minOs.Add(OsName(major, minor) + "+");
@@ -54,6 +54,19 @@ namespace DrvInstaller
                 Os = os.Distinct().OrderBy(OsOrder).ToArray(),
                 Arch = arch.Count > 0 ? arch.ToArray() : new[] { "미지정" },
             };
+        }
+
+        // INF spelling -> the usual name (amd64 is shown as x64). A spelling Windows doesn't know
+        // (NTx64, NTai64...) never applies, so it is marked rather than merged.
+        static string ArchName(string a)
+        {
+            switch (a)
+            {
+                case "": case "x86": return "x86";
+                case "amd64": return "x64";
+                case "arm64": case "ia64": case "arm": return a;
+                default: return "무효(NT" + a + ")";
+            }
         }
 
         static string Named(string v) { return string.IsNullOrWhiteSpace(v) ? "(없음)" : v.Trim(); }
@@ -154,8 +167,10 @@ namespace DrvInstaller
             var r = InfRecord.Parse("a.inf", "[Version]\r\nClass=Net\r\nProvider=%P%\r\nCatalogFile=a.cat\r\n[Strings]\r\nP=\"Acme\"\r\n"
                                     + "[Manufacturer]\r\n%M%=Dev,NTamd64.10.0,NTx86\r\n[Dev.NTamd64.10.0]\r\n%D%=I, PCI\\VEN_1\r\n[Dev.NTx86]\r\n%D%=I, PCI\\VEN_1\r\n");
             var s = Summarize(r);
-            if (s.Class != "Net" || s.Provider != "Acme" || string.Join(",", s.Arch) != "amd64,x86" || string.Join(",", s.Os) != "10/11+")
+            if (s.Class != "Net" || s.Provider != "Acme" || string.Join(",", s.Arch) != "x64,x86" || string.Join(",", s.Os) != "10/11+")
                 return string.Format("summary {0} {1} [{2}] [{3}]", s.Class, s.Provider, string.Join(",", s.Arch), string.Join(",", s.Os));
+            var bad = Summarize(InfRecord.Parse("b.inf", "[Manufacturer]\r\n%M%=Dev,NTx64\r\n[Dev.NTx64]\r\n%D%=I, PCI\\VEN_1\r\n"));
+            if (string.Join(",", bad.Arch) != "무효(NTx64)") return "summary of NTx64: " + string.Join(",", bad.Arch);
             r.Cats["a.cat"] = "2:6.1,2:10.0";
             if (string.Join(",", Summarize(r).Os) != "7,10/11") return "summary OS from OSAttr: " + string.Join(",", Summarize(r).Os);
 
