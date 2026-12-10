@@ -100,39 +100,57 @@ namespace DrvInstaller
             if (ext != ".zip" && sevenZip == null) throw new NotSupportedException("making a " + ext + " needs 7-Zip (7z.exe)");
             bool folder = Directory.Exists(source);
             string stage = NewTempDir("drvinst_pack_");
+            var gate = new object();
+            Action<string> say = line => { lock (gate) log(line); };
             try
             {
-                foreach (var g in infs.GroupBy(p => p.IndexOf(PackSep) >= 0 ? p.Substring(0, p.IndexOf(PackSep)) : "", StringComparer.OrdinalIgnoreCase))
+                // Packs are extracted side by side: SDIO's are solid 7z with 2-3 blocks, so each one
+                // costs nearly a full decompression on one core.
+                var groups = infs.GroupBy(p => p.IndexOf(PackSep) >= 0 ? p.Substring(0, p.IndexOf(PackSep)) : "", StringComparer.OrdinalIgnoreCase).ToList();
+                Exception failed = null;
+                System.Threading.Tasks.Parallel.ForEach(groups, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Workers }, g =>
                 {
-                    var dirs = MatchDirs(g.Select(p => p.Substring(p.IndexOf(PackSep) + 1)));
-                    if (folder && g.Key.Length == 0)
-                    {
-                        CopyDirs(Path.GetFullPath(source).TrimEnd('\\'), dirs, stage);
-                        log(string.Format("폴더의 INF {0}개", g.Count()));
-                        continue;
-                    }
-                    string archive = folder ? Path.Combine(source, g.Key.Replace('/', '\\')) : source;
-                    string x = NewTempDir("drvinst_x_");
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
                     try
                     {
-                        string root = ExtractDirs(archive, dirs, x);
-                        MoveInto(root, folder ? Path.Combine(stage, Path.ChangeExtension(g.Key, null).Replace('/', '\\')) : stage);
+                        var dirs = MatchDirs(g.Select(p => p.Substring(p.IndexOf(PackSep) + 1)));
+                        if (folder && g.Key.Length == 0)
+                        {
+                            lock (gate) CopyDirs(Path.GetFullPath(source).TrimEnd('\\'), dirs, stage);
+                            say(string.Format("폴더의 INF {0}개", g.Count()));
+                            return;
+                        }
+                        string archive = folder ? Path.Combine(source, g.Key.Replace('/', '\\')) : source;
+                        string x = NewTempDir("drvinst_x_");
+                        try
+                        {
+                            string root = ExtractDirs(archive, dirs, x);
+                            lock (gate) MoveInto(root, folder ? Path.Combine(stage, Path.ChangeExtension(g.Key, null).Replace('/', '\\')) : stage);
+                        }
+                        finally
+                        {
+                            try { Directory.Delete(x, true); } catch { }
+                        }
+                        say(string.Format(CultureInfo.InvariantCulture, "{0}: INF {1}개 ({2:0.0}초)",
+                                          g.Key.Length > 0 ? g.Key : Path.GetFileName(source), g.Count(), sw.Elapsed.TotalSeconds));
                     }
-                    finally
+                    catch (Exception ex)
                     {
-                        try { Directory.Delete(x, true); } catch { }
+                        lock (gate) if (failed == null) failed = ex;
                     }
-                    log(string.Format("{0}: INF {1}개", g.Key.Length > 0 ? g.Key : Path.GetFileName(source), g.Count()));
-                }
+                });
+                if (failed != null) throw new IOException((failed.Message), failed);
                 string full = Path.GetFullPath(outFile);
                 Directory.CreateDirectory(Path.GetDirectoryName(full));
                 if (File.Exists(full)) File.Delete(full);
-                if (ext == ".zip")   // not CreateFromDirectory: .NET Framework writes '\' into entry names
+                var zipTime = System.Diagnostics.Stopwatch.StartNew();
+                if (sevenZip != null)   // multithreaded, for .zip too (-mmt); .wim is stored uncompressed
+                    RunOrThrow(sevenZip, string.Format("a -t{0} -mmt=on \"{1}\" \"{2}\\*\"", ext.Substring(1), full, stage));
+                else   // not CreateFromDirectory: .NET Framework writes '\' into entry names
                     using (var za = ZipFile.Open(full, ZipArchiveMode.Create))
                         foreach (var f in Directory.EnumerateFiles(stage, "*", SearchOption.AllDirectories))
                             za.CreateEntryFromFile(f, f.Substring(stage.Length + 1).Replace('\\', '/'), CompressionLevel.Optimal);
-                else RunOrThrow(sevenZip, string.Format("a -t{0} \"{1}\" \"{2}\\*\"", ext.Substring(1), full, stage));
-                log(string.Format("만듦: {0} ({1:N0} KB)", full, new FileInfo(full).Length / 1024));
+                say(string.Format(CultureInfo.InvariantCulture, "만듦: {0} ({1:N0} KB, 압축 {2:0.0}초)", full, new FileInfo(full).Length / 1024, zipTime.Elapsed.TotalSeconds));
             }
             finally
             {
@@ -181,7 +199,7 @@ namespace DrvInstaller
             Func<string, string> names = f =>
             {
                 using (var za = ZipFile.OpenRead(f))
-                    return string.Join(",", za.Entries.Select(e => e.FullName).OrderBy(n => n));
+                    return string.Join(",", za.Entries.Where(e => e.Name.Length > 0).Select(e => e.FullName).OrderBy(n => n));   // files; 7-Zip also adds folder entries
             };
             if (names(out1) != "good/g.cat,good/g.inf") return "pack from zip holds " + names(out1);
             if (names(out2) != "sub/pack/good/g.cat,sub/pack/good/g.inf") return "pack from folder of packs holds " + names(out2);
