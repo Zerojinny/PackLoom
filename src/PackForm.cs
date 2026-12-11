@@ -225,6 +225,8 @@ namespace DrvInstaller
                 var rows = await Task.Run(() => DriverService.ListRecords(src, errors).Select(DriverService.Summarize)
                                                 .OrderBy(s => s.Record.Path, StringComparer.OrdinalIgnoreCase).ToList());
                 foreach (var e in errors) Log("건너뜀(읽을 수 없는 팩): " + e);
+                _visible = new int[0];
+                BuildDisplay();   // empty the list before its rows change under it
                 _rows = rows;
                 _loadedSource = src;
                 DriverService.RememberSource(src);
@@ -292,19 +294,22 @@ namespace DrvInstaller
         // Headers per device class (by name), each followed by its rows when open.
         void BuildDisplay()
         {
-            _heads = _visible.GroupBy(i => _rows[i].Class, StringComparer.OrdinalIgnoreCase)
+            // _heads and _display change together: the list asks for items (RetrieveVirtualItem)
+            // inside SelectedIndices.Clear, and an old _display pointed past the new _heads.
+            var heads = _visible.GroupBy(i => _rows[i].Class, StringComparer.OrdinalIgnoreCase)
                 .OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)
                 .Select(g => new KeyValuePair<string, int[]>(g.Key, g.OrderBy(i => _rows[i].Device, StringComparer.CurrentCultureIgnoreCase)
                                                                      .ThenBy(i => _rows[i].Record.Path, StringComparer.OrdinalIgnoreCase).ToArray()))
                 .ToList();
             var display = new List<int>();
-            for (int h = 0; h < _heads.Count; h++)
+            for (int h = 0; h < heads.Count; h++)
             {
                 display.Add(-(h + 1));
-                if (_open.Contains(_heads[h].Key)) display.AddRange(_heads[h].Value);
+                if (_open.Contains(heads[h].Key)) display.AddRange(heads[h].Value);
             }
-            _list.SelectedIndices.Clear();
+            _heads = heads;
             _display = display.ToArray();
+            _list.SelectedIndices.Clear();
             _list.VirtualListSize = _display.Length;
             _list.Invalidate();
         }
