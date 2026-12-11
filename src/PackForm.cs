@@ -30,14 +30,20 @@ namespace DrvInstaller
         readonly Button _browseFolder = new Button(), _browseFile = new Button(), _load = new Button();
         readonly ListView _list = new ListView();
         readonly CheckedListBox[] _groups = GroupNames.Select(n => new CheckedListBox { CheckOnClick = true, IntegralHeight = false, Dock = DockStyle.Fill }).ToArray();
-        readonly Button _all = new Button(), _none = new Button(), _clearFilter = new Button(), _make = new Button();
+        readonly Button _all = new Button(), _none = new Button(), _expand = new Button(), _collapse = new Button(), _clearFilter = new Button(), _make = new Button();
         readonly ComboBox _format = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly ComboBox _split = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly Label _status = new Label { AutoSize = true, Anchor = AnchorStyles.Left };
         readonly TextBox _log = new TextBox();
         List<InfSummary> _rows = new List<InfSummary>();
         bool[] _ticked = new bool[0];   // per row; the list is virtual (tens of thousands of INFs)
-        int[] _visible = new int[0];    // rows that pass the filters, in list order
+        int[] _visible = new int[0];    // rows that pass the filters
+        // The list as Device Manager shows it: a header per device class (folds open/closed),
+        // then its rows by device name. Entry >= 0 = row, < 0 = header -(h + 1) of _heads.
+        int[] _display = new int[0];
+        List<KeyValuePair<string, int[]>> _heads = new List<KeyValuePair<string, int[]>>();
+        readonly HashSet<string> _open = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Font _bold;
         string _loadedSource;
         bool _filterQueued;
 
@@ -96,30 +102,46 @@ namespace DrvInstaller
             // Virtual list with its own check images: setting Checked on 50k real items hangs the window.
             _list.VirtualMode = true;
             _list.StateImageList = CheckImages((int)(16 * k));
+            _bold = new Font(Font, FontStyle.Bold);
             _list.RetrieveVirtualItem += (s, e) =>
             {
-                int i = _visible[e.ItemIndex];
-                var r = _rows[i];
+                int entry = _display[e.ItemIndex];
+                if (entry < 0)
+                {
+                    var h = _heads[-entry - 1];
+                    int ticked = h.Value.Count(i => _ticked[i]);
+                    e.Item = new ListViewItem(new[] { (_open.Contains(h.Key) ? "▼ " : "▶ ") + h.Key + " (" + h.Value.Length + ")", "", "", "", "", "" })
+                    { StateImageIndex = ticked == 0 ? 0 : ticked == h.Value.Length ? 1 : 2, Font = _bold };
+                    return;
+                }
+                var r = _rows[entry];
                 e.Item = new ListViewItem(new[]
                 {
-                    r.Record.Path, r.Class, r.Provider, r.DriverVer, string.Join(", ", r.Os), string.Join(", ", r.Arch),
-                }) { StateImageIndex = _ticked[i] ? 1 : 0 };
+                    "      " + r.Device, r.Record.Path, r.Provider, r.DriverVer, string.Join(", ", r.Os), string.Join(", ", r.Arch),
+                }) { StateImageIndex = _ticked[entry] ? 1 : 0 };
             };
+            // Box = tick (a header ticks its whole class); a header's text folds it open/closed.
             _list.MouseClick += (s, e) =>
             {
                 var hit = _list.HitTest(e.Location);
-                if (hit.Item != null && hit.Location == ListViewHitTestLocations.StateImage) Toggle(new[] { _visible[hit.Item.Index] });
+                if (hit.Item == null) return;
+                if (hit.Location == ListViewHitTestLocations.StateImage) Toggle(RowsOf(new[] { hit.Item.Index }));
+                else if (_display[hit.Item.Index] < 0) Fold(hit.Item.Index, null);
             };
             _list.KeyDown += (s, e) =>
             {
-                if (e.KeyCode != Keys.Space || _list.SelectedIndices.Count == 0) return;
-                Toggle(_list.SelectedIndices.Cast<int>().Select(x => _visible[x]).ToArray());
+                var sel = _list.SelectedIndices.Cast<int>().ToArray();
+                if (sel.Length == 0) return;
+                if (e.KeyCode == Keys.Space) Toggle(RowsOf(sel));
+                else if ((e.KeyCode == Keys.Right || e.KeyCode == Keys.Left || e.KeyCode == Keys.Enter) && _display[sel[0]] < 0)
+                    Fold(sel[0], e.KeyCode == Keys.Enter ? (bool?)null : e.KeyCode == Keys.Right);
+                else return;
                 e.Handled = true;
             };
             _list.FullRowSelect = true;
             _list.HideSelection = false;
-            _list.Columns.Add("INF", (int)(380 * k));
-            _list.Columns.Add("장치 종류", (int)(100 * k));
+            _list.Columns.Add("장치 종류 / 장치", (int)(300 * k));
+            _list.Columns.Add("INF", (int)(300 * k));
             _list.Columns.Add("제공자", (int)(140 * k));
             _list.Columns.Add("날짜, 버전", (int)(160 * k));
             _list.Columns.Add("OS", (int)(110 * k));
@@ -132,6 +154,8 @@ namespace DrvInstaller
             var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
             Setup(_all, "보이는 것 모두 선택", () => SetVisible(true));
             Setup(_none, "보이는 것 모두 해제", () => SetVisible(false));
+            Setup(_expand, "모두 펼치기", () => { _open.UnionWith(_heads.Select(h => h.Key)); BuildDisplay(); });
+            Setup(_collapse, "모두 접기", () => { _open.Clear(); BuildDisplay(); });
             Setup(_clearFilter, "조건 지우기", () =>
             {
                 foreach (var lb in _groups)
@@ -149,7 +173,7 @@ namespace DrvInstaller
             Setup(_make, "만들기...", Make);
             actions.Controls.AddRange(new Control[]
             {
-                _all, _none, _clearFilter,
+                _all, _none, _expand, _collapse, _clearFilter,
                 new Label { Text = "형식:", AutoSize = true, Margin = new Padding(24, 7, 3, 3) }, _format, _split, _make, _status,
             });
             _status.Margin = new Padding(12, 7, 3, 3);
@@ -260,11 +284,48 @@ namespace DrvInstaller
                 foreach (GroupItem item in _groups[g].Items) { int n; counts[g].TryGetValue(item.Value, out n); item.Count = n; }
                 _groups[g].Invalidate();
             }
-            _list.SelectedIndices.Clear();
             _visible = visible.ToArray();
-            _list.VirtualListSize = _visible.Length;
-            _list.Invalidate();
+            BuildDisplay();
             UpdateStatus();
+        }
+
+        // Headers per device class (by name), each followed by its rows when open.
+        void BuildDisplay()
+        {
+            _heads = _visible.GroupBy(i => _rows[i].Class, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)
+                .Select(g => new KeyValuePair<string, int[]>(g.Key, g.OrderBy(i => _rows[i].Device, StringComparer.CurrentCultureIgnoreCase)
+                                                                     .ThenBy(i => _rows[i].Record.Path, StringComparer.OrdinalIgnoreCase).ToArray()))
+                .ToList();
+            var display = new List<int>();
+            for (int h = 0; h < _heads.Count; h++)
+            {
+                display.Add(-(h + 1));
+                if (_open.Contains(_heads[h].Key)) display.AddRange(_heads[h].Value);
+            }
+            _list.SelectedIndices.Clear();
+            _display = display.ToArray();
+            _list.VirtualListSize = _display.Length;
+            _list.Invalidate();
+        }
+
+        // Open/close (null = flip) the header at list index, keeping it selected.
+        void Fold(int index, bool? open)
+        {
+            int h = -_display[index] - 1;
+            string key = _heads[h].Key;
+            if (open ?? !_open.Contains(key)) _open.Add(key); else _open.Remove(key);
+            BuildDisplay();
+            int at = Array.IndexOf(_display, -(h + 1));
+            _list.SelectedIndices.Add(at);
+            _list.FocusedItem = _list.Items[at];
+            _list.EnsureVisible(at);
+        }
+
+        // List indices -> rows; a header stands for its whole (filtered) class.
+        int[] RowsOf(IEnumerable<int> indices)
+        {
+            return indices.SelectMany(x => _display[x] >= 0 ? new[] { _display[x] } : _heads[-_display[x] - 1].Value).Distinct().ToArray();
         }
 
         // Click on a row's box, or Space on the selected rows: tick them all unless all are ticked.
@@ -279,7 +340,8 @@ namespace DrvInstaller
         static ImageList CheckImages(int size)
         {
             var images = new ImageList { ImageSize = new Size(size, size), ColorDepth = ColorDepth.Depth32Bit };
-            foreach (var state in new[] { System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedNormal, System.Windows.Forms.VisualStyles.CheckBoxState.CheckedNormal })
+            foreach (var state in new[] { System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedNormal, System.Windows.Forms.VisualStyles.CheckBoxState.CheckedNormal,
+                                          System.Windows.Forms.VisualStyles.CheckBoxState.MixedNormal })   // 2 = part of a class ticked
             {
                 var bmp = new Bitmap(size, size);
                 using (var g = Graphics.FromImage(bmp))
@@ -368,7 +430,7 @@ namespace DrvInstaller
 
         void SetBusy(bool busy, string status)
         {
-            foreach (var c in new Control[] { _source, _browseFolder, _browseFile, _load, _all, _none, _format, _split, _make, _list })
+            foreach (var c in new Control[] { _source, _browseFolder, _browseFile, _load, _all, _none, _expand, _collapse, _format, _split, _make, _list })
                 c.Enabled = !busy;
             foreach (var g in _groups) g.Enabled = !busy;
             UseWaitCursor = busy;

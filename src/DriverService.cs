@@ -56,6 +56,7 @@ namespace DrvInstaller
         public string[] Fields;        // install section, hardware ID, compatible IDs... ("" = gap)
         public string Picked;          // install section actually used: "<install>.nt" when it exists (SDIO)
         public int Feature = 0xFF;     // FeatureScore of that section
+        public string Desc = "";       // device description, [Strings] resolved ("AMD PCI")
     }
 
     public sealed class InfManufacturer
@@ -91,6 +92,7 @@ namespace DrvInstaller
         public static InfRecord Parse(string path, string text)
         {
             var sections = Inf.ReadSections(text);
+            var strings = Strings(sections);
             var r = new InfRecord { Path = path };
             List<string> lines;
             if (sections.TryGetValue("Version", out lines))
@@ -98,7 +100,7 @@ namespace DrvInstaller
                 {
                     int eq = line.IndexOf('=');
                     string key = eq > 0 ? line.Substring(0, eq).Trim() : "";
-                    if (VersionKeys.Contains(key, StringComparer.OrdinalIgnoreCase)) r.Ver[key] = Resolve(sections, Inf.Value(line).Trim().Trim('"'));
+                    if (VersionKeys.Contains(key, StringComparer.OrdinalIgnoreCase)) r.Ver[key] = Resolve(strings, Inf.Value(line).Trim().Trim('"'));
                 }
             if (!sections.TryGetValue("Manufacturer", out lines)) return r;
             foreach (var entry in lines)
@@ -113,11 +115,13 @@ namespace DrvInstaller
                     var list = new List<InfModel>();
                     foreach (var line in models)
                     {
-                        if (line.IndexOf('=') < 0) continue;
+                        int eq = line.IndexOf('=');
+                        if (eq < 0) continue;
                         string[] ids = Inf.Fields(Inf.Value(line));   // install-section, hw-id, compatible-ids...
                         // SDIO: the install section is "<section>.nt" when that exists.
                         string picked = sections.ContainsKey(ids[0] + ".nt") ? ids[0] + ".nt" : ids[0];
-                        list.Add(new InfModel { Fields = ids, Picked = picked, Feature = FeatureScore(sections, picked) });
+                        list.Add(new InfModel { Fields = ids, Picked = picked, Feature = FeatureScore(sections, picked),
+                                                Desc = Resolve(strings, line.Substring(0, eq).Trim().Trim('"')) });
                     }
                     man.Sections[pos] = list;
                 }
@@ -127,10 +131,18 @@ namespace DrvInstaller
         }
 
         // "%token%" -> its value in [Strings] (then any localized [Strings.xxxx]); other values as is.
-        static string Resolve(Dictionary<string, List<string>> sections, string value)
+        static string Resolve(Dictionary<string, string> strings, string value)
         {
+            string v;
             if (value.Length < 3 || value[0] != '%' || value[value.Length - 1] != '%') return value;
-            string token = value.Substring(1, value.Length - 2);
+            return strings.TryGetValue(value.Substring(1, value.Length - 2), out v) ? v : value;
+        }
+
+        // Token -> value; the first one wins, [Strings] before the localized ones (once per INF:
+        // models sections can have thousands of entries).
+        static Dictionary<string, string> Strings(Dictionary<string, List<string>> sections)
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var name in new[] { "Strings" }.Concat(sections.Keys.Where(k => k.StartsWith("Strings.", StringComparison.OrdinalIgnoreCase))))
             {
                 List<string> lines;
@@ -138,11 +150,11 @@ namespace DrvInstaller
                 foreach (var line in lines)
                 {
                     int eq = line.IndexOf('=');
-                    if (eq > 0 && line.Substring(0, eq).Trim().Equals(token, StringComparison.OrdinalIgnoreCase))
-                        return Inf.Value(line).Trim().Trim('"');
+                    string key = eq > 0 ? line.Substring(0, eq).Trim() : "";
+                    if (key.Length > 0 && !d.ContainsKey(key)) d[key] = Inf.Value(line).Trim().Trim('"');
                 }
             }
-            return value;
+            return d;
         }
 
         static int FeatureScore(Dictionary<string, List<string>> sections, string install)
@@ -1166,13 +1178,14 @@ namespace DrvInstaller
         // Our index: gzip'd UTF-8 lines of tab-separated fields. The header holds the pack's size
         // and write time, so a changed pack makes it stale. Per INF: "inf path", "v key value",
         // "c catalog osattr"; per manufacturer "m decorations..."; per models section "s pos";
-        // per model "d picked feature fields..."; then "end" (a cut-off file is no index).
+        // per model "d picked feature desc fields..."; then "end" (a cut-off file is no index).
+        // Format 3 added desc; an older index is stale and rebuilt.
         static void SaveIndex(string file, FileInfo pack, List<InfRecord> records)
         {
             string tmp = file + ".tmp";
             using (var w = new StreamWriter(new GZipStream(File.Create(tmp), CompressionLevel.Optimal), new UTF8Encoding(false)))
             {
-                IndexLine(w, "drvidx", "2", pack.Length.ToString(CultureInfo.InvariantCulture),
+                IndexLine(w, "drvidx", "3", pack.Length.ToString(CultureInfo.InvariantCulture),
                           pack.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture));
                 foreach (var r in records)
                 {
@@ -1186,7 +1199,7 @@ namespace DrvInstaller
                         {
                             IndexLine(w, "s", sec.Key.ToString(CultureInfo.InvariantCulture));
                             foreach (var m in sec.Value)
-                                IndexLine(w, new[] { "d", m.Picked, m.Feature.ToString(CultureInfo.InvariantCulture) }.Concat(m.Fields).ToArray());
+                                IndexLine(w, new[] { "d", m.Picked, m.Feature.ToString(CultureInfo.InvariantCulture), m.Desc }.Concat(m.Fields).ToArray());
                         }
                     }
                 }
@@ -1210,7 +1223,7 @@ namespace DrvInstaller
                 using (var r = new StreamReader(new GZipStream(File.OpenRead(file), CompressionMode.Decompress), Encoding.UTF8))
                 {
                     string[] h = (r.ReadLine() ?? "").Split('\t');
-                    if (h.Length != 4 || h[0] != "drvidx" || h[1] != "2"
+                    if (h.Length != 4 || h[0] != "drvidx" || h[1] != "3"
                         || h[2] != pack.Length.ToString(CultureInfo.InvariantCulture)
                         || h[3] != pack.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture))
                         return null;
@@ -1229,7 +1242,7 @@ namespace DrvInstaller
                             case "c": rec.Cats[f[1]] = f[2]; break;
                             case "m": rec.Manufacturers.Add(man = new InfManufacturer { Decorations = f.Skip(1).ToArray() }); sec = null; break;
                             case "s": man.Sections[int.Parse(f[1], CultureInfo.InvariantCulture)] = sec = new List<InfModel>(); break;
-                            case "d": sec.Add(new InfModel { Picked = f[1], Feature = int.Parse(f[2], CultureInfo.InvariantCulture), Fields = f.Skip(3).ToArray() }); break;
+                            case "d": sec.Add(new InfModel { Picked = f[1], Feature = int.Parse(f[2], CultureInfo.InvariantCulture), Desc = f[3], Fields = f.Skip(4).ToArray() }); break;
                             case "end": return records;
                             default: return null;
                         }
@@ -1370,7 +1383,7 @@ namespace DrvInstaller
                 int pos = (int)U(mat + 4);
                 List<InfModel> sec;
                 if (!mans[man].Sections.TryGetValue(pos, out sec)) mans[man].Sections[pos] = sec = new List<InfModel>();
-                sec.Add(new InfModel { Fields = f.ToArray(), Picked = S(U(mat + 16)) ?? "", Feature = (int)U(mat + 20) });
+                sec.Add(new InfModel { Fields = f.ToArray(), Picked = S(U(mat + 16)) ?? "", Feature = (int)U(mat + 20), Desc = S(U(mat + 8)) ?? "" });
             }
 
             var result = new List<InfRecord>();
@@ -1733,8 +1746,10 @@ namespace DrvInstaller
                 string packZip = Path.Combine(packs, "sub", "pack.zip");
                 var built = BuildIndexes(packs, idx, log.Add);
                 var fromIndex = ListMatchingInfs(packZip, present, out anyInf);
+                string viaIndex = Summarize(PackRecords(packZip, true, out how)[0]).Device, direct = Summarize(PackRecords(packZip, false, out how)[0]).Device;
                 PackRecords(packZip, true, out how);
-                if (built != 1 || !how.StartsWith("index ") || fromIndex.Count != 1 || fromIndex[0].Path != "good/g.inf"
+                if (viaIndex != direct) { msg = "selftest FAIL: own index device name " + viaIndex + " vs " + direct; return false; }
+                if (built != 1|| !how.StartsWith("index ") || fromIndex.Count != 1 || fromIndex[0].Path != "good/g.inf"
                     || !fromIndex[0].CatalogOk || fromIndex[0].ModelRanks[0] != packHits[0].ModelRanks[0])
                 { msg = "selftest FAIL: own index (" + how + ") read as [" + string.Join(", ", fromIndex) + "]; " + string.Join("; ", log); return false; }
                 log.Clear();

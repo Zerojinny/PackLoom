@@ -15,6 +15,7 @@ namespace DrvInstaller
     {
         public InfRecord Record;
         public string Class, Provider, DriverVer;
+        public string Device;           // its first device's name, "AMD PCI 외 12개" when it has more
         public string[] Os, Arch;
     }
 
@@ -46,9 +47,13 @@ namespace DrvInstaller
                     os.Add(OsName(int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)));
             if (os.Count == 0) os = minOs;
             if (os.Count == 0) os.Add("미지정");
+            var devices = r.Manufacturers.SelectMany(m => m.Sections.Values).SelectMany(s => s).Select(m => m.Desc)
+                           .Where(d => !string.IsNullOrWhiteSpace(d)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             return new InfSummary
             {
                 Record = r,
+                Device = devices.Count == 0 ? Path.GetFileName(r.Path.Replace('|', '/'))
+                       : devices.Count == 1 ? devices[0] : string.Format("{0} 외 {1}개", devices[0], devices.Count - 1),
                 Class = ClassName(r.VersionValue("ClassGuid"), r.VersionValue("Class")),
                 Provider = Named(r.VersionValue("Provider")),
                 DriverVer = r.VersionValue("DriverVer") ?? "",
@@ -222,14 +227,15 @@ namespace DrvInstaller
         // Summaries (class/provider/OS/arch) and pack building, from a zip and from a folder of packs.
         static string TestDriverPack(string root, string zip, string packs)
         {
-            var r = InfRecord.Parse("a.inf", "[Version]\r\nClass=Net\r\nProvider=%P%\r\nCatalogFile=a.cat\r\n[Strings]\r\nP=\"Acme\"\r\n"
+            var r = InfRecord.Parse("a.inf", "[Version]\r\nClass=Net\r\nProvider=%P%\r\nCatalogFile=a.cat\r\n[Strings]\r\nP=\"Acme\"\r\nD=\"AMD PCI\"\r\n"
                                     + "[Manufacturer]\r\n%M%=Dev,NTamd64.10.0,NTx86\r\n[Dev.NTamd64.10.0]\r\n%D%=I, PCI\\VEN_1\r\n[Dev.NTx86]\r\n%D%=I, PCI\\VEN_1\r\n");
             var s = Summarize(r);
             // Class name alone and ClassGuid alone land in the same group; an unknown GUID keeps the name.
             string net = Summarize(InfRecord.Parse("n.inf", "[Version]\r\nClassGuid={4d36e972-e325-11ce-bfc1-08002be10318}\r\n")).Class;
             string foo = Summarize(InfRecord.Parse("f.inf", "[Version]\r\nClass=Foo\r\nClassGuid={00000000-0000-0000-0000-00000000f00d}\r\n")).Class;
             if (s.Class != net || net == "Net" || foo != "Foo") return string.Format("class {0} {1} {2}", s.Class, net, foo);
-            if (s.Provider != "Acme" ||s.Provider != "Acme" || string.Join(",", s.Arch) != "x64,x86" || string.Join(",", s.Os) != "10/11+")
+            if (s.Device != "AMD PCI") return "device name " + s.Device;
+            if (s.Provider != "Acme" ||string.Join(",", s.Arch) != "x64,x86" || string.Join(",", s.Os) != "10/11+")
                 return string.Format("summary {0} {1} [{2}] [{3}]", s.Class, s.Provider, string.Join(",", s.Arch), string.Join(",", s.Os));
             var bad = Summarize(InfRecord.Parse("b.inf", "[Manufacturer]\r\n%M%=Dev,NTx64\r\n[Dev.NTx64]\r\n%D%=I, PCI\\VEN_1\r\n"));
             if (string.Join(",", bad.Arch) != "무효(NTx64)") return "summary of NTx64: " + string.Join(",", bad.Arch);
