@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -48,7 +49,7 @@ namespace DrvInstaller
             return new InfSummary
             {
                 Record = r,
-                Class = Named(r.VersionValue("Class")),
+                Class = ClassName(r.VersionValue("ClassGuid"), r.VersionValue("Class")),
                 Provider = Named(r.VersionValue("Provider")),
                 DriverVer = r.VersionValue("DriverVer") ?? "",
                 Os = os.Distinct().OrderBy(OsOrder).ToArray(),
@@ -70,6 +71,40 @@ namespace DrvInstaller
         }
 
         static string Named(string v) { return string.IsNullOrWhiteSpace(v) ? "(없음)" : v.Trim(); }
+
+        [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool SetupDiGetClassDescription(ref Guid classGuid, StringBuilder description, int size, out int required);
+        [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool SetupDiClassGuidsFromName(string className, [Out] Guid[] list, int size, out int required);
+
+        static readonly Dictionary<string, string> ClassNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        // Device Manager's grouping: by ClassGuid (or the GUID its Class name is registered
+        // under), shown as the class's registered description. A class this PC doesn't know
+        // keeps the INF's Class name.
+        static string ClassName(string guid, string name)
+        {
+            string key = (guid ?? "") + "|" + (name ?? ""), v;
+            lock (ClassNames)
+                if (!ClassNames.TryGetValue(key, out v)) ClassNames[key] = v = LookupClass(guid, name);
+            return v;
+        }
+
+        static string LookupClass(string guid, string name)
+        {
+            Guid g;
+            if (!Guid.TryParse((guid ?? "").Trim(), out g) && !string.IsNullOrWhiteSpace(name))
+            {
+                var found = new Guid[4];
+                int n;
+                if (SetupDiClassGuidsFromName(name.Trim(), found, found.Length, out n) && n > 0) g = found[0];
+            }
+            var sb = new StringBuilder(256);
+            int req;
+            if (g != Guid.Empty && SetupDiGetClassDescription(ref g, sb, sb.Capacity, out req) && sb.Length > 0)
+                return sb.ToString();
+            return Named(name);
+        }
 
         static readonly string[] OsNames = { "2000", "XP", "XP x64/2003", "Vista", "7", "8", "8.1", "10/11" };
 
@@ -190,7 +225,11 @@ namespace DrvInstaller
             var r = InfRecord.Parse("a.inf", "[Version]\r\nClass=Net\r\nProvider=%P%\r\nCatalogFile=a.cat\r\n[Strings]\r\nP=\"Acme\"\r\n"
                                     + "[Manufacturer]\r\n%M%=Dev,NTamd64.10.0,NTx86\r\n[Dev.NTamd64.10.0]\r\n%D%=I, PCI\\VEN_1\r\n[Dev.NTx86]\r\n%D%=I, PCI\\VEN_1\r\n");
             var s = Summarize(r);
-            if (s.Class != "Net" || s.Provider != "Acme" || string.Join(",", s.Arch) != "x64,x86" || string.Join(",", s.Os) != "10/11+")
+            // Class name alone and ClassGuid alone land in the same group; an unknown GUID keeps the name.
+            string net = Summarize(InfRecord.Parse("n.inf", "[Version]\r\nClassGuid={4d36e972-e325-11ce-bfc1-08002be10318}\r\n")).Class;
+            string foo = Summarize(InfRecord.Parse("f.inf", "[Version]\r\nClass=Foo\r\nClassGuid={00000000-0000-0000-0000-00000000f00d}\r\n")).Class;
+            if (s.Class != net || net == "Net" || foo != "Foo") return string.Format("class {0} {1} {2}", s.Class, net, foo);
+            if (s.Provider != "Acme" ||s.Provider != "Acme" || string.Join(",", s.Arch) != "x64,x86" || string.Join(",", s.Os) != "10/11+")
                 return string.Format("summary {0} {1} [{2}] [{3}]", s.Class, s.Provider, string.Join(",", s.Arch), string.Join(",", s.Os));
             var bad = Summarize(InfRecord.Parse("b.inf", "[Manufacturer]\r\n%M%=Dev,NTx64\r\n[Dev.NTx64]\r\n%D%=I, PCI\\VEN_1\r\n"));
             if (string.Join(",", bad.Arch) != "무효(NTx64)") return "summary of NTx64: " + string.Join(",", bad.Arch);
