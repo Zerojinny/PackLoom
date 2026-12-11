@@ -105,6 +105,8 @@ namespace DrvInstaller
             _bold = new Font(Font, FontStyle.Bold);
             _list.RetrieveVirtualItem += (s, e) =>
             {
+                // The list can ask for an old index while VirtualListSize catches up with a shorter _display.
+                if (e.ItemIndex >= _display.Length) { e.Item = new ListViewItem(new[] { "", "", "", "", "", "" }); return; }
                 int entry = _display[e.ItemIndex];
                 if (entry < 0)
                 {
@@ -294,8 +296,8 @@ namespace DrvInstaller
         // Headers per device class (by name), each followed by its rows when open.
         void BuildDisplay()
         {
-            // _heads and _display change together: the list asks for items (RetrieveVirtualItem)
-            // inside SelectedIndices.Clear, and an old _display pointed past the new _heads.
+            // The list asks for items (RetrieveVirtualItem) inside SelectedIndices.Clear and while
+            // VirtualListSize changes: clear first, then swap _heads and _display together.
             var heads = _visible.GroupBy(i => _rows[i].Class, StringComparer.OrdinalIgnoreCase)
                 .OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)
                 .Select(g => new KeyValuePair<string, int[]>(g.Key, g.OrderBy(i => _rows[i].Device, StringComparer.CurrentCultureIgnoreCase)
@@ -307,9 +309,9 @@ namespace DrvInstaller
                 display.Add(-(h + 1));
                 if (_open.Contains(heads[h].Key)) display.AddRange(heads[h].Value);
             }
+            _list.SelectedIndices.Clear();   // while the old indices still mean something
             _heads = heads;
             _display = display.ToArray();
-            _list.SelectedIndices.Clear();
             _list.VirtualListSize = _display.Length;
             _list.Invalidate();
         }
