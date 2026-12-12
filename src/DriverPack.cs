@@ -17,6 +17,7 @@ namespace DrvInstaller
         public string Class, Provider, DriverVer;
         public string Device;           // its first device's name, "AMD PCI 외 12개" when it has more
         public bool HasDevices;         // false: no models (a library INF), Device is the file name
+        public bool ClassKnown;         // Class is a class this PC has (Device Manager shows it)
         public string[] Os, Arch;
     }
 
@@ -50,13 +51,15 @@ namespace DrvInstaller
             if (os.Count == 0) os.Add("미지정");
             var devices = r.Manufacturers.SelectMany(m => m.Sections.Values).SelectMany(s => s).Select(m => m.Desc)
                            .Where(d => !string.IsNullOrWhiteSpace(d)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            bool known;
             return new InfSummary
             {
                 Record = r,
                 HasDevices = devices.Count > 0,
-                Device =devices.Count == 0 ? Path.GetFileName(r.Path.Replace('|', '/'))
+                Device = devices.Count == 0 ? Path.GetFileName(r.Path.Replace('|', '/'))
                        : devices.Count == 1 ? devices[0] : string.Format("{0} 외 {1}개", devices[0], devices.Count - 1),
-                Class = ClassName(r.VersionValue("ClassGuid"), r.VersionValue("Class")),
+                Class = ClassName(r.VersionValue("ClassGuid"), r.VersionValue("Class"), out known),
+                ClassKnown = known,
                 Provider = Named(r.VersionValue("Provider")),
                 DriverVer = r.VersionValue("DriverVer") ?? "",
                 Os = os.Distinct().OrderBy(OsOrder).ToArray(),
@@ -84,19 +87,26 @@ namespace DrvInstaller
         [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern bool SetupDiClassGuidsFromName(string className, [Out] Guid[] list, int size, out int required);
 
-        static readonly Dictionary<string, string> ClassNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, KeyValuePair<string, bool>> ClassNames = new Dictionary<string, KeyValuePair<string, bool>>(StringComparer.OrdinalIgnoreCase);
 
         // Device Manager's grouping: by ClassGuid (or the GUID its Class name is registered
-        // under), shown as the class's registered description. A class this PC doesn't know
-        // keeps the INF's Class name.
-        static string ClassName(string guid, string name)
+        // under), shown as the class's registered description (known = true). A class this PC
+        // doesn't know keeps the INF's Class name.
+        static string ClassName(string guid, string name, out bool known)
         {
-            string key = (guid ?? "") + "|" + (name ?? ""), v;
+            string key = (guid ?? "") + "|" + (name ?? "");
+            KeyValuePair<string, bool> v;
             lock (ClassNames)
-                if (!ClassNames.TryGetValue(key, out v)) ClassNames[key] = v = LookupClass(guid, name);
-            return v;
+                if (!ClassNames.TryGetValue(key, out v))
+                {
+                    string desc = LookupClass(guid, name);
+                    ClassNames[key] = v = new KeyValuePair<string, bool>(desc ?? Named(name), desc != null);
+                }
+            known = v.Value;
+            return v.Key;
         }
 
+        // Null when this PC has no such class.
         static string LookupClass(string guid, string name)
         {
             Guid g;
@@ -110,7 +120,7 @@ namespace DrvInstaller
             int req;
             if (g != Guid.Empty && SetupDiGetClassDescription(ref g, sb, sb.Capacity, out req) && sb.Length > 0)
                 return sb.ToString();
-            return Named(name);
+            return null;
         }
 
         static readonly string[] OsNames = { "2000", "XP", "XP x64/2003", "Vista", "7", "8", "8.1", "10/11" };
@@ -239,6 +249,7 @@ namespace DrvInstaller
             if (s.Device != "AMD PCI" || !s.HasDevices) return "device name " + s.Device;
             var lib = Summarize(InfRecord.Parse("x/lib.inf", "[Version]\r\nClass=Net\r\n"));
             if (lib.HasDevices || lib.Device != "lib.inf") return "no-model INF named " + lib.Device;
+            if (!s.ClassKnown || Summarize(InfRecord.Parse("f.inf", "[Version]\r\nClass=Foo\r\n")).ClassKnown) return "class known flag";
             if (s.Provider != "Acme" ||string.Join(",", s.Arch) != "x64,x86" || string.Join(",", s.Os) != "10/11+")
                 return string.Format("summary {0} {1} [{2}] [{3}]", s.Class, s.Provider, string.Join(",", s.Arch), string.Join(",", s.Os));
             var bad = Summarize(InfRecord.Parse("b.inf", "[Manufacturer]\r\n%M%=Dev,NTx64\r\n[Dev.NTx64]\r\n%D%=I, PCI\\VEN_1\r\n"));
