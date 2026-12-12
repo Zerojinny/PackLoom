@@ -306,7 +306,7 @@ namespace DrvInstaller
             // VirtualListSize changes: clear first, then swap _heads and _display together.
             var heads = _visible.GroupBy(i => _rows[i].Class, StringComparer.OrdinalIgnoreCase)
                 .OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)
-                .Select(g => new KeyValuePair<string, int[]>(g.Key, g.OrderBy(i => _rows[i].Device, StringComparer.CurrentCultureIgnoreCase)
+                .Select(g => new KeyValuePair<string, int[]>(g.Key, g.OrderBy(i => !_rows[i].HasDevices).ThenBy(i => _rows[i].Device, StringComparer.CurrentCultureIgnoreCase)
                                                                      .ThenBy(i => _rows[i].Record.Path, StringComparer.OrdinalIgnoreCase).ToArray()))
                 .ToList();
             var display = new List<int>();
