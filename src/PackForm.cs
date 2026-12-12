@@ -164,7 +164,12 @@ namespace DrvInstaller
             var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
             Setup(_all, "보이는 것 모두 선택", () => SetVisible(true));
             Setup(_none, "보이는 것 모두 해제", () => SetVisible(false));
-            Setup(_pickPcs, "PC 목록으로 선택...", PickForPcs);
+            var pcMenu = new ContextMenuStrip();
+            pcMenu.Items.Add("폴더의 목록 전부로 선택...", null, (s, e) => { var d = PickFolder("PC 장치 목록(*" + DriverService.DeviceListExt + ") 폴더"); if (d != null) PickForPcs(DriverService.DeviceListFiles(d).ToArray()); });
+            pcMenu.Items.Add("목록 파일 골라 선택...", null, (s, e) => PickForPcs(null));
+            pcMenu.Items.Add(new ToolStripSeparator());
+            pcMenu.Items.Add("폴더의 목록 병합해 저장...", null, (s, e) => MergeLists());
+            Setup(_pickPcs, "PC 목록으로 선택 ▾", () => pcMenu.Show(_pickPcs, 0, _pickPcs.Height));
             _pickMode.Items.AddRange(new object[] { "장치별 최적 1개", "설치된 버전 (없으면 최적)", "같은 장치용 전부" });
             _pickMode.SelectedIndex = 0;
             _pickMode.Width = (int)(170 * k);
@@ -265,36 +270,85 @@ namespace DrvInstaller
 
         // Tick the drivers for the devices in some PCs' device lists (drvinst collect / 이 PC 장치
         // 목록 저장), each PC matched against its own Windows; adds to the ticks already there.
-        async void PickForPcs()
+        // files == null: ask for them.
+        async void PickForPcs(string[] files)
         {
             if (_rows.Count == 0) { MessageBox.Show(this, "먼저 드라이버 목록을 읽으세요.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
-            string[] files;
-            using (var dlg = new OpenFileDialog
-            {
-                Title = "PC 장치 목록 (여러 개 고를 수 있음)", Multiselect = true,
-                Filter = string.Format("장치 목록 (*{0})|*{0}", DriverService.DeviceListExt),
-            })
-            {
-                if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                files = dlg.FileNames;
-            }
+            if (files == null)
+                using (var dlg = new OpenFileDialog
+                {
+                    Title = "PC 장치 목록 (여러 개 고를 수 있음)", Multiselect = true,
+                    Filter = string.Format("장치 목록 (*{0})|*{0}", DriverService.DeviceListExt),
+                })
+                {
+                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                    files = dlg.FileNames;
+                }
+            if (files.Length == 0) { Log("장치 목록 파일(*" + DriverService.DeviceListExt + ")이 없습니다."); return; }
             var mode = (PickMode)_pickMode.SelectedIndex;
             var records = _rows.Select(r => r.Record).ToList();
             SetBusy(true, "PC 장치에 맞는 드라이버 찾는 중...");
             try
             {
                 var lines = new List<string>();
-                var picked = await Task.Run(() => DriverService.PickForPcs(records, files.Select(DriverService.LoadDeviceList).ToList(), mode, lines.Add));
+                var pcs = await Task.Run(() => LoadLists(files, lines.Add));
+                var picked = await Task.Run(() => DriverService.PickForPcs(records, pcs, mode, lines.Add));
                 foreach (var l in lines) Log(l);
                 int added = picked.Count(i => !_ticked[i]);
                 foreach (int i in picked) { _ticked[i] = true; _open.Add(_rows[i].Class); }   // open their classes to show them
                 BuildDisplay();
-                Log(string.Format("PC {0}대 ({1}): INF {2}개 선택, 그중 새로 {3}개", files.Length, _pickMode.SelectedItem, picked.Count, added));
+                Log(string.Format("목록 {0}개 ({1}): INF {2}개 선택, 그중 새로 {3}개", pcs.Count, _pickMode.SelectedItem, picked.Count, added));
             }
             catch (Exception ex)
             {
                 Log("PC 목록으로 고르지 못했습니다: " + ex.Message);
             }
+            SetBusy(false, "");
+        }
+
+        // A broken or half-uploaded list is skipped, not fatal for the other 48.
+        static List<PcDevices> LoadLists(IEnumerable<string> files, Action<string> log)
+        {
+            var pcs = new List<PcDevices>();
+            foreach (var f in files)
+                try { pcs.Add(DriverService.LoadDeviceList(f)); }
+                catch (Exception ex) { log("건너뜀 " + Path.GetFileName(f) + ": " + ex.Message); }
+            return pcs;
+        }
+
+        string PickFolder(string description)
+        {
+            using (var f = new FolderBrowserDialog { Description = description })
+                return f.ShowDialog(this) == DialogResult.OK ? f.SelectedPath : null;
+        }
+
+        // One list per Windows and model, written to <folder>\merged (not read back by the folder pick).
+        async void MergeLists()
+        {
+            var dir = PickFolder("병합할 PC 장치 목록(*" + DriverService.DeviceListExt + ") 폴더, 결과는 그 안의 merged 폴더");
+            if (dir == null) return;
+            SetBusy(true, "장치 목록 병합 중...");
+            try
+            {
+                var lines = new List<string>();
+                var outDir = Path.Combine(dir, "merged");
+                var written = await Task.Run(() =>
+                {
+                    var pcs = LoadLists(DriverService.DeviceListFiles(dir), lines.Add);
+                    var merged = DriverService.MergeDeviceLists(pcs);
+                    if (merged.Count > 0) Directory.CreateDirectory(outDir);
+                    foreach (var m in merged)
+                    {
+                        var name = DriverService.MergedListName(m);
+                        DriverService.SaveDeviceList(Path.Combine(outDir, name), m);
+                        lines.Add(string.Format("{0}: PC {1}대, 장치 {2}개", name, m.Computer.Split(',').Length, m.Devices.Count));
+                    }
+                    return pcs.Count;
+                });
+                foreach (var l in lines) Log(l);
+                Log(string.Format("목록 {0}개를 병합해 {1}에 저장했습니다.", written, outDir));
+            }
+            catch (Exception ex) { Log("장치 목록을 병합하지 못했습니다: " + ex.Message); }
             SetBusy(false, "");
         }
 

@@ -25,7 +25,7 @@ namespace DrvInstaller
     // driver or missing one, with that PC's Windows, to pick their drivers out of a big source.
     public sealed class PcDevices
     {
-        public string Computer;
+        public string Computer;          // a merged list: its PCs' names, comma-separated
         public TargetOs Os;
         public string Profile;           // HardwareProfile of all its devices; null in old lists
         public readonly List<DeviceInfo> Devices = new List<DeviceInfo>();
@@ -117,6 +117,48 @@ namespace DrvInstaller
             return pc;
         }
 
+        // The lists in a folder (not its subfolders, where merged lists are written) or the file itself.
+        public static List<string> DeviceListFiles(string path)
+        {
+            return Directory.Exists(path)
+                ? Directory.GetFiles(path, "*" + DeviceListExt).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList()
+                : new List<string> { path };
+        }
+
+        static IEnumerable<string> ComputersOf(PcDevices pc)
+        {
+            return pc.Computer.Split(',').Select(n => n.Trim()).Where(n => n.Length > 0);
+        }
+
+        // Same IDs and the same driver version = one device (Installed mode needs the versions).
+        static List<DeviceInfo> DistinctDevices(IEnumerable<DeviceInfo> devices)
+        {
+            return devices.GroupBy(d => string.Join(";", d.HardwareIds.Concat(d.CompatibleIds)).ToUpperInvariant() + "|" + d.DriverVersion, StringComparer.Ordinal)
+                          .Select(g => g.First()).ToList();
+        }
+
+        // One list per Windows (build included: decorations can name it) and model, its devices
+        // deduplicated and its PCs' names kept, so picking from it equals picking from them all.
+        // Merging merged lists again gives the same lists.
+        public static List<PcDevices> MergeDeviceLists(IEnumerable<PcDevices> pcs)
+        {
+            return pcs.GroupBy(p => p.Os + "|" + p.Profile).Select(g =>
+            {
+                var m = new PcDevices
+                {
+                    Computer = string.Join(",", g.SelectMany(ComputersOf).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase)),
+                    Os = g.First().Os, Profile = g.First().Profile,
+                };
+                m.Devices.AddRange(DistinctDevices(g.SelectMany(p => p.Devices)));
+                return m;
+            }).OrderByDescending(m => ComputersOf(m).Count()).ToList();
+        }
+
+        public static string MergedListName(PcDevices m)
+        {
+            return string.Format(CultureInfo.InvariantCulture, "merged_{0}_{1}_{2}.{3}.{4}{5}", m.Profile ?? "nomodel", m.Os.Arch, m.Os.Major, m.Os.Minor, m.Os.Build, DeviceListExt);
+        }
+
         // The records (by index) to put in a pack for these PCs. Lab PCs repeat each other, so
         // PCs on the same Windows are matched together, each distinct device (IDs + the driver
         // version it has) once: the union of what any PC of a model needs. log gets the PC count,
@@ -125,16 +167,17 @@ namespace DrvInstaller
         {
             var picked = new HashSet<int>();
             var list = pcs.ToList();
-            var models = list.GroupBy(p => p.Profile ?? "?").OrderByDescending(g => g.Count()).ToList();
-            log(string.Format("PC {0}대, 하드웨어 사양 {1}종: {2}", list.Count, models.Count,
-                              string.Join(", ", models.Select(g => string.Format("{0} {1}대({2})", g.Key == "?" ? "사양 정보 없음" : g.Key.Substring(0, 6), g.Count(),
-                                                                                   string.Join(" ", g.Select(p => p.Computer).OrderBy(n => n).Take(4)) + (g.Count() > 4 ? " …" : ""))))));
+            // PCs by name: a merged list stands for all of its PCs, and a PC in two lists counts once.
+            Func<IEnumerable<PcDevices>, List<string>> names = ps => ps.SelectMany(ComputersOf).Distinct(StringComparer.OrdinalIgnoreCase)
+                                                                     .OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+            var models = list.GroupBy(p => p.Profile ?? "?").Select(g => new { g.Key, Names = names(g) }).OrderByDescending(g => g.Names.Count).ToList();
+            log(string.Format("PC {0}대, 하드웨어 사양 {1}종: {2}", names(list).Count, models.Count,
+                              string.Join(", ", models.Select(g => string.Format("{0} {1}대({2})", g.Key == "?" ? "사양 정보 없음" : g.Key.Substring(0, 6), g.Names.Count,
+                                                                                   string.Join(" ", g.Names.Take(4)) + (g.Names.Count > 4 ? " …" : ""))))));
             foreach (var sameOs in list.GroupBy(p => p.Os.ToString()))
             {
                 var os = sameOs.First().Os;
-                var devices = sameOs.SelectMany(p => p.Devices)
-                    .GroupBy(d => string.Join(";", d.HardwareIds.Concat(d.CompatibleIds)).ToUpperInvariant() + "|" + d.DriverVersion, StringComparer.Ordinal)
-                    .Select(g => g.First()).ToList();
+                var devices = DistinctDevices(sameOs.SelectMany(p => p.Devices));
                 var set = HwidSet.FromDevices(devices, os);
                 var cands = records.AsParallel().AsOrdered().Select((r, i) => new { c = set.Match(r), i }).Where(x => x.c != null).ToList();
                 var found = new HashSet<string>();
@@ -154,7 +197,7 @@ namespace DrvInstaller
                     picked.Add(best.i);
                 }
                 int distinct = devices.Select(d => string.Join(";", d.HardwareIds)).Distinct().Count();
-                log(string.Format("{0} (PC {1}대): 서로 다른 장치 {2}개 중 {3}개 찾음{4}", os, sameOs.Count(), distinct, found.Count,
+                log(string.Format("{0} (PC {1}대): 서로 다른 장치 {2}개 중 {3}개 찾음{4}", os, names(sameOs).Count, distinct, found.Count,
                                   missing.Count == 0 ? "" : ", 없음: " + string.Join(", ", missing.Take(10)) + (missing.Count > 10 ? " …" : "")));
             }
             return picked;
@@ -423,6 +466,20 @@ namespace DrvInstaller
             if (PickForPcs(recs, new[] { back, lab }, PickMode.Best, twoLog.Add).Count != 1 || !twoLog[0].Contains("PC 2대, 하드웨어 사양 2종")
                 || !twoLog[1].Contains("서로 다른 장치 1개 중 1개"))
                 return "two PCs: " + string.Join(" / ", twoLog);
+            // Merging: PCs of one Windows + model -> one list, devices once, names kept; saved,
+            // read back and merged again it stays the same, and picks the same drivers.
+            var pc3 = new PcDevices { Computer = "PC3", Os = back.Os, Profile = back.Profile };
+            pc3.Devices.AddRange(back.Devices);
+            var merged = MergeDeviceLists(new[] { back, pc3, lab });
+            var mm = merged.FirstOrDefault(x => x.Profile == back.Profile);
+            if (merged.Count != 2 || mm == null || mm.Computer != "PC1,PC3" || mm.Devices.Count != 1) return "merge: " + string.Join(" / ", merged.Select(x => x.Computer + " " + x.Devices.Count));
+            string mergedFile = Path.Combine(root, MergedListName(mm));
+            SaveDeviceList(mergedFile, mm);
+            var again = MergeDeviceLists(new[] { LoadDeviceList(mergedFile), back });
+            var mergeLog = new List<string>();
+            if (again.Count != 1 || again[0].Computer != "PC1,PC3" || again[0].Devices.Count != 1
+                || PickForPcs(recs, again, PickMode.Best, mergeLog.Add).Count != 1 || !mergeLog[0].StartsWith("PC 2대"))
+                return "merge again: " + string.Join(" / ", mergeLog);
             Func<PickMode, string> pick = m => string.Join(",", PickForPcs(recs, new[] { back }, m, x => { }).OrderBy(i => i));
             if (pick(PickMode.Best) != "1" || pick(PickMode.Installed) != "0" || pick(PickMode.All) != "0,1")
                 return string.Format("pick for PC: best {0}, installed {1}, all {2}", pick(PickMode.Best), pick(PickMode.Installed), pick(PickMode.All));
