@@ -43,6 +43,7 @@ namespace DrvInstaller
         int[] _display = new int[0];
         List<KeyValuePair<string, int[]>> _heads = new List<KeyValuePair<string, int[]>>();
         readonly HashSet<string> _open = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int _anchor = -1;               // line of the last click, where Ctrl+Shift+click's block starts
         Font _bold;
         string _loadedSource;
         bool _filterQueued;
@@ -127,8 +128,13 @@ namespace DrvInstaller
             {
                 var hit = _list.HitTest(e.Location);
                 if (hit.Item == null) return;
-                if (hit.Location == ListViewHitTestLocations.StateImage) Toggle(RowsOf(new[] { hit.Item.Index }));
-                else if (_display[hit.Item.Index] < 0) Fold(hit.Item.Index, null);
+                int at = hit.Item.Index;
+                // Ctrl+Shift+click: tick every line from the last clicked one to here.
+                if (ModifierKeys == (Keys.Control | Keys.Shift) && _anchor >= 0 && _anchor < _display.Length)
+                    Toggle(RowsOf(Enumerable.Range(Math.Min(_anchor, at), Math.Abs(_anchor - at) + 1)));
+                else if (hit.Location == ListViewHitTestLocations.StateImage) Toggle(RowsOf(new[] { at }));
+                else if (_display[at] < 0) { Fold(at, null); return; }   // Fold sets the anchor at the header's new line
+                _anchor = at;
             };
             _list.KeyDown += (s, e) =>
             {
@@ -312,6 +318,7 @@ namespace DrvInstaller
             _list.SelectedIndices.Clear();   // while the old indices still mean something
             _heads = heads;
             _display = display.ToArray();
+            _anchor = -1;   // its line number means another line now
             _list.VirtualListSize = _display.Length;
             _list.Invalidate();
         }
@@ -324,6 +331,7 @@ namespace DrvInstaller
             if (open ?? !_open.Contains(key)) _open.Add(key); else _open.Remove(key);
             BuildDisplay();
             int at = Array.IndexOf(_display, -(h + 1));
+            _anchor = at;
             _list.SelectedIndices.Add(at);
             _list.FocusedItem = _list.Items[at];
             _list.EnsureVisible(at);
