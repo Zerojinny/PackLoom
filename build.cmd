@@ -15,4 +15,8 @@ if errorlevel 1 (echo BUILD FAILED: drvinst.exe & exit /b 1)
   src\DriverService.cs src\DriverPack.cs src\MainForm.cs src\PackForm.cs
 if errorlevel 1 (echo BUILD FAILED: drvinst-gui.exe & exit /b 1)
 
-echo BUILD OK: bin\drvinst.exe, bin\drvinst-gui.exe
+"%CSC%" /nologo /codepage:65001 /target:exe /platform:anycpu /out:bin\drvcollect.exe %REFS% ^
+  src\DriverService.cs src\DriverPack.cs src\Collect.cs
+if errorlevel 1 (echo BUILD FAILED: drvcollect.exe & exit /b 1)
+
+echo BUILD OK: bin\drvinst.exe, bin\drvinst-gui.exe, bin\drvcollect.exe

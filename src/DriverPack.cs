@@ -38,6 +38,17 @@ namespace DrvInstaller
     {
         public const string DeviceListExt = ".drvlist";
 
+        // Same for PCs with the same devices on the same Windows (arch + major.minor): the
+        // devices' hardware IDs, order-free; not the computer name, instance paths or driver
+        // versions. Lab PCs of one model share it, so one list per model is kept.
+        public static string ProfileKey(PcDevices pc)
+        {
+            var lines = pc.Devices.Select(d => string.Join(";", d.HardwareIds).ToUpperInvariant()).Distinct().OrderBy(s => s, StringComparer.Ordinal);
+            string text = string.Format(CultureInfo.InvariantCulture, "{0} {1}.{2}\n", pc.Os.Arch, pc.Os.Major, pc.Os.Minor) + string.Join("\n", lines);
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return string.Concat(sha.ComputeHash(Encoding.UTF8.GetBytes(text)).Take(8).Select(b => b.ToString("x2")));
+        }
+
         public static PcDevices CollectDevices()
         {
             var pc = new PcDevices { Computer = Environment.MachineName, Os = TargetOs.Current() };
@@ -375,6 +386,14 @@ namespace DrvInstaller
                 + "\r\n[Manufacturer]\r\n%M%=Dev,NTamd64\r\n[Dev.NTamd64]\r\n%D%=I, PCI\\VEN_1234&DEV_5678\r\n");
             var recs = new List<InfRecord> { rec("old.inf", "1.0"), rec("new.inf", "2.0"),
                 InfRecord.Parse("other.inf", "[Manufacturer]\r\n%M%=Dev,NTamd64\r\n[Dev.NTamd64]\r\n%D%=I, PCI\\VEN_9\r\n") };
+            // Profile key: same devices on another PC (name, order, driver version differ) = same key.
+            var twin = new PcDevices { Computer = "PC2", Os = new TargetOs("amd64", 10, 0, 22631, 1) };
+            twin.Devices.Add(TestDevice(null, null, null));
+            twin.Devices.Add(TestDevice(null, null, null));
+            var other = new PcDevices { Computer = "PC1", Os = back.Os };
+            other.Devices.Add(new DeviceInfo { Name = "x", DeviceId = "X", HardwareIds = new[] { "PCI\\VEN_9" }, CompatibleIds = new string[0] });
+            if (ProfileKey(twin) != ProfileKey(back) || ProfileKey(other) == ProfileKey(back) || ProfileKey(back).Length != 16)
+                return "profile key";
             Func<PickMode, string> pick = m => string.Join(",", PickForPcs(recs, new[] { back }, m, x => { }).OrderBy(i => i));
             if (pick(PickMode.Best) != "1" || pick(PickMode.Installed) != "0" || pick(PickMode.All) != "0,1")
                 return string.Format("pick for PC: best {0}, installed {1}, all {2}", pick(PickMode.Best), pick(PickMode.Installed), pick(PickMode.All));
