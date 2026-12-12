@@ -21,6 +21,7 @@ namespace DrvInstaller
                 {
                     case "index":    return CmdIndex(args.Skip(1).ToArray());
                     case "scan":     return CmdScan(args.Skip(1).ToArray());
+                    case "collect":  return CmdCollect(args.Skip(1).ToArray());
                     case "list":     return CmdList(args.Skip(1).ToArray());
                     case "install":  return CmdInstall(args.Skip(1).ToArray());
                     case "selftest": { string m; bool ok = DriverService.SelfTest(out m); Console.WriteLine(m); return ok ? 0 : 1; }
@@ -38,6 +39,8 @@ namespace DrvInstaller
         {
             Console.WriteLine("drvinst - basic driver installer");
             Console.WriteLine("  drvinst scan [/problem]     list PnP devices + hardware IDs");
+            Console.WriteLine("  drvinst collect [<file|folder>]   save this PC's devices with an oem*.inf driver or none");
+            Console.WriteLine("      (default <COMPUTERNAME>.drvlist here); GUI 드라이버팩 만들기 'PC 목록으로 선택' picks their drivers");
             Console.WriteLine("  drvinst list <folder|.zip|.7z|.wim[:N]>   show the driver chosen for each device (no install)");
             Console.WriteLine("  drvinst install [/all] <folder|.zip|.7z|.wim[:N]>   install matching drivers (admin)");
             Console.WriteLine("      default: the best INF per device, only if better than its current driver");
@@ -75,6 +78,17 @@ namespace DrvInstaller
             }
             Console.WriteLine(string.Format("--- shown {0}{1}; total scanned {2} ---",
                 shown, onlyProblem ? " (problems only)" : "", devs.Count));
+            return 0;
+        }
+
+        static int CmdCollect(string[] a)
+        {
+            string target = a.FirstOrDefault() ?? ".";
+            if (System.IO.Directory.Exists(target)) target = System.IO.Path.Combine(target, Environment.MachineName + DriverService.DeviceListExt);
+            var pc = DriverService.CollectDevices();
+            DriverService.SaveDeviceList(target, pc);
+            Console.WriteLine(string.Format("{0}: {1}, devices with an oem*.inf driver or none: {2} -> {3}", pc.Computer, pc.Os, pc.Devices.Count,
+                                            System.IO.Path.GetFullPath(target)));
             return 0;
         }
 

@@ -143,6 +143,7 @@ namespace DrvInstaller
             _menu.Items.Add(indexMenu);
             var toolsMenu = new ToolStripMenuItem("도구(&T)");
             toolsMenu.DropDownItems.Add("드라이버팩 만들기(&P)...", null, delegate { new PackForm(_source.Text.Trim().Trim('"')).Show(this); });
+            toolsMenu.DropDownItems.Add("이 PC 장치 목록 저장(&D)...", null, delegate { SaveDeviceList(); });
             _menu.Items.Add(toolsMenu);
             var settingsMenu = new ToolStripMenuItem("설정(&S)");
             settingsMenu.DropDownItems.Add("SDIO 색인 위치(&L)...", null, delegate { EditSdioIndexPlace(); });
@@ -309,6 +310,30 @@ namespace DrvInstaller
 
         // Save an INF index per pack of a folder or pack file; preview and install then read
         // the index instead of the pack. Only missing or outdated indexes are rebuilt.
+        // This PC's devices with an oem*.inf driver or none, for the pack builder's "PC 목록으로 선택".
+        async void SaveDeviceList()
+        {
+            string file;
+            using (var dlg = new SaveFileDialog
+            {
+                Title = "이 PC 장치 목록 저장", FileName = Environment.MachineName + DriverService.DeviceListExt,
+                Filter = string.Format("장치 목록 (*{0})|*{0}", DriverService.DeviceListExt),
+            })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                file = dlg.FileName;
+            }
+            SetBusy(true, "장치 목록 저장 중...");
+            try
+            {
+                var pc = await Task.Run(() => DriverService.CollectDevices());
+                DriverService.SaveDeviceList(file, pc);
+                Log(string.Format("장치 목록 저장: {0} ({1}), OEM 드라이버·드라이버 없는 장치 {2}개 -> {3}", pc.Computer, pc.Os, pc.Devices.Count, file));
+            }
+            catch (Exception ex) { Log("장치 목록을 저장하지 못했습니다: " + ex.Message); }
+            SetBusy(false, "");
+        }
+
         async void BuildIndex()
         {
             string src, outDir;

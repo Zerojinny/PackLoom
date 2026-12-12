@@ -30,6 +30,8 @@ namespace DrvInstaller
         readonly Button _browseFolder = new Button(), _browseFile = new Button(), _load = new Button();
         readonly ListView _list = new ListView();
         readonly CheckedListBox[] _groups = GroupNames.Select(n => new CheckedListBox { CheckOnClick = true, IntegralHeight = false, Dock = DockStyle.Fill }).ToArray();
+        readonly Button _pickPcs = new Button();
+        readonly ComboBox _pickMode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };   // order = PickMode
         readonly Button _all = new Button(), _none = new Button(), _expand = new Button(), _collapse = new Button(), _clearFilter = new Button(), _make = new Button();
         readonly ComboBox _format = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly ComboBox _split = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
@@ -162,6 +164,10 @@ namespace DrvInstaller
             var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
             Setup(_all, "보이는 것 모두 선택", () => SetVisible(true));
             Setup(_none, "보이는 것 모두 해제", () => SetVisible(false));
+            Setup(_pickPcs, "PC 목록으로 선택...", PickForPcs);
+            _pickMode.Items.AddRange(new object[] { "장치별 최적 1개", "설치된 버전 (없으면 최적)", "같은 장치용 전부" });
+            _pickMode.SelectedIndex = 0;
+            _pickMode.Width = (int)(170 * k);
             Setup(_expand, "모두 펼치기", () => { _open.UnionWith(_heads.Select(h => h.Key)); BuildDisplay(); });
             Setup(_collapse, "모두 접기", () => { _open.Clear(); BuildDisplay(); });
             Setup(_clearFilter, "조건 지우기", () =>
@@ -181,7 +187,7 @@ namespace DrvInstaller
             Setup(_make, "만들기...", Make);
             actions.Controls.AddRange(new Control[]
             {
-                _all, _none, _expand, _collapse, _clearFilter,
+                _pickPcs, _pickMode, _all, _none, _expand, _collapse, _clearFilter,
                 new Label { Text = "형식:", AutoSize = true, Margin = new Padding(24, 7, 3, 3) }, _format, _split, _make, _status,
             });
             _status.Margin = new Padding(12, 7, 3, 3);
@@ -255,6 +261,41 @@ namespace DrvInstaller
                 Log("목록을 읽지 못했습니다: " + ex.Message);
                 SetBusy(false, "");
             }
+        }
+
+        // Tick the drivers for the devices in some PCs' device lists (drvinst collect / 이 PC 장치
+        // 목록 저장), each PC matched against its own Windows; adds to the ticks already there.
+        async void PickForPcs()
+        {
+            if (_rows.Count == 0) { MessageBox.Show(this, "먼저 드라이버 목록을 읽으세요.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            string[] files;
+            using (var dlg = new OpenFileDialog
+            {
+                Title = "PC 장치 목록 (여러 개 고를 수 있음)", Multiselect = true,
+                Filter = string.Format("장치 목록 (*{0})|*{0}", DriverService.DeviceListExt),
+            })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                files = dlg.FileNames;
+            }
+            var mode = (PickMode)_pickMode.SelectedIndex;
+            var records = _rows.Select(r => r.Record).ToList();
+            SetBusy(true, "PC 장치에 맞는 드라이버 찾는 중...");
+            try
+            {
+                var lines = new List<string>();
+                var picked = await Task.Run(() => DriverService.PickForPcs(records, files.Select(DriverService.LoadDeviceList).ToList(), mode, lines.Add));
+                foreach (var l in lines) Log(l);
+                int added = picked.Count(i => !_ticked[i]);
+                foreach (int i in picked) { _ticked[i] = true; _open.Add(_rows[i].Class); }   // open their classes to show them
+                BuildDisplay();
+                Log(string.Format("PC {0}대 ({1}): INF {2}개 선택, 그중 새로 {3}개", files.Length, _pickMode.SelectedItem, picked.Count, added));
+            }
+            catch (Exception ex)
+            {
+                Log("PC 목록으로 고르지 못했습니다: " + ex.Message);
+            }
+            SetBusy(false, "");
         }
 
         void SetVisible(bool tick)
@@ -448,7 +489,7 @@ namespace DrvInstaller
 
         void SetBusy(bool busy, string status)
         {
-            foreach (var c in new Control[] { _source, _browseFolder, _browseFile, _load, _all, _none, _expand, _collapse, _format, _split, _make, _list })
+            foreach (var c in new Control[] { _source, _browseFolder, _browseFile, _load, _pickPcs, _pickMode, _all, _none, _expand, _collapse, _format, _split, _make, _list })
                 c.Enabled = !busy;
             foreach (var g in _groups) g.Enabled = !busy;
             UseWaitCursor = busy;

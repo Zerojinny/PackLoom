@@ -21,8 +21,112 @@ namespace DrvInstaller
         public string[] Os, Arch;
     }
 
+    // One PC's devices as `drvinst collect` saves them: those with a third-party (oem*.inf)
+    // driver or missing one, with that PC's Windows, to pick their drivers out of a big source.
+    public sealed class PcDevices
+    {
+        public string Computer;
+        public TargetOs Os;
+        public readonly List<DeviceInfo> Devices = new List<DeviceInfo>();
+    }
+
+    // Per device: the best match (SDIO order), the one with the version it has now (else the
+    // best), or every match.
+    public enum PickMode { Best, Installed, All }
+
     public static partial class DriverService
     {
+        public const string DeviceListExt = ".drvlist";
+
+        public static PcDevices CollectDevices()
+        {
+            var pc = new PcDevices { Computer = Environment.MachineName, Os = TargetOs.Current() };
+            pc.Devices.AddRange(Scan().Where(d => (d.DriverInf ?? "").StartsWith("oem", StringComparison.OrdinalIgnoreCase)
+                                                  || (d.HasProblem && d.ErrorCode != 22)));   // 22 = disabled
+            return pc;
+        }
+
+        // UTF-8 tab-separated lines: "drvlist 1 computer arch major minor build productType", then per
+        // device "dev name deviceId error matchingId driverInf date(M/d/yyyy) version" and its
+        // "hw id" / "cc id" lines.
+        public static void SaveDeviceList(string file, PcDevices pc)
+        {
+            using (var w = new StreamWriter(file, false, new UTF8Encoding(false)))
+            {
+                var os = pc.Os;
+                IndexLine(w, "drvlist", "1", pc.Computer, os.Arch, os.Major.ToString(CultureInfo.InvariantCulture), os.Minor.ToString(CultureInfo.InvariantCulture),
+                          os.Build.ToString(CultureInfo.InvariantCulture), os.ProductType.ToString(CultureInfo.InvariantCulture));
+                foreach (var d in pc.Devices)
+                {
+                    IndexLine(w, "dev", d.Name, d.DeviceId, d.ErrorCode.ToString(CultureInfo.InvariantCulture), d.MatchingId, d.DriverInf,
+                              d.DriverDate == DateTime.MinValue ? "" : d.DriverDate.ToString("M/d/yyyy", CultureInfo.InvariantCulture),
+                              d.DriverVersion == null ? "" : d.DriverVersion.ToString());
+                    foreach (var id in d.HardwareIds) IndexLine(w, "hw", id);
+                    foreach (var id in d.CompatibleIds) IndexLine(w, "cc", id);
+                }
+            }
+        }
+
+        public static PcDevices LoadDeviceList(string file)
+        {
+            var lines = File.ReadAllLines(file, Encoding.UTF8).Select(l => l.Split('\t')).ToList();
+            var h = lines.Count > 0 ? lines[0] : new string[0];
+            if (h.Length < 8 || h[0] != "drvlist" || h[1] != "1") throw new InvalidDataException(file + ": drvinst 장치 목록이 아닙니다");
+            Func<string, int> N = s => int.Parse(s, CultureInfo.InvariantCulture);
+            var pc = new PcDevices { Computer = h[2], Os = new TargetOs(h[3], N(h[4]), N(h[5]), N(h[6]), N(h[7])) };
+            DeviceInfo d = null;
+            List<string> hw = null, cc = null;
+            Action flush = () => { if (d != null) { d.HardwareIds = hw.ToArray(); d.CompatibleIds = cc.ToArray(); pc.Devices.Add(d); } };
+            foreach (var f in lines.Skip(1))
+            {
+                if (f[0] == "dev" && f.Length >= 8)
+                {
+                    flush();
+                    d = new DeviceInfo
+                    {
+                        Name = f[1], DeviceId = f[2], ErrorCode = uint.Parse(f[3], CultureInfo.InvariantCulture),
+                        MatchingId = f[4].Length > 0 ? f[4] : null, DriverInf = f[5].Length > 0 ? f[5] : null,
+                        DriverDate = Inf.ParseDate(f[6]), DriverVersion = Inf.ParseVersion(f[7]),
+                    };
+                    hw = new List<string>(); cc = new List<string>();
+                }
+                else if (d != null && f.Length >= 2 && f[0] == "hw") hw.Add(f[1]);
+                else if (d != null && f.Length >= 2 && f[0] == "cc") cc.Add(f[1]);
+            }
+            flush();
+            return pc;
+        }
+
+        // The records (by index) to put in a pack for these PCs, each matched against its own
+        // Windows; log gets one line per PC (devices found / without a driver in the source).
+        public static HashSet<int> PickForPcs(IList<InfRecord> records, IEnumerable<PcDevices> pcs, PickMode mode, Action<string> log)
+        {
+            var picked = new HashSet<int>();
+            foreach (var pc in pcs)
+            {
+                var set = HwidSet.FromDevices(pc.Devices, pc.Os);
+                var cands = records.AsParallel().AsOrdered().Select((r, i) => new { c = set.Match(r), i }).Where(x => x.c != null).ToList();
+                int found = 0;
+                var missing = new List<string>();
+                foreach (var d in pc.Devices)
+                {
+                    var matches = cands.Select(x => { string m; return new { x.c, x.i, s = Score(d, x.c, null, out m) }; })
+                                       .Where(x => x.s != long.MaxValue).ToList();
+                    if (matches.Count == 0) { missing.Add(d.Name); continue; }
+                    found++;
+                    if (mode == PickMode.All) { foreach (var x in matches) picked.Add(x.i); continue; }
+                    var pool = mode == PickMode.Installed && d.DriverVersion != null && matches.Any(x => x.c.Version == d.DriverVersion)
+                             ? matches.Where(x => x.c.Version == d.DriverVersion).ToList() : matches;
+                    var best = pool[0];
+                    foreach (var x in pool.Skip(1)) if (Better(x.c, x.s, best.c, best.s)) best = x;
+                    picked.Add(best.i);
+                }
+                log(string.Format("{0} ({1}): 장치 {2}개 중 {3}개 찾음{4}", pc.Computer, pc.Os, pc.Devices.Count, found,
+                                  missing.Count == 0 ? "" : ", 없음: " + string.Join(", ", missing.Distinct().Take(10)) + (missing.Count > 10 ? " …" : "")));
+            }
+            return picked;
+        }
+
         // Device class, provider, and the Windows versions and architectures the INF is for.
         // OS: from its catalogs' OSAttr (what it is signed for); without one, from the
         // [Manufacturer] decorations' minimum versions ("10/11+"); else "미지정".
@@ -256,6 +360,24 @@ namespace DrvInstaller
             if (string.Join(",", bad.Arch) != "무효(NTx64)") return "summary of NTx64: " + string.Join(",", bad.Arch);
             r.Cats["a.cat"] = "2:6.1,2:10.0";
             if (string.Join(",", Summarize(r).Os) != "7,10/11") return "summary OS from OSAttr: " + string.Join(",", Summarize(r).Os);
+
+            // A PC's device list: saved and read back, then its drivers picked three ways.
+            var pc = new PcDevices { Computer = "PC1", Os = new TargetOs("amd64", 10, 0, 19045, 1) };
+            pc.Devices.Add(TestDevice("PCI\\VEN_1234&DEV_5678", "1/1/2020", "1.0"));
+            string listFile = Path.Combine(root, "pc1" + DeviceListExt);
+            SaveDeviceList(listFile, pc);
+            var back = LoadDeviceList(listFile);
+            var bd = back.Devices.Count == 1 ? back.Devices[0] : null;
+            if (back.Computer != "PC1" || back.Os.Build != 19045 || bd == null || bd.HardwareIds.Length != 2 || bd.CompatibleIds.Length != 2
+                || bd.DriverVersion != new Version(1, 0) || bd.MatchingId != "PCI\\VEN_1234&DEV_5678")
+                return "device list round trip";
+            Func<string, string, InfRecord> rec = (path, ver) => InfRecord.Parse(path, "[Version]\r\nDriverVer=01/01/2020," + ver
+                + "\r\n[Manufacturer]\r\n%M%=Dev,NTamd64\r\n[Dev.NTamd64]\r\n%D%=I, PCI\\VEN_1234&DEV_5678\r\n");
+            var recs = new List<InfRecord> { rec("old.inf", "1.0"), rec("new.inf", "2.0"),
+                InfRecord.Parse("other.inf", "[Manufacturer]\r\n%M%=Dev,NTamd64\r\n[Dev.NTamd64]\r\n%D%=I, PCI\\VEN_9\r\n") };
+            Func<PickMode, string> pick = m => string.Join(",", PickForPcs(recs, new[] { back }, m, x => { }).OrderBy(i => i));
+            if (pick(PickMode.Best) != "1" || pick(PickMode.Installed) != "0" || pick(PickMode.All) != "0,1")
+                return string.Format("pick for PC: best {0}, installed {1}, all {2}", pick(PickMode.Best), pick(PickMode.Installed), pick(PickMode.All));
 
             var log = new List<string>();
             string out1 = Path.Combine(root, "made", "one.zip"), out2 = Path.Combine(root, "made", "two.zip");
