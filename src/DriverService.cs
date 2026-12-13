@@ -1751,6 +1751,11 @@ namespace DrvInstaller
 
                 string packFail = TestDriverPack(root, zip, packs);
                 if (packFail != null) { msg = "selftest FAIL: driver pack: " + packFail; return false; }
+                string sel = Path.Combine(root, "sel", "a" + SelectionExt), selSrc;
+                SaveSelection(sel, @"D:\x y", new[] { "sub/pack.zip|good/g.inf", "a/b.inf" });
+                var selBack = LoadSelection(sel, out selSrc);
+                if (selSrc != @"D:\x y" || !selBack.SequenceEqual(new[] { "sub/pack.zip|good/g.inf", "a/b.inf" }))
+                { msg = "selftest FAIL: selection file read back " + selSrc + " [" + string.Join(", ", selBack) + "]"; return false; }
 
                 // Our index: built for each pack (the broken one fails), then used instead of the
                 // pack with the same result, kept while fresh, and stale once the pack changes.

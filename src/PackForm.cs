@@ -31,6 +31,10 @@ namespace DrvInstaller
         readonly Button _sourceBtn = new Button(), _pcBtn = new Button(), _modeBtn = new Button(), _filterBtn = new Button();
         readonly ContextMenuStrip _sourceMenu = new ContextMenuStrip(), _pcMenu = new ContextMenuStrip(), _modeMenu = new ContextMenuStrip();
         readonly ToolStripMenuItem _clearPcs;
+        readonly Button _selBtn = new Button { Text = "드라이버 목록 ▾" };
+        readonly ContextMenuStrip _selMenu = new ContextMenuStrip();
+        readonly ToolStripMenuItem _savedMenu = new ToolStripMenuItem("저장한 목록 열기");
+        string _pendingSel;   // driver list to tick once the driver list is read
         readonly ToolStripDropDown _filterDrop = new ToolStripDropDown { Padding = Padding.Empty };
         readonly TextBox _search = new TextBox();
         PickMode _mode = PickMode.Best;
@@ -124,20 +128,29 @@ namespace DrvInstaller
             Dark.MenuButton(_sourceBtn, _sourceMenu);
             Dark.MenuButton(_pcBtn, _pcMenu);
             Dark.MenuButton(_modeBtn, _modeMenu);
+            Dark.AddMenu(_selMenu, "체크한 INF를 목록으로 저장...", SaveSelection);
+            _selMenu.Items.Add(_savedMenu);
+            _savedMenu.DropDownItems.Add("(저장한 목록 없음)");   // filled when the menu opens
+            _selMenu.Items.Add(new ToolStripSeparator());
+            Dark.AddMenu(_selMenu, "파일로 내보내기...", ExportSelection);
+            Dark.AddMenu(_selMenu, "파일에서 가져오기...", ImportSelection);
+            _selMenu.Opening += delegate { FillSavedMenu(); };
+            Dark.MenuButton(_selBtn, _selMenu);
             _filterBtn.AutoSize = true;
             _filterBtn.Click += delegate { _filterDrop.Show(_filterBtn, new Point(0, _filterBtn.Height)); };
             _search.Width = (int)(240 * k);
             _search.Anchor = AnchorStyles.Left;
             _search.TextChanged += delegate { QueueFilter(); };
-            var top = Dark.Row(8);
-            top.ColumnStyles[5] = new ColumnStyle(SizeType.Percent, 100);
+            var top = Dark.Row(9);
+            top.ColumnStyles[6] = new ColumnStyle(SizeType.Percent, 100);
             top.Controls.Add(new Label { Text = "드라이버팩", AutoSize = true, Anchor = AnchorStyles.Left, Font = new Font(Font.FontFamily, Font.Size + 1, FontStyle.Bold), Margin = new Padding(3, 3, 12, 3) }, 0, 0);
             top.Controls.Add(_sourceBtn, 1, 0);
             top.Controls.Add(_pcBtn, 2, 0);
             top.Controls.Add(_modeBtn, 3, 0);
             top.Controls.Add(_filterBtn, 4, 0);
-            top.Controls.Add(new Label { Text = "찾기", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 6, 0);
-            top.Controls.Add(_search, 7, 0);
+            top.Controls.Add(_selBtn, 5, 0);
+            top.Controls.Add(new Label { Text = "찾기", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 7, 0);
+            top.Controls.Add(_search, 8, 0);
 
             // Filter drop-down: values checked in one list are OR'ed, lists are AND'ed (10/11 + x64 =
             // drivers for both); the counts follow the other lists' filters.
@@ -376,9 +389,10 @@ namespace DrvInstaller
             top.Padding = bottom.Padding = new Padding((int)(8 * k));
             Controls.Add(root);
             Dark.Apply(this);
-            foreach (ToolStrip strip in new ToolStrip[] { _sourceMenu, _pcMenu, _modeMenu, _filterDrop }) Dark.Apply(strip);
+            foreach (ToolStrip strip in new ToolStrip[] { _sourceMenu, _pcMenu, _modeMenu, _selMenu, _filterDrop }) Dark.Apply(strip);
             Dark.Apply(filters);
-            Shown += delegate { if (DriverService.SourceExists(Src())) LoadList(); };
+            // Not again when a driver list or PC lists already started a load (it would clear their ticks).
+            Shown += delegate { if (_loadedSource == null && !UseWaitCursor && DriverService.SourceExists(Src())) LoadList(); };
             SetMode(PickMode.Best);
             UpdateSource();
             UpdatePcSummary();
@@ -466,6 +480,7 @@ namespace DrvInstaller
                 Log(string.Format("{0}: INF {1}개", src, rows.Count));
                 SetBusy(false, "");
                 if (_pendingPcs != null) { var p = _pendingPcs; _pendingPcs = null; PickForPcs(p); }
+                if (_pendingSel != null) { var f = _pendingSel; _pendingSel = null; OpenSelection(f, true); }
             }
             catch (Exception ex)
             {
@@ -1024,9 +1039,119 @@ namespace DrvInstaller
             return s.Trim().Length > 0 ? s.Trim() : "_";
         }
 
+        // ---- driver lists: the ticked INFs saved by name (selections folder), or exported/imported anywhere ----
+
+        List<string> TickedPaths() { return Ticked().Select(r => r.Record.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList(); }
+
+        bool NothingTicked(List<string> paths)
+        {
+            if (paths.Count > 0) return false;
+            Dark.Message(this, "체크한 드라이버가 없습니다. 목록에 넣을 INF를 먼저 체크하세요.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return true;
+        }
+
+        void SaveSelection()
+        {
+            var paths = TickedPaths();
+            if (NothingTicked(paths)) return;
+            var name = Dark.Ask(this, "드라이버 목록 저장", string.Format("체크한 INF {0}개를 저장할 이름:", paths.Count), "");
+            if (name == null) return;
+            if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            {
+                Dark.Message(this, "이름에 쓸 수 없는 글자가 있습니다: " + name, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            var file = Path.Combine(DriverService.SelectionFolder, name + DriverService.SelectionExt);
+            if (File.Exists(file) && Dark.Message(this, string.Format("'{0}' 목록이 이미 있습니다. 바꿀까요?", name), Text,
+                                                  MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
+            WriteSelection(file, paths);
+        }
+
+        void ExportSelection()
+        {
+            var paths = TickedPaths();
+            if (NothingTicked(paths)) return;
+            using (var dlg = new SaveFileDialog { Title = "드라이버 목록 내보내기", FileName = "드라이버 목록" + DriverService.SelectionExt,
+                                                 Filter = string.Format("드라이버 목록 (*{0})|*{0}", DriverService.SelectionExt) })
+                if (dlg.ShowDialog(this) == DialogResult.OK) WriteSelection(dlg.FileName, paths);
+        }
+
+        void WriteSelection(string file, List<string> paths)
+        {
+            try
+            {
+                DriverService.SaveSelection(file, _loadedSource ?? Src(), paths);
+                Log(string.Format("드라이버 목록 저장: INF {0}개 -> {1}", paths.Count, file));
+            }
+            catch (Exception ex) { Log("드라이버 목록을 저장하지 못했습니다: " + ex.Message); }
+        }
+
+        void ImportSelection()
+        {
+            using (var dlg = new OpenFileDialog { Title = "드라이버 목록 가져오기", Filter = string.Format("드라이버 목록 (*{0})|*{0}", DriverService.SelectionExt) })
+                if (dlg.ShowDialog(this) == DialogResult.OK) OpenSelection(dlg.FileName, false);
+        }
+
+        // The saved lists, read each time the menu opens.
+        void FillSavedMenu()
+        {
+            _savedMenu.DropDownItems.Clear();
+            string dir = DriverService.SelectionFolder;
+            var files = Directory.Exists(dir) ? Directory.GetFiles(dir, "*" + DriverService.SelectionExt).OrderBy(f => f, StringComparer.CurrentCultureIgnoreCase).ToList() : new List<string>();
+            foreach (var f in files)
+            {
+                string file = f;
+                _savedMenu.DropDownItems.Add(Path.GetFileNameWithoutExtension(file), null, delegate { OpenSelection(file, false); });
+            }
+            if (files.Count == 0) _savedMenu.DropDownItems.Add(new ToolStripMenuItem("(저장한 목록 없음)") { Enabled = false });
+            _savedMenu.DropDownItems.Add(new ToolStripSeparator());
+            _savedMenu.DropDownItems.Add("저장 폴더 열기 (이름 바꾸기·지우기)", null, delegate { Directory.CreateDirectory(dir); Process.Start("explorer.exe", "\"" + dir + "\""); });
+            Dark.Apply(_selMenu);   // theme the new items
+        }
+
+        // Tick the list's INFs instead of the ticks now. A list made from another source offers to
+        // read that one first; loaded = the list was waiting for LoadList.
+        void OpenSelection(string file, bool loaded)
+        {
+            string source;
+            List<string> paths;
+            try { paths = DriverService.LoadSelection(file, out source); }
+            catch (Exception ex) { Log("드라이버 목록을 읽지 못했습니다 " + Path.GetFileName(file) + ": " + ex.Message); return; }
+            if (!loaded && source.Length > 0 && !string.Equals(source, _loadedSource, StringComparison.OrdinalIgnoreCase) && DriverService.SourceExists(source)
+                && (_rows.Count == 0 || Dark.Message(this, string.Format("이 목록은 다른 소스에서 만들었습니다:\n{0}\n\n그 소스를 읽고 체크할까요? (취소: 지금 소스에 체크)", source),
+                                                     Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK))
+            {
+                _source = source;
+                _pendingSel = file;
+                LoadList();
+                return;
+            }
+            if (_rows.Count == 0)
+            {
+                if (loaded) { Log("소스에 INF가 없어 드라이버 목록을 체크하지 못했습니다."); return; }
+                if (!DriverService.SourceExists(Src())) { Log("드라이버 목록을 쓰려면 먼저 소스를 고르세요."); return; }
+                _pendingSel = file;
+                LoadList();
+                return;
+            }
+            int now = _ticked.Count(t => t);
+            if (!loaded && now > 0 && Dark.Message(this, string.Format("지금 체크한 INF {0}개를 '{1}' 목록(INF {2}개)으로 바꿉니다.", now, Path.GetFileNameWithoutExtension(file), paths.Count),
+                                                   Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            var want = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
+            var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < _rows.Count; i++)
+                if (_ticked[i] = want.Contains(_rows[i].Record.Path)) found.Add(_rows[i].Record.Path);
+            _list.Invalidate();
+            if (_deviceView) SyncDeviceChecks();
+            UpdateStatus();
+            var missing = want.Where(p => !found.Contains(p)).ToList();
+            Log(string.Format("드라이버 목록 {0}: INF {1}개 중 {2}개 체크{3}", Path.GetFileName(file), want.Count, found.Count,
+                              missing.Count == 0 ? "" : string.Format(", 이 소스에 없는 INF {0}개: {1}", missing.Count, string.Join(", ", missing.Take(5)) + (missing.Count > 5 ? ", ..." : ""))));
+        }
+
         void SetBusy(bool busy, string status)
         {
-            foreach (var c in new Control[] { _sourceBtn, _pcBtn, _modeBtn, _filterBtn, _search, _showInfs, _all, _none, _expand, _collapse, _format, _split, _make })
+            foreach (var c in new Control[] { _sourceBtn, _pcBtn, _modeBtn, _filterBtn, _selBtn, _search, _showInfs, _all, _none, _expand, _collapse, _format, _split, _make })
                 c.Enabled = !busy;
             _showDevices.Enabled = !busy && _picks.Count > 0;
             if (busy) _useCand.Enabled = false;

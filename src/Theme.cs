@@ -406,6 +406,36 @@ namespace DrvInstaller
             }
         }
 
+        // One line of text in the theme; null when cancelled or left empty.
+        public static string Ask(Control owner, string caption, string prompt, string initial)
+        {
+            float k = owner.DeviceDpi / 96f;
+            using (var f = new Form
+            {
+                Text = caption, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
+                StartPosition = FormStartPosition.CenterParent, Font = SystemFonts.MessageBoxFont,
+            })
+            {
+                var box = new TextBox { Text = initial, Width = (int)(380 * k), Margin = new Padding(0, 6, 0, 0) };
+                var grid = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill, Padding = new Padding((int)(16 * k)) };
+                grid.Controls.Add(new Label { Text = prompt, AutoSize = true, MaximumSize = new Size(box.Width, 0) }, 0, 0);
+                grid.Controls.Add(box, 0, 1);
+                var ok = new Button { Text = "확인", DialogResult = DialogResult.OK };
+                var cancel = new Button { Text = "취소", DialogResult = DialogResult.Cancel };
+                var bar = ButtonBar(k, ok, cancel);
+                f.Controls.Add(grid);
+                f.Controls.Add(bar);
+                Size g = grid.GetPreferredSize(Size.Empty), b = bar.GetPreferredSize(Size.Empty);
+                f.ClientSize = new Size(Math.Max(g.Width, b.Width), g.Height + b.Height);
+                f.AcceptButton = ok;
+                f.CancelButton = cancel;
+                Apply(f);
+                if (f.ShowDialog(owner) != DialogResult.OK) return null;
+                var text = box.Text.Trim();
+                return text.Length == 0 ? null : text;
+            }
+        }
+
         // The Explorer folder picker (dark with Windows' dark mode); FolderBrowserDialog in .NET
         // Framework is the old tree dialog that stays light. Null when cancelled.
         public static string PickFolder(IWin32Window owner, string title, string start)

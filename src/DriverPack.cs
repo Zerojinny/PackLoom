@@ -55,6 +55,28 @@ namespace DrvInstaller
     public static partial class DriverService
     {
         public const string DeviceListExt = ".drvlist";
+        public const string SelectionExt = ".drvsel";
+        const string SelectionHeader = "# drvinst driver selection 1";
+
+        // A driver pack's ticked INFs, to tick again later or elsewhere: a text file of the source
+        // it was made from, then one INF path per line (as listed, "pack.7z|dir/x.inf" in a folder of packs).
+        public static readonly string SelectionFolder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "selections");
+
+        public static void SaveSelection(string file, string source, IEnumerable<string> infPaths)
+        {
+            var dir = Path.GetDirectoryName(Path.GetFullPath(file));
+            Directory.CreateDirectory(dir);
+            File.WriteAllLines(file, new[] { SelectionHeader, "source=" + source }.Concat(infPaths), new UTF8Encoding(false));
+        }
+
+        public static List<string> LoadSelection(string file, out string source)
+        {
+            var lines = File.ReadAllLines(file, Encoding.UTF8);
+            if (lines.Length == 0 || lines[0] != SelectionHeader) throw new InvalidDataException("드라이버 선택 목록 파일이 아닙니다");
+            int start = lines.Length > 1 && lines[1].StartsWith("source=", StringComparison.Ordinal) ? 2 : 1;
+            source = start == 2 ? lines[1].Substring(7) : "";
+            return lines.Skip(start).Where(l => l.Trim().Length > 0).ToList();
+        }
 
         // The PC model: its built-in PCI and HD Audio devices (vendor/device/subsystem, revision
         // left out) and Windows arch + major.minor, order-free, over ALL its devices. Not the
