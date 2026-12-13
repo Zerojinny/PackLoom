@@ -12,7 +12,7 @@ namespace DrvInstaller
     {
         public static readonly Color Back = Color.FromArgb(0x0E, 0x10, 0x13), Panel = Color.FromArgb(0x15, 0x18, 0x1C), Field = Color.FromArgb(0x1C, 0x20, 0x26),
             Border = Color.FromArgb(0x2A, 0x30, 0x38), Border2 = Color.FromArgb(0x6B, 0x74, 0x80), Text = Color.FromArgb(0xE6, 0xE9, 0xED),
-            Muted = Color.FromArgb(0x9A, 0xA4, 0xAF), Accent = Color.FromArgb(0xE8, 0xA3, 0x3D), OnAccent = Color.FromArgb(0x1A, 0x12, 0x05),
+            Muted = Color.FromArgb(0x9A, 0xA4, 0xAF), Disabled = Color.FromArgb(0x7A, 0x83, 0x8E), Accent = Color.FromArgb(0xE8, 0xA3, 0x3D), OnAccent = Color.FromArgb(0x1A, 0x12, 0x05),
             Good = Color.FromArgb(0x7F, 0xD1, 0xA8), Selected = Color.FromArgb(0x2B, 0x34, 0x40),
             Bad = Color.FromArgb(0xFF, 0x8A, 0x7A), Info = Color.FromArgb(0x7A, 0xA7, 0xFF);
         // Unchecked, checked, mixed (part of a class ticked), drawn for the dark list.
@@ -80,6 +80,7 @@ namespace DrvInstaller
                 b.FlatAppearance.MouseOverBackColor = accent ? ControlPaint.Light(Accent, .2f) : Border;
                 if (accent) b.Font = new Font(b.Font, FontStyle.Bold);
                 b.Padding = new Padding(4, 1, 4, 1);
+                b.Paint += PaintDisabled;
             }
             else if (root is TextBox || root is ComboBox || root is ListBox || root is ListView)
             {
@@ -98,9 +99,47 @@ namespace DrvInstaller
                     else root.HandleCreated += (s, e) => DarkWindow(((Control)s).Handle, theme);
                 }
             }
-            else if (root is ButtonBase) { ((ButtonBase)root).FlatStyle = FlatStyle.Flat; ((ButtonBase)root).FlatAppearance.BorderColor = Border2; }   // check and radio boxes
+            else if (root is ButtonBase) { ((ButtonBase)root).FlatStyle = FlatStyle.Flat; ((ButtonBase)root).FlatAppearance.BorderColor = Border2; root.Paint += PaintDisabled; }   // check and radio boxes
 
             foreach (Control c in root.Controls) Apply(c);
+        }
+
+        // A disabled flat button or check box draws its text embossed in shades of its own
+        // background, unreadable on dark: paint it over in the Disabled color.
+        static void PaintDisabled(object sender, PaintEventArgs e)
+        {
+            var c = (ButtonBase)sender;
+            if (c.Enabled) return;
+            var g = e.Graphics;
+            var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | (c.UseMnemonic ? 0 : TextFormatFlags.NoPrefix);
+            if (c is Button)
+            {
+                using (var back = new SolidBrush(Field)) g.FillRectangle(back, c.ClientRectangle);
+                using (var pen = new Pen(Border)) g.DrawRectangle(pen, 0, 0, c.Width - 1, c.Height - 1);
+                TextRenderer.DrawText(g, c.Text, c.Font, c.ClientRectangle, Disabled, flags | TextFormatFlags.HorizontalCenter);
+                return;
+            }
+            // check box / radio button: glyph on the left, text after it
+            bool on = c is CheckBox ? ((CheckBox)c).CheckState != CheckState.Unchecked : ((RadioButton)c).Checked;
+            int box = (int)(13 * c.DeviceDpi / 96f), top = (c.Height - box) / 2;
+            using (var back = new SolidBrush(c.BackColor)) g.FillRectangle(back, c.ClientRectangle);
+            using (var pen = new Pen(Disabled))
+            using (var mark = new SolidBrush(Disabled))
+            {
+                if (c is RadioButton)
+                {
+                    g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    g.DrawEllipse(pen, 0, top, box - 1, box - 1);
+                    if (on) g.FillEllipse(mark, 3, top + 3, box - 7, box - 7);
+                }
+                else
+                {
+                    g.DrawRectangle(pen, 0, top, box - 1, box - 1);
+                    if (on) g.FillRectangle(mark, 3, top + 3, box - 6, box - 6);
+                }
+            }
+            var text = new Rectangle(box + 3, 0, c.Width - box - 3, c.Height);
+            TextRenderer.DrawText(g, c.Text, c.Font, text, Disabled, flags | TextFormatFlags.Left);
         }
 
         static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ListView, ImageList> CheckSets = new System.Runtime.CompilerServices.ConditionalWeakTable<ListView, ImageList>();
@@ -150,6 +189,14 @@ namespace DrvInstaller
         static void StripItem(ToolStripItem item)
         {
             item.ForeColor = Text;
+            var progress = item as ToolStripProgressBar;
+            if (progress != null)
+            {
+                // The themed bar ignores colors (light track, green bar); unthemed it takes them.
+                var bar = progress.ProgressBar;
+                bar.BackColor = Field; bar.ForeColor = Accent;
+                if (bar.IsHandleCreated) SetWindowTheme(bar.Handle, "", ""); else bar.HandleCreated += (s, e) => SetWindowTheme(((Control)s).Handle, "", "");
+            }
             var menu = item as ToolStripMenuItem;
             if (menu == null) return;
             menu.DropDown.BackColor = Panel;
@@ -163,6 +210,11 @@ namespace DrvInstaller
             protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
             {
                 if (!(e.ToolStrip is StatusStrip)) base.OnRenderToolStripBorder(e);
+            }
+            protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+            {
+                if (!e.Item.Enabled) e.TextColor = Disabled;   // the default GrayText is too dark here
+                base.OnRenderItemText(e);
             }
         }
 

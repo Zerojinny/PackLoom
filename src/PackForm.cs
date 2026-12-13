@@ -129,6 +129,7 @@ namespace DrvInstaller
             // Box = tick (a header ticks its whole class); a header's text folds it open/closed.
             _list.MouseClick += (s, e) =>
             {
+                if (UseWaitCursor) return;   // busy: the list stays enabled (a disabled ListView paints light)
                 var hit = _list.HitTest(e.Location);
                 if (hit.Item == null) return;
                 int at = hit.Item.Index;
@@ -142,7 +143,7 @@ namespace DrvInstaller
             _list.KeyDown += (s, e) =>
             {
                 var sel = _list.SelectedIndices.Cast<int>().ToArray();
-                if (sel.Length == 0) return;
+                if (sel.Length == 0 || UseWaitCursor) return;
                 if (e.KeyCode == Keys.Space) Toggle(RowsOf(sel));
                 else if ((e.KeyCode == Keys.Right || e.KeyCode == Keys.Left || e.KeyCode == Keys.Enter) && _display[sel[0]] < 0)
                     Fold(sel[0], e.KeyCode == Keys.Enter ? (bool?)null : e.KeyCode == Keys.Right);
@@ -626,7 +627,7 @@ namespace DrvInstaller
 
         void SetBusy(bool busy, string status)
         {
-            foreach (var c in new Control[] { _source, _browseFolder, _browseFile, _load, _pickPcs, _pickFiles, _mergeLists, _pickMode, _all, _none, _expand, _collapse, _format, _split, _make, _list })
+            foreach (var c in new Control[] { _source, _browseFolder, _browseFile, _load, _pickPcs, _pickFiles, _mergeLists, _pickMode, _all, _none, _expand, _collapse, _format, _split, _make })
                 c.Enabled = !busy;
             foreach (var g in _groups) g.Enabled = !busy;
             UseWaitCursor = busy;
