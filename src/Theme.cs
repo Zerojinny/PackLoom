@@ -85,7 +85,7 @@ namespace DrvInstaller
                 root.BackColor = root is ListView || root is ListBox ? Panel : Field;
                 root.ForeColor = Text;   // not ambient for these
                 if (root is TextBox) ((TextBox)root).BorderStyle = BorderStyle.FixedSingle;
-                if (root is ComboBox) ((ComboBox)root).FlatStyle = FlatStyle.Flat;
+                if (root is ComboBox) Combo((ComboBox)root);
                 if (root is ListBox) ((ListBox)root).BorderStyle = BorderStyle.None;
                 if (root is ListView) ((ListView)root).BorderStyle = BorderStyle.None;
                 if (root is TextBox || root is ListBox || root is ListView)
@@ -106,6 +106,24 @@ namespace DrvInstaller
         static ImageList Checks(ListView list)
         {
             return CheckSets.GetValue(list, l => CheckImages((int)(16 * l.DeviceDpi / 96f)));
+        }
+
+        // The drop-down list ignores BackColor: draw its items, and theme the box for a dark list scrollbar.
+        static void Combo(ComboBox box)
+        {
+            box.FlatStyle = FlatStyle.Standard;   // drawn by the dark theme below, arrow included (Flat paints a light arrow)
+            box.DrawMode = DrawMode.OwnerDrawFixed;
+            box.ItemHeight = box.Font.Height + 4;
+            box.DrawItem += (s, e) =>
+            {
+                if (e.Index < 0) return;
+                bool hot = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
+                using (var back = new SolidBrush(hot ? Selected : Field)) e.Graphics.FillRectangle(back, e.Bounds);
+                TextRenderer.DrawText(e.Graphics, box.GetItemText(box.Items[e.Index]), box.Font, Rectangle.Inflate(e.Bounds, -3, 0), Text,
+                                      TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            };
+            if (box.IsHandleCreated) SetWindowTheme(box.Handle, "DarkMode_CFD", null);
+            else box.HandleCreated += (s, e) => SetWindowTheme(((Control)s).Handle, "DarkMode_CFD", null);
         }
 
         // Menus and status bars: dark colors through the professional renderer.
