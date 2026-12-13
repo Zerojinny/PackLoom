@@ -101,8 +101,11 @@ namespace DrvInstaller
             top.Controls.Add(_toolsBtn, 5, 0);
             _toolsBtn.Visible = !installOnly;   // drvsetup.exe: scan, preview and install only
             _autoPreview = installOnly;
-            top.Controls.Add(new Label { Text = "찾기", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted, Margin = new Padding(16, 3, 3, 3) }, 6, 0);
-            top.Controls.Add(_search, 7, 0);
+            if (!installOnly)   // drvsetup.exe lists only the few devices to install
+            {
+                top.Controls.Add(new Label { Text = "찾기", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted, Margin = new Padding(16, 3, 3, 3) }, 6, 0);
+                top.Controls.Add(_search, 7, 0);
+            }
 
             // Left: which devices to list.
             _nav.SelectedIndexChanged += delegate
@@ -178,12 +181,20 @@ namespace DrvInstaller
             right.Controls.Add(_log, 0, right.RowStyles.Count - 1);
 
             var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, Margin = new Padding(0) };
-            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 230 * k));
+            // drvsetup.exe: only the devices to install (no class list, details or log), in a smaller window.
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, installOnly ? 0 : 230 * k));
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 360 * k));
-            body.Controls.Add(left, 0, 0);
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, installOnly ? 0 : 360 * k));
+            if (!installOnly) body.Controls.Add(left, 0, 0);
             body.Controls.Add(center, 1, 0);
-            body.Controls.Add(right, 2, 0);
+            if (!installOnly) body.Controls.Add(right, 2, 0);
+            if (installOnly)
+            {
+                int[] widths = { 250, 90, 330, 110, 200 };
+                for (int i = 0; i < widths.Length; i++) _devices.Columns[i].Width = (int)(widths[i] * k);
+                ClientSize = new Size((int)(880 * k), (int)(560 * k));
+                MinimumSize = new Size((int)(640 * k), (int)(400 * k));
+            }
             left.BackColor = right.BackColor = Dark.Panel;
 
             // Bottom bar: status, then preview and install.
@@ -204,7 +215,7 @@ namespace DrvInstaller
             bottom.Controls.Add(_preview, 3, 0);
             bottom.Controls.Add(_install, 4, 0);
             bottom.Controls.Add(_elevate, 5, 0);
-            _status.MaximumSize = new Size((int)(560 * k), 0);
+            _status.MaximumSize = new Size((int)((installOnly ? 380 : 560) * k), 0);
 
             var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(0) };
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
