@@ -207,11 +207,11 @@ namespace DrvInstaller
     }
 
     // Devices as Device Manager shows them: a header per class that folds (click, Enter, ←/→),
-    // then its devices by name. Folded classes stay folded when the devices change.
+    // then its devices by name. Classes start folded; opened ones stay open when the devices change.
     sealed class DeviceTree : ListView
     {
         const string Title = "장치 종류 / 장치";
-        readonly HashSet<string> _closed = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+        readonly HashSet<string> _opened = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
         List<DeviceInfo> _all = new List<DeviceInfo>();
         Font _bold;
 
@@ -223,7 +223,7 @@ namespace DrvInstaller
             {
                 var item = FocusedItem;
                 if (item == null || !(item.Tag is string)) return;
-                bool open = !_closed.Contains((string)item.Tag);
+                bool open = _opened.Contains((string)item.Tag);
                 if (e.KeyCode == Keys.Enter || (e.KeyCode == Keys.Left && open) || (e.KeyCode == Keys.Right && !open)) { Fold(item); e.Handled = true; }
             };
         }
@@ -243,7 +243,7 @@ namespace DrvInstaller
             Items.Clear();
             foreach (var g in groups)
             {
-                bool open = !_closed.Contains(g.Key);
+                bool open = _opened.Contains(g.Key);
                 Items.Add(new ListViewItem((open ? "▼ " : "▶ ") + g.Key + " (" + g.Count() + ")") { Font = _bold, Tag = g.Key });
                 if (open)
                     foreach (var d in g.OrderBy(d => d.Name ?? d.DeviceId, StringComparer.CurrentCultureIgnoreCase))
@@ -262,7 +262,7 @@ namespace DrvInstaller
         void Fold(ListViewItem header)
         {
             var key = (string)header.Tag;
-            if (!_closed.Remove(key)) _closed.Add(key);
+            if (!_opened.Remove(key)) _opened.Add(key);
             Rebuild();
             var again = Items.Cast<ListViewItem>().FirstOrDefault(i => key.Equals(i.Tag));
             if (again != null) { again.Focused = again.Selected = true; }

@@ -53,6 +53,7 @@ namespace DrvInstaller
         // Devices of the PC lists picked from (each distinct once), shown under the drivers, and their classes.
         readonly DeviceTree _pcTree;
         readonly SplitContainer _listSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, Panel2Collapsed = true };
+        readonly Button _clearPcs = new Button { Enabled = false };
         readonly CheckBox _hideAbsent = new CheckBox { Text = "PC 목록에 없는 장치 종류 숨기기", AutoSize = true, Enabled = false, Margin = new Padding(12, 6, 3, 3) };
         List<DeviceInfo> _pcDevices = new List<DeviceInfo>();
         readonly HashSet<string> _pcClasses = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
@@ -171,6 +172,7 @@ namespace DrvInstaller
             _listSplit.Panel2.Controls.Add(_pcTree);
             split.Panel2.Controls.Add(_listSplit);
             _hideAbsent.CheckedChanged += delegate { ApplyFilter(); };
+            Setup(_clearPcs, "PC 장치 지우기", ClearPcDevices);
 
             var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
             Setup(_all, "보이는 것 모두 선택", () => SetVisible(true));
@@ -203,7 +205,7 @@ namespace DrvInstaller
             Setup(_make, "만들기...", Make);
             actions.Controls.AddRange(new Control[]
             {
-                _pickPcs, _pickMode, _all, _none, _expand, _collapse, _clearFilter, _hideAbsent,
+                _pickPcs, _pickMode, _all, _none, _expand, _collapse, _clearFilter, _clearPcs, _hideAbsent,
                 new Label { Text = "형식:", AutoSize = true, Margin = new Padding(24, 7, 3, 3) }, _format, _split, _make, _status,
             });
             _status.Margin = new Padding(12, 7, 3, 3);
@@ -314,7 +316,7 @@ namespace DrvInstaller
                 _pcClasses.UnionWith(_pcDevices.Select(d => DriverService.DeviceClass(d, out guessed)));
                 _pcTree.SetDevices(_pcDevices);
                 _listSplit.Panel2Collapsed = false;
-                _hideAbsent.Enabled = true;
+                _hideAbsent.Enabled = _clearPcs.Enabled = true;
                 ApplyFilter();
                 Log(string.Format("목록 {0}개 ({1}): INF {2}개 선택, 그중 새로 {3}개", pcs.Count, _pickMode.SelectedItem, picked.Count, added));
             }
@@ -323,6 +325,18 @@ namespace DrvInstaller
                 Log("PC 목록으로 고르지 못했습니다: " + ex.Message);
             }
             SetBusy(false, "");
+        }
+
+        // Forget the PC lists' devices (the ticks they made stay).
+        void ClearPcDevices()
+        {
+            _pcDevices = new List<DeviceInfo>();
+            _pcClasses.Clear();
+            _pcTree.SetDevices(_pcDevices);
+            _listSplit.Panel2Collapsed = true;
+            _hideAbsent.Enabled = _clearPcs.Enabled = false;
+            ApplyFilter();
+            Log("PC 장치 목록을 지웠습니다 (체크한 드라이버는 그대로).");
         }
 
         // From the device list window: pick now, or once the driver list is read.
