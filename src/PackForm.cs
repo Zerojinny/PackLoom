@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -50,6 +50,12 @@ namespace DrvInstaller
         string _loadedSource;
         bool _filterQueued;
         string[] _pendingPcs;   // device lists to pick from once the driver list is read
+        // Devices of the PC lists picked from (each distinct once), shown under the drivers, and their classes.
+        readonly DeviceTree _pcTree;
+        readonly SplitContainer _listSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, Panel2Collapsed = true };
+        readonly CheckBox _hideAbsent = new CheckBox { Text = "PC 목록에 없는 장치 종류 숨기기", AutoSize = true, Enabled = false, Margin = new Padding(12, 6, 3, 3) };
+        List<DeviceInfo> _pcDevices = new List<DeviceInfo>();
+        readonly HashSet<string> _pcClasses = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
 
         public PackForm(string initialSource)
         {
@@ -160,7 +166,11 @@ namespace DrvInstaller
 
             var split = new SplitContainer { Dock = DockStyle.Fill };
             split.Panel1.Controls.Add(groupPanel);
-            split.Panel2.Controls.Add(_list);
+            _pcTree = new DeviceTree(k);
+            _listSplit.Panel1.Controls.Add(_list);
+            _listSplit.Panel2.Controls.Add(_pcTree);
+            split.Panel2.Controls.Add(_listSplit);
+            _hideAbsent.CheckedChanged += delegate { ApplyFilter(); };
 
             var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
             Setup(_all, "보이는 것 모두 선택", () => SetVisible(true));
@@ -193,7 +203,7 @@ namespace DrvInstaller
             Setup(_make, "만들기...", Make);
             actions.Controls.AddRange(new Control[]
             {
-                _pickPcs, _pickMode, _all, _none, _expand, _collapse, _clearFilter,
+                _pickPcs, _pickMode, _all, _none, _expand, _collapse, _clearFilter, _hideAbsent,
                 new Label { Text = "형식:", AutoSize = true, Margin = new Padding(24, 7, 3, 3) }, _format, _split, _make, _status,
             });
             _status.Margin = new Padding(12, 7, 3, 3);
@@ -299,7 +309,13 @@ namespace DrvInstaller
                 foreach (var l in lines) Log(l);
                 int added = picked.Count(i => !_ticked[i]);
                 foreach (int i in picked) { _ticked[i] = true; _open.Add(_rows[i].Class); }   // open their classes to show them
-                BuildDisplay();
+                _pcDevices = DriverService.DistinctDevices(_pcDevices.Concat(pcs.SelectMany(p => p.Devices)));
+                bool guessed;
+                _pcClasses.UnionWith(_pcDevices.Select(d => DriverService.DeviceClass(d, out guessed)));
+                _pcTree.SetDevices(_pcDevices);
+                _listSplit.Panel2Collapsed = false;
+                _hideAbsent.Enabled = true;
+                ApplyFilter();
                 Log(string.Format("목록 {0}개 ({1}): INF {2}개 선택, 그중 새로 {3}개", pcs.Count, _pickMode.SelectedItem, picked.Count, added));
             }
             catch (Exception ex)
@@ -367,8 +383,16 @@ namespace DrvInstaller
             var keys = _groups.Select(lb => new HashSet<string>(lb.CheckedItems.Cast<GroupItem>().Select(x => x.Value), StringComparer.OrdinalIgnoreCase)).ToArray();
             var counts = _groups.Select(lb => new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)).ToArray();
             var visible = new List<int>();
+            // Ticked drivers' classes stay: an APO or filter INF is picked for a device of another class.
+            HashSet<string> shown = null;
+            if (_hideAbsent.Checked && _pcClasses.Count > 0)
+            {
+                shown = new HashSet<string>(_pcClasses, _pcClasses.Comparer);
+                for (int i = 0; i < _rows.Count; i++) if (_ticked[i]) shown.Add(_rows[i].Class);
+            }
             for (int i = 0; i < _rows.Count; i++)
             {
+                if (shown != null && !shown.Contains(_rows[i].Class)) continue;
                 var values = GroupKeys.Select(f => f(_rows[i])).ToArray();
                 int fails = 0, failed = -1;
                 for (int g = 0; g < values.Length; g++)

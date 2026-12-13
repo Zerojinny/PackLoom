@@ -13,12 +13,11 @@ namespace DrvInstaller
     sealed class ListsForm : Form
     {
         readonly TextBox _folder = new TextBox();
-        readonly ListView _files = new ListView(), _devices = new ListView();
+        readonly ListView _files = new ListView();
+        readonly DeviceTree _devices;
         readonly Button _browse = new Button(), _refresh = new Button(), _delete = new Button(), _rename = new Button(), _merge = new Button(), _pick = new Button();
         readonly TextBox _log = new TextBox();
         readonly Func<PackForm> _openPack;
-        readonly HashSet<string> _closed = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);   // folded device classes
-        readonly Font _bold;
         Dictionary<string, PcDevices> _loaded = new Dictionary<string, PcDevices>(StringComparer.OrdinalIgnoreCase);
 
         public ListsForm(Func<PackForm> openPack)
@@ -59,17 +58,7 @@ namespace DrvInstaller
                 else if (e.KeyCode == Keys.F2) StartRename();
                 else if (e.KeyCode == Keys.A && e.Control) foreach (ListViewItem i in _files.Items) i.Selected = true;
             };
-            _bold = new Font(Font, FontStyle.Bold);
-            _devices.MouseClick += (s, e) => { var hit = _devices.HitTest(e.Location).Item; if (hit != null && hit.Tag is string) Fold(hit); };
-            _devices.KeyDown += (s, e) =>
-            {
-                var item = _devices.FocusedItem;
-                if (item == null || !(item.Tag is string)) return;
-                bool open = !_closed.Contains((string)item.Tag);
-                if (e.KeyCode == Keys.Enter || (e.KeyCode == Keys.Left && open) || (e.KeyCode == Keys.Right && !open)) { Fold(item); e.Handled = true; }
-            };
-            Columns(_devices, k, "장치 종류 / 장치", 300, "드라이버 INF", 110, "날짜", 80, "버전", 110, "오류", 40, "하드웨어 ID", 360);
-
+            _devices = new DeviceTree(k);
             var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
             split.Panel1.Controls.Add(_files);
             split.Panel2.Controls.Add(_devices);
@@ -122,7 +111,7 @@ namespace DrvInstaller
             Log(string.Format("이름 바꿈: {0} -> {1}", Path.GetFileName(old), name));
         }
 
-        static void Columns(ListView v, float k, params object[] nameWidth)
+        internal static void Columns(ListView v, float k, params object[] nameWidth)
         {
             v.Dock = DockStyle.Fill; v.View = View.Details; v.FullRowSelect = true; v.HideSelection = false;
             for (int i = 0; i < nameWidth.Length; i += 2) v.Columns.Add((string)nameWidth[i], (int)((int)nameWidth[i + 1] * k));
@@ -175,43 +164,11 @@ namespace DrvInstaller
             Log(string.Format("{0}: 목록 {1}개", dir, loaded.Count));
         }
 
-        // The devices of the selected lists (several: each device once per list) as Device Manager
-        // shows them: a header per class that folds, then its devices by name.
+        // The devices of the selected lists (several: each device once per list).
         void ShowDevices()
         {
-            bool anyGuessed = false;
-            var groups = Selected().Select(f => { PcDevices pc; return _loaded.TryGetValue(f, out pc) ? pc : null; })
-                .Where(pc => pc != null).SelectMany(pc => pc.Devices)
-                .GroupBy(d => { bool g; var c = DriverService.DeviceClass(d, out g); anyGuessed |= g; return c; }, StringComparer.CurrentCultureIgnoreCase)
-                .OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase).ToList();
-            int top = _devices.TopItem == null ? 0 : _devices.TopItem.Index;
-            _devices.BeginUpdate();
-            _devices.Items.Clear();
-            foreach (var g in groups)
-            {
-                bool open = !_closed.Contains(g.Key);
-                _devices.Items.Add(new ListViewItem((open ? "▼ " : "▶ ") + g.Key + " (" + g.Count() + ")") { Font = _bold, Tag = g.Key });
-                if (open)
-                    foreach (var d in g.OrderBy(d => d.Name ?? d.DeviceId, StringComparer.CurrentCultureIgnoreCase))
-                        _devices.Items.Add(new ListViewItem(new[]
-                        {
-                            "      " + (d.Name ?? d.DeviceId), d.DriverInf ?? "(없음)",
-                            d.DriverDate == DateTime.MinValue ? "" : d.DriverDate.ToString("yyyy-MM-dd"), d.DriverVersion == null ? "" : d.DriverVersion.ToString(),
-                            d.ErrorCode == 0 ? "" : d.ErrorCode.ToString(CultureInfo.InvariantCulture), d.HardwareIds.FirstOrDefault() ?? "",
-                        }));
-            }
-            _devices.EndUpdate();
-            if (_devices.Items.Count > 0) _devices.TopItem = _devices.Items[Math.Min(top, _devices.Items.Count - 1)];
-            _devices.Columns[0].Text = anyGuessed ? "장치 종류 / 장치 (종류 정보 없는 목록은 ID로 추정)" : "장치 종류 / 장치";
-        }
-
-        void Fold(ListViewItem header)
-        {
-            var key = (string)header.Tag;
-            if (!_closed.Remove(key)) _closed.Add(key);
-            ShowDevices();
-            var again = _devices.Items.Cast<ListViewItem>().FirstOrDefault(i => key.Equals(i.Tag));
-            if (again != null) { again.Focused = again.Selected = true; }
+            _devices.SetDevices(Selected().Select(f => { PcDevices pc; return _loaded.TryGetValue(f, out pc) ? pc : null; })
+                                          .Where(pc => pc != null).SelectMany(pc => pc.Devices));
         }
 
         void Delete()
@@ -246,6 +203,69 @@ namespace DrvInstaller
             var files = Selected();
             if (files.Length == 0) { Log("드라이버를 고를 목록을 고르세요."); return; }
             _openPack().PickWhenLoaded(files);
+        }
+    }
+
+    // Devices as Device Manager shows them: a header per class that folds (click, Enter, ←/→),
+    // then its devices by name. Folded classes stay folded when the devices change.
+    sealed class DeviceTree : ListView
+    {
+        const string Title = "장치 종류 / 장치";
+        readonly HashSet<string> _closed = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+        List<DeviceInfo> _all = new List<DeviceInfo>();
+        Font _bold;
+
+        public DeviceTree(float k)
+        {
+            ListsForm.Columns(this, k, Title, 300, "드라이버 INF", 110, "날짜", 80, "버전", 110, "오류", 40, "하드웨어 ID", 360);
+            MouseClick += (s, e) => { var hit = HitTest(e.Location).Item; if (hit != null && hit.Tag is string) Fold(hit); };
+            KeyDown += (s, e) =>
+            {
+                var item = FocusedItem;
+                if (item == null || !(item.Tag is string)) return;
+                bool open = !_closed.Contains((string)item.Tag);
+                if (e.KeyCode == Keys.Enter || (e.KeyCode == Keys.Left && open) || (e.KeyCode == Keys.Right && !open)) { Fold(item); e.Handled = true; }
+            };
+        }
+
+        public int DeviceCount { get { return _all.Count; } }
+
+        public void SetDevices(IEnumerable<DeviceInfo> devices) { _all = devices.ToList(); Rebuild(); }
+
+        void Rebuild()
+        {
+            if (_bold == null) _bold = new Font(Font, FontStyle.Bold);
+            bool anyGuessed = false;
+            var groups = _all.GroupBy(d => { bool g; var c = DriverService.DeviceClass(d, out g); anyGuessed |= g; return c; }, StringComparer.CurrentCultureIgnoreCase)
+                             .OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase).ToList();
+            int top = TopItem == null ? 0 : TopItem.Index;
+            BeginUpdate();
+            Items.Clear();
+            foreach (var g in groups)
+            {
+                bool open = !_closed.Contains(g.Key);
+                Items.Add(new ListViewItem((open ? "▼ " : "▶ ") + g.Key + " (" + g.Count() + ")") { Font = _bold, Tag = g.Key });
+                if (open)
+                    foreach (var d in g.OrderBy(d => d.Name ?? d.DeviceId, StringComparer.CurrentCultureIgnoreCase))
+                        Items.Add(new ListViewItem(new[]
+                        {
+                            "      " + (d.Name ?? d.DeviceId), d.DriverInf ?? "(없음)",
+                            d.DriverDate == DateTime.MinValue ? "" : d.DriverDate.ToString("yyyy-MM-dd"), d.DriverVersion == null ? "" : d.DriverVersion.ToString(),
+                            d.ErrorCode == 0 ? "" : d.ErrorCode.ToString(CultureInfo.InvariantCulture), d.HardwareIds.FirstOrDefault() ?? "",
+                        }));
+            }
+            EndUpdate();
+            if (Items.Count > 0) TopItem = Items[Math.Min(top, Items.Count - 1)];
+            Columns[0].Text = anyGuessed ? Title + " (종류 정보 없는 목록은 ID로 추정)" : Title;
+        }
+
+        void Fold(ListViewItem header)
+        {
+            var key = (string)header.Tag;
+            if (!_closed.Remove(key)) _closed.Add(key);
+            Rebuild();
+            var again = Items.Cast<ListViewItem>().FirstOrDefault(i => key.Equals(i.Tag));
+            if (again != null) { again.Focused = again.Selected = true; }
         }
     }
 }

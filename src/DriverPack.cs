@@ -157,7 +157,7 @@ namespace DrvInstaller
         }
 
         // Same IDs and the same driver version = one device (Installed mode needs the versions).
-        static List<DeviceInfo> DistinctDevices(IEnumerable<DeviceInfo> devices)
+        public static List<DeviceInfo> DistinctDevices(IEnumerable<DeviceInfo> devices)
         {
             return devices.GroupBy(d => string.Join(";", d.HardwareIds.Concat(d.CompatibleIds)).ToUpperInvariant() + "|" + d.DriverVersion, StringComparer.Ordinal)
                           .Select(g => g.First()).ToList();
