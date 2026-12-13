@@ -324,6 +324,9 @@ namespace DrvInstaller
 
         const string OtherDevices = "{4d36e97e-e325-11ce-bfc1-08002be10318}";
 
+        // 기타 장치: a device whose class is unknown, not a class the PC is known to have.
+        public static string OtherDevicesClass { get { bool known; return ClassName(OtherDevices, null, out known); } }
+
         // ID prefix -> class, most specific first (PCI\CC_0403 before PCI\CC_04).
         static readonly string[][] ClassByIdPrefix =
         {
@@ -351,6 +354,10 @@ namespace DrvInstaller
             new[] { "USB\\CLASS_03", "{745a17a0-74d3-11d0-b6fe-00a0c90f57da}" },  // HID
             new[] { "HID\\", "{745a17a0-74d3-11d0-b6fe-00a0c90f57da}" },
             new[] { "USB\\CLASS_0B", "{50dd5230-ba8a-11d1-bf5d-0000f805f530}" },  // smart card readers
+            new[] { "SCSI\\CDROM", "{4d36e965-e325-11ce-bfc1-08002be10318}" },   // DVD/CD-ROM drives
+            new[] { "IDE\\CDROM", "{4d36e965-e325-11ce-bfc1-08002be10318}" },
+            new[] { "USBSTOR\\CDROM", "{4d36e965-e325-11ce-bfc1-08002be10318}" },
+            new[] { "FTDIBUS\\", "{4d36e978-e325-11ce-bfc1-08002be10318}" },     // ports (COM)
             new[] { "USBSTOR\\", "{4d36e967-e325-11ce-bfc1-08002be10318}" },     // disk drives
             new[] { "SCSI\\", "{4d36e967-e325-11ce-bfc1-08002be10318}" },
             new[] { "DISPLAY\\", "{4d36e96e-e325-11ce-bfc1-08002be10318}" },     // monitors
@@ -537,10 +544,11 @@ namespace DrvInstaller
                 + "dev\tGPU\tPCI\\X\t0\t\t\t\t\nhw\tPCI\\VEN_1&DEV_2\ncc\tPCI\\CC_030000\n"
                 + "dev\tSSD\tPCI\\Y\t0\t\t\t\t\nhw\tPCI\\VEN_1&DEV_3\ncc\tPCI\\CC_010802\n"
                 + "dev\tApp\tSWC\\Z\t0\t\t\t\t\nhw\tSWC\\VEN_1\n"
-                + "dev\tOdd\tFOO\\Z\t0\t\t\t\t\nhw\tFOO\\BAR\n");
+                + "dev\tOdd\tFOO\\Z\t0\t\t\t\t\nhw\tFOO\\BAR\n"
+                + "dev\tDVD\tSCSI\\CDROM&VEN_X\t0\t\t\t\t\nhw\tSCSI\\CdRomATAPI_DVD\ncc\tGenCdRom\n");
             var old = LoadDeviceList(oldList).Devices;
             string guesses = string.Join(",", old.Select(x => x.ClassGuid == null ? GuessClassGuid(x) ?? "none" : "kept"));
-            if (guesses != display + ",{4d36e97b-e325-11ce-bfc1-08002be10318},{5c4c3332-344d-483c-8739-259e934c9cc8},none")
+            if (guesses != display + ",{4d36e97b-e325-11ce-bfc1-08002be10318},{5c4c3332-344d-483c-8739-259e934c9cc8},none,{4d36e965-e325-11ce-bfc1-08002be10318}")
                 return "class guess: " + guesses;
             bool guessed, known;
             if (DeviceClass(old[0], out guessed) != ClassName(display, null, out known) || !guessed

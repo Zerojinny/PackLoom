@@ -314,6 +314,7 @@ namespace DrvInstaller
                 _pcDevices = DriverService.DistinctDevices(_pcDevices.Concat(pcs.SelectMany(p => p.Devices)));
                 bool guessed;
                 _pcClasses.UnionWith(_pcDevices.Select(d => DriverService.DeviceClass(d, out guessed)));
+                _pcClasses.Remove(DriverService.OtherDevicesClass);   // unknown class: shows no drivers of its own
                 _pcTree.SetDevices(_pcDevices);
                 _listSplit.Panel2Collapsed = false;
                 _hideAbsent.Enabled = _clearPcs.Enabled = true;
