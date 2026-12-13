@@ -606,7 +606,7 @@ namespace DrvInstaller
             finally
             {
                 if (temp != null)
-                    try { Directory.Delete(temp, true); } catch { /* temp cleanup is best-effort */ }
+                    DoneWith(temp);
             }
         }
 
@@ -633,7 +633,7 @@ namespace DrvInstaller
                     sb.AppendLine(o.TrimEnd());
                 }
                 catch (Exception ex) { sb.AppendLine("skipped: " + pack + ": " + ex.Message); }
-                finally { try { Directory.Delete(temp, true); } catch { } }
+                finally { DoneWith(temp); }
             }
             output = sb.Length > 0 ? sb.ToString() : "No .inf found in this source.";
             return worst;
@@ -673,7 +673,7 @@ namespace DrvInstaller
             }
             finally
             {
-                try { Directory.Delete(temp, true); } catch { /* temp cleanup is best-effort */ }
+                DoneWith(temp);
             }
         }
 
@@ -1085,25 +1085,36 @@ namespace DrvInstaller
                 if (key.Equals("LastSource", StringComparison.OrdinalIgnoreCase)) LastSource = value;
                 if (key.Equals("LastListFolder", StringComparison.OrdinalIgnoreCase)) LastListFolder = value;
                 if (key.Equals("ExtractFolder", StringComparison.OrdinalIgnoreCase)) ExtractFolder = value;
+                if (key.Equals("DeleteExtracted", StringComparison.OrdinalIgnoreCase)) DeleteExtracted = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
             }
         }
 
         public static void SaveSettings(string file)
         {
-            File.WriteAllLines(file, new[] { "SdioIndex=" + SdioPlace, "SdioIndexFolder=" + SdioIndexFolder, "LastSource=" + LastSource, "LastListFolder=" + LastListFolder, "ExtractFolder=" + ExtractFolder },
+            File.WriteAllLines(file, new[] { "SdioIndex=" + SdioPlace, "SdioIndexFolder=" + SdioIndexFolder, "LastSource=" + LastSource, "LastListFolder=" + LastListFolder, "ExtractFolder=" + ExtractFolder, "DeleteExtracted=" + (DeleteExtracted ? "1" : "0") },
                                new UTF8Encoding(false));
         }
 
         // Where packs are extracted to install their drivers (setting "ExtractFolder"); "" = the
-        // system temp folder. Each install gets its own drvinst_<id> folder there, deleted afterwards.
+        // system temp folder. Each extraction gets its own drvinst_<time> folder there, kept after the
+        // install (listed in KeptDirs) unless DeleteExtracted (setting "DeleteExtracted").
         public static string ExtractFolder = "";
+        public static bool DeleteExtracted;
+        public static readonly List<string> KeptDirs = new List<string>();
 
         static string NewInstallDir()
         {
-            if (ExtractFolder.Length == 0) return NewTempDir("drvinst_");
-            string d = Path.Combine(ExtractFolder, "drvinst_" + Guid.NewGuid().ToString("N"));
+            string root = ExtractFolder.Length > 0 ? ExtractFolder : Path.GetTempPath();
+            string name = "drvinst_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), d = Path.Combine(root, name);
+            for (int n = 2; Directory.Exists(d); n++) d = Path.Combine(root, name + "_" + n);   // several packs in one second (/all)
             Directory.CreateDirectory(d);
             return d;
+        }
+
+        static void DoneWith(string dir)
+        {
+            if (!DeleteExtracted) { lock (KeptDirs) KeptDirs.Add(dir); return; }
+            try { Directory.Delete(dir, true); } catch { /* cleanup is best-effort */ }
         }
 
         // The driver source (folder or pack) the GUI used last; it opens with it next time.

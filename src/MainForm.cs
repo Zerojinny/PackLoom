@@ -44,6 +44,7 @@ namespace DrvInstaller
         readonly TextBox _search = new TextBox();
         readonly TextBox _extract = new TextBox();   // where packs are extracted to install; empty = temp folder
         readonly Button _extractBtn = new Button();
+        readonly CheckBox _deleteExtracted = new CheckBox { Text = "설치 후 삭제", AutoSize = true, Anchor = AnchorStyles.Left };
         readonly CheckBox _all = new CheckBox();
         readonly Button _preview = new Button(), _install = new Button(), _elevate = new Button();
         readonly Button _rescan = new Button();
@@ -111,7 +112,9 @@ namespace DrvInstaller
             top.Controls.Add(new Label { Text = "풀 폴더", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 1, 1);
             top.Controls.Add(_extract, 2, 1);
             top.Controls.Add(_extractBtn, 3, 1);
-            top.Controls.Add(new Label { Text = "비우면 임시 폴더", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 4, 1);
+            _deleteExtracted.Checked = DriverService.DeleteExtracted;
+            top.Controls.Add(_deleteExtracted, 4, 1);
+            top.Controls.Add(new Label { Text = "비우면 임시 폴더", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 5, 1);
             top.Controls.Add(_toolsBtn, 5, 0);
             _toolsBtn.Visible = !installOnly;   // drvsetup.exe: scan, preview and install only
             _autoPreview = installOnly;
@@ -383,6 +386,7 @@ namespace DrvInstaller
             Log(string.Format("[설치] {0}{1}", src, all ? " (/all)" : string.Format(" (체크한 장치 {0}개, INF {1}개)", _ticked.Count, infs.Count)));
             int rc;
             string output = "";
+            lock (DriverService.KeptDirs) DriverService.KeptDirs.Clear();
             try
             {
                 rc = await Task.Run(() =>
@@ -400,9 +404,13 @@ namespace DrvInstaller
                 return;
             }
             Log(output.TrimEnd());
-            string result = Describe(rc);
-            Log("  → " + result);
+            string result = Describe(rc), kept;
+            lock (DriverService.KeptDirs) kept = string.Join("\n", DriverService.KeptDirs);
+            Log("  → " + result + (kept.Length > 0 ? "\n  풀어놓은 드라이버(남겨 둠): " + kept.Replace("\n", ", ") : ""));
             SetBusy(false, result);
+            // The rescan below rewrites the status line, and drvsetup.exe has no log: say it here.
+            Dark.Message(this, "설치 결과: " + result + (kept.Length > 0 ? "\n\n풀어놓은 드라이버는 남겨 두었습니다:\n" + kept : ""), "드라이버 설치",
+                         MessageBoxButtons.OK, rc == 0 || rc == 3010 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
             Rescan(); // show which problem devices got fixed
         }
 
@@ -416,11 +424,12 @@ namespace DrvInstaller
                 Dark.Message(this, "드라이버를 풀어놓을 폴더를 만들 수 없습니다:\n" + dir + "\n\n" + ex.Message, "드라이버 설치", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
-            if (dir == DriverService.ExtractFolder) return true;
+            if (dir == DriverService.ExtractFolder && _deleteExtracted.Checked == DriverService.DeleteExtracted) return true;
             DriverService.ExtractFolder = dir;
+            DriverService.DeleteExtracted = _deleteExtracted.Checked;
             try { DriverService.SaveSettings(DriverService.SettingsFile); }
             catch (Exception ex) { Log("설정을 저장하지 못했습니다(이번 실행에만 적용): " + ex.Message); }
-            Log("드라이버를 풀어놓을 폴더: " + (dir.Length > 0 ? dir : "임시 폴더 (" + Path.GetTempPath() + ")"));
+            Log("드라이버를 풀어놓을 폴더: " + (dir.Length > 0 ? dir : "임시 폴더 (" + Path.GetTempPath() + ")") + (_deleteExtracted.Checked ? ", 설치 후 삭제" : ", 설치 후 남겨 둠"));
             return true;
         }
 
@@ -823,7 +832,7 @@ namespace DrvInstaller
 
         void SetBusy(bool busy, string status)
         {
-            foreach (var c in new Control[] { _source, _browseFolder, _browseFile, _all, _preview, _rescan, _elevate, _toolsBtn, _extract, _extractBtn })
+            foreach (var c in new Control[] { _source, _browseFolder, _browseFile, _all, _preview, _rescan, _elevate, _toolsBtn, _extract, _extractBtn, _deleteExtracted })
                 c.Enabled = !busy;
             _install.Enabled = !busy && _admin;
             _progress.Visible = busy;
