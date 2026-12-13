@@ -127,34 +127,47 @@ namespace DrvInstaller
 
         public static PcDevices LoadDeviceList(string file)
         {
-            var lines = File.ReadAllLines(file, Encoding.UTF8).Select(l => l.Split('\t')).ToList();
-            var h = lines.Count > 0 ? lines[0] : new string[0];
-            if (h.Length < 8 || h[0] != "drvlist" || h[1] != "1") throw new InvalidDataException(file + ": drvinst 장치 목록이 아닙니다");
-            Func<string, int> N = s => int.Parse(s, CultureInfo.InvariantCulture);
-            var pc = new PcDevices { Computer = h[2], Os = new TargetOs(h[3], N(h[4]), N(h[5]), N(h[6]), N(h[7])),
-                                     Profile = h.Length > 8 && h[8].Length > 0 ? h[8] : null };
-            DeviceInfo d = null;
-            List<string> hw = null, cc = null;
-            Action flush = () => { if (d != null) { d.HardwareIds = hw.ToArray(); d.CompatibleIds = cc.ToArray(); pc.Devices.Add(d); } };
-            foreach (var f in lines.Skip(1))
+            // Streamed line by line: a big list (100k+ devices) is read once with no array of split
+            // lines, and the "hw"/"cc" lines (the bulk) take one Substring, not a Split. ~2x faster.
+            using (var sr = new StreamReader(file, Encoding.UTF8))
             {
-                if (f[0] == "dev" && f.Length >= 8)
+                string head = sr.ReadLine();
+                var h = head == null ? new string[0] : head.Split('\t');
+                if (h.Length < 8 || h[0] != "drvlist" || h[1] != "1") throw new InvalidDataException(file + ": drvinst 장치 목록이 아닙니다");
+                Func<string, int> N = s => int.Parse(s, CultureInfo.InvariantCulture);
+                var pc = new PcDevices { Computer = h[2], Os = new TargetOs(h[3], N(h[4]), N(h[5]), N(h[6]), N(h[7])),
+                                         Profile = h.Length > 8 && h[8].Length > 0 ? h[8] : null };
+                DeviceInfo d = null;
+                List<string> hw = null, cc = null;
+                Action flush = () => { if (d != null) { d.HardwareIds = hw.ToArray(); d.CompatibleIds = cc.ToArray(); pc.Devices.Add(d); } };
+                string line;
+                while ((line = sr.ReadLine()) != null)
                 {
-                    flush();
-                    d = new DeviceInfo
+                    // "hw\t.." / "cc\t.." are tag(2) + tab + value: skip Split for these, the majority.
+                    if (d != null && line.Length >= 3 && line[2] == '\t')
                     {
-                        Name = f[1], DeviceId = f[2], ErrorCode = uint.Parse(f[3], CultureInfo.InvariantCulture),
-                        MatchingId = f[4].Length > 0 ? f[4] : null, DriverInf = f[5].Length > 0 ? f[5] : null,
-                        DriverDate = Inf.ParseDate(f[6]), DriverVersion = Inf.ParseVersion(f[7]),
-                        ClassGuid = f.Length >= 9 ? f[8] : null,
-                    };
-                    hw = new List<string>(); cc = new List<string>();
+                        if (line[0] == 'h' && line[1] == 'w') { hw.Add(line.Substring(3)); continue; }
+                        if (line[0] == 'c' && line[1] == 'c') { cc.Add(line.Substring(3)); continue; }
+                    }
+                    var f = line.Split('\t');
+                    if (f[0] == "dev" && f.Length >= 8)
+                    {
+                        flush();
+                        d = new DeviceInfo
+                        {
+                            Name = f[1], DeviceId = f[2], ErrorCode = uint.Parse(f[3], CultureInfo.InvariantCulture),
+                            MatchingId = f[4].Length > 0 ? f[4] : null, DriverInf = f[5].Length > 0 ? f[5] : null,
+                            DriverDate = Inf.ParseDate(f[6]), DriverVersion = Inf.ParseVersion(f[7]),
+                            ClassGuid = f.Length >= 9 ? f[8] : null,
+                        };
+                        hw = new List<string>(); cc = new List<string>();
+                    }
+                    else if (d != null && f.Length >= 2 && f[0] == "hw") hw.Add(f[1]);
+                    else if (d != null && f.Length >= 2 && f[0] == "cc") cc.Add(f[1]);
                 }
-                else if (d != null && f.Length >= 2 && f[0] == "hw") hw.Add(f[1]);
-                else if (d != null && f.Length >= 2 && f[0] == "cc") cc.Add(f[1]);
+                flush();
+                return pc;
             }
-            flush();
-            return pc;
         }
 
         // The lists in a folder (not its subfolders, where merged lists are written) or the file itself.
