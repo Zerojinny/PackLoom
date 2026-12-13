@@ -35,6 +35,23 @@ namespace DrvInstaller
     // best), or every match.
     public enum PickMode { Best, Installed, All }
 
+    // What PickForPcs found for one distinct device: its matching INFs best first, and which it took.
+    public sealed class DevicePick
+    {
+        public DeviceInfo Device;
+        public TargetOs Os;
+        public readonly List<PickCandidate> Candidates = new List<PickCandidate>();   // best first (SDIO order)
+        public int Chosen = -1;   // index in Candidates; -1 = no driver in the source
+    }
+
+    public sealed class PickCandidate
+    {
+        public int Row;           // index in the records PickForPcs was given
+        public InfCandidate Inf;
+        public string MatchedId;
+        public bool ByHardwareId; // else a compatible ID
+    }
+
     public static partial class DriverService
     {
         public const string DeviceListExt = ".drvlist";
@@ -189,7 +206,7 @@ namespace DrvInstaller
         // PCs on the same Windows are matched together, each distinct device (IDs + the driver
         // version it has) once: the union of what any PC of a model needs. log gets the PC count,
         // models (HardwareProfile) and, per Windows, devices found / without a driver in the source.
-        public static HashSet<int> PickForPcs(IList<InfRecord> records, IEnumerable<PcDevices> pcs, PickMode mode, Action<string> log)
+        public static HashSet<int> PickForPcs(IList<InfRecord> records, IEnumerable<PcDevices> pcs, PickMode mode, Action<string> log, List<DevicePick> report = null)
         {
             var picked = new HashSet<int>();
             var list = pcs.ToList();
@@ -210,17 +227,28 @@ namespace DrvInstaller
                 var missing = new HashSet<string>();
                 foreach (var d in devices)
                 {
-                    var matches = cands.Select(x => { string m; return new { x.c, x.i, s = Score(d, x.c, null, out m) }; })
+                    var matches = cands.Select(x => { string m; long s = Score(d, x.c, null, out m); return new { x.c, x.i, s, m }; })
                                        .Where(x => x.s != long.MaxValue).ToList();
                     string ids = string.Join(";", d.HardwareIds);
+                    var pick = report == null ? null : new DevicePick { Device = d, Os = os };
+                    if (pick != null)
+                    {
+                        var ranked = matches.ToList();
+                        // Ties in record order, as the pick below keeps the first of equals: the one taken ranks first.
+                        ranked.Sort((a, b) => Better(a.c, a.s, b.c, b.s) ? -1 : Better(b.c, b.s, a.c, a.s) ? 1 : a.i.CompareTo(b.i));
+                        foreach (var x in ranked)
+                            pick.Candidates.Add(new PickCandidate { Row = x.i, Inf = x.c, MatchedId = x.m, ByHardwareId = IdIndex(d.HardwareIds, x.m) >= 0 });
+                        report.Add(pick);
+                    }
                     if (matches.Count == 0) { missing.Add(d.Name); continue; }
                     found.Add(ids);
-                    if (mode == PickMode.All) { foreach (var x in matches) picked.Add(x.i); continue; }
+                    if (mode == PickMode.All) { foreach (var x in matches) picked.Add(x.i); if (pick != null) pick.Chosen = 0; continue; }
                     var pool = mode == PickMode.Installed && d.DriverVersion != null && matches.Any(x => x.c.Version == d.DriverVersion)
                              ? matches.Where(x => x.c.Version == d.DriverVersion).ToList() : matches;
                     var best = pool[0];
                     foreach (var x in pool.Skip(1)) if (Better(x.c, x.s, best.c, best.s)) best = x;
                     picked.Add(best.i);
+                    if (pick != null) pick.Chosen = pick.Candidates.FindIndex(x => x.Row == best.i);
                 }
                 int distinct = devices.Select(d => string.Join(";", d.HardwareIds)).Distinct().Count();
                 log(string.Format("{0} (PC {1}대): 서로 다른 장치 {2}개 중 {3}개 찾음{4}", os, names(sameOs).Count, distinct, found.Count,
@@ -591,6 +619,12 @@ namespace DrvInstaller
             Func<PickMode, string> pick = m => string.Join(",", PickForPcs(recs, new[] { back }, m, x => { }).OrderBy(i => i));
             if (pick(PickMode.Best) != "1" || pick(PickMode.Installed) != "0" || pick(PickMode.All) != "0,1")
                 return string.Format("pick for PC: best {0}, installed {1}, all {2}", pick(PickMode.Best), pick(PickMode.Installed), pick(PickMode.All));
+            // The report ranks the same matches best first and points at what each mode took.
+            var report = new List<DevicePick>();
+            PickForPcs(recs, new[] { back }, PickMode.Installed, x => { }, report);
+            if (report.Count != 1 || report[0].Candidates.Count != 2 || report[0].Candidates[0].Row != 1
+                || report[0].Chosen != 1 || report[0].Candidates[report[0].Chosen].Row != 0 || report[0].Candidates[0].MatchedId == null)
+                return "pick report: " + string.Join(" / ", report.Select(x => x.Chosen + ":" + string.Join(",", x.Candidates.Select(c => c.Row + "=" + c.MatchedId))));
 
             var log = new List<string>();
             string out1 = Path.Combine(root, "made", "one.zip"), out2 = Path.Combine(root, "made", "two.zip");
