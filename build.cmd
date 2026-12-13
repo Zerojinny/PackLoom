@@ -16,7 +16,7 @@ if errorlevel 1 (echo BUILD FAILED: drvinst.exe & exit /b 1)
 if errorlevel 1 (echo BUILD FAILED: drvinst-gui.exe & exit /b 1)
 
 rem drvsetup.exe: the same install window without the tools menu (MainForm also holds GuiProgram.Main).
-"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /main:DrvInstaller.SetupProgram /out:bin\drvsetup.exe %REFS% ^
+"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /main:DrvInstaller.SetupProgram /win32manifest:src\drvsetup.manifest /out:bin\drvsetup.exe %REFS% ^
   /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
   src\DriverService.cs src\DriverPack.cs src\MainForm.cs src\PackForm.cs src\ListsForm.cs src\Theme.cs src\SetupProgram.cs
 if errorlevel 1 (echo BUILD FAILED: drvsetup.exe & exit /b 1)
