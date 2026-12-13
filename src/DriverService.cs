@@ -22,6 +22,7 @@ namespace DrvInstaller
         public string[] HardwareIds;
         public string[] CompatibleIds;
         public uint ErrorCode;   // Win32_PnPEntity.ConfigManagerErrorCode; 0=ok, 28=no driver
+        public string ClassGuid; // Device Manager's class; "" = none, null = not collected (older device lists)
         public bool HasProblem { get { return ErrorCode != 0; } }
 
         // The driver installed now (registry), or nulls/MinValue when there is none or it
@@ -487,7 +488,7 @@ namespace DrvInstaller
         {
             var list = new List<DeviceInfo>();
             using (var searcher = new ManagementObjectSearcher(
-                "SELECT Name, DeviceID, HardwareID, CompatibleID, ConfigManagerErrorCode FROM Win32_PnPEntity"))
+                "SELECT Name, DeviceID, HardwareID, CompatibleID, ConfigManagerErrorCode, ClassGuid FROM Win32_PnPEntity"))
             using (var results = searcher.Get())
             {
                 foreach (ManagementObject mo in results)
@@ -499,7 +500,8 @@ namespace DrvInstaller
                         DeviceId = (mo["DeviceID"] as string) ?? "",
                         HardwareIds = (mo["HardwareID"] as string[]) ?? new string[0],
                         CompatibleIds = (mo["CompatibleID"] as string[]) ?? new string[0],
-                        ErrorCode = err == null ? 0u : Convert.ToUInt32(err)
+                        ErrorCode = err == null ? 0u : Convert.ToUInt32(err),
+                        ClassGuid = (mo["ClassGuid"] as string) ?? "",
                     });
                 }
             }

@@ -79,7 +79,7 @@ namespace DrvInstaller
                 {
                     IndexLine(w, "dev", d.Name, d.DeviceId, d.ErrorCode.ToString(CultureInfo.InvariantCulture), d.MatchingId, d.DriverInf,
                               d.DriverDate == DateTime.MinValue ? "" : d.DriverDate.ToString("M/d/yyyy", CultureInfo.InvariantCulture),
-                              d.DriverVersion == null ? "" : d.DriverVersion.ToString());
+                              d.DriverVersion == null ? "" : d.DriverVersion.ToString(), d.ClassGuid);
                     foreach (var id in d.HardwareIds) IndexLine(w, "hw", id);
                     foreach (var id in d.CompatibleIds) IndexLine(w, "cc", id);
                 }
@@ -107,6 +107,7 @@ namespace DrvInstaller
                         Name = f[1], DeviceId = f[2], ErrorCode = uint.Parse(f[3], CultureInfo.InvariantCulture),
                         MatchingId = f[4].Length > 0 ? f[4] : null, DriverInf = f[5].Length > 0 ? f[5] : null,
                         DriverDate = Inf.ParseDate(f[6]), DriverVersion = Inf.ParseVersion(f[7]),
+                        ClassGuid = f.Length >= 9 ? f[8] : null,
                     };
                     hw = new List<string>(); cc = new List<string>();
                 }
@@ -311,6 +312,62 @@ namespace DrvInstaller
             return v.Key;
         }
 
+        // A device's class as Device Manager names it. Lists collected before ClassGuid was
+        // saved get it guessed from the IDs (guessed = true); a device without one is 기타 장치.
+        public static string DeviceClass(DeviceInfo d, out bool guessed)
+        {
+            guessed = d.ClassGuid == null;
+            string guid = guessed ? GuessClassGuid(d) : d.ClassGuid;
+            bool known;
+            return ClassName(string.IsNullOrEmpty(guid) ? OtherDevices : guid, null, out known);
+        }
+
+        const string OtherDevices = "{4d36e97e-e325-11ce-bfc1-08002be10318}";
+
+        // ID prefix -> class, most specific first (PCI\CC_0403 before PCI\CC_04).
+        static readonly string[][] ClassByIdPrefix =
+        {
+            new[] { "PCI\\CC_03", "{4d36e968-e325-11ce-bfc1-08002be10318}" },    // display
+            new[] { "PCI\\CC_0403", "{4d36e97d-e325-11ce-bfc1-08002be10318}" },  // HD Audio controller: system devices
+            new[] { "PCI\\CC_04", "{4d36e96c-e325-11ce-bfc1-08002be10318}" },    // sound
+            new[] { "PCI\\CC_10", "{d94ee5d8-d189-4994-83d2-f68d7d41b0e6}" },    // security devices (AMD PSP)
+            new[] { "USB\\COMPOSITE", "{36fc9e60-c465-11cf-8056-444553540000}" },
+            new[] { "HDAUDIO\\", "{4d36e96c-e325-11ce-bfc1-08002be10318}" },
+            new[] { "INTELAUDIO\\", "{4d36e96c-e325-11ce-bfc1-08002be10318}" },
+            new[] { "USB\\CLASS_01", "{4d36e96c-e325-11ce-bfc1-08002be10318}" },
+            new[] { "PCI\\CC_0D11", "{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}" },  // bluetooth
+            new[] { "USB\\CLASS_E0", "{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}" },
+            new[] { "BTH", "{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}" },
+            new[] { "PCI\\CC_02", "{4d36e972-e325-11ce-bfc1-08002be10318}" },    // network
+            new[] { "PCI\\CC_0D", "{4d36e972-e325-11ce-bfc1-08002be10318}" },
+            new[] { "PCI\\CC_0108", "{4d36e97b-e325-11ce-bfc1-08002be10318}" },  // storage controllers (NVMe)
+            new[] { "PCI\\CC_01", "{4d36e96a-e325-11ce-bfc1-08002be10318}" },    // IDE ATA/ATAPI (SATA AHCI)
+            new[] { "PCI\\CC_0C03", "{36fc9e60-c465-11cf-8056-444553540000}" },  // USB controllers
+            new[] { "USB\\CLASS_08", "{36fc9e60-c465-11cf-8056-444553540000}" },
+            new[] { "USB\\CLASS_09", "{36fc9e60-c465-11cf-8056-444553540000}" },
+            new[] { "USB\\ROOT_HUB", "{36fc9e60-c465-11cf-8056-444553540000}" },
+            new[] { "PCI\\CC_0805", "{a0a588a4-c46f-4b37-b7ea-c82fe89870c6}" },  // SD host
+            new[] { "USB\\CLASS_0E", "{ca3e7ab9-b4c3-4ae6-8251-579ef933890f}" },  // camera
+            new[] { "USB\\CLASS_03", "{745a17a0-74d3-11d0-b6fe-00a0c90f57da}" },  // HID
+            new[] { "HID\\", "{745a17a0-74d3-11d0-b6fe-00a0c90f57da}" },
+            new[] { "USB\\CLASS_0B", "{50dd5230-ba8a-11d1-bf5d-0000f805f530}" },  // smart card readers
+            new[] { "USBSTOR\\", "{4d36e967-e325-11ce-bfc1-08002be10318}" },     // disk drives
+            new[] { "SCSI\\", "{4d36e967-e325-11ce-bfc1-08002be10318}" },
+            new[] { "DISPLAY\\", "{4d36e96e-e325-11ce-bfc1-08002be10318}" },     // monitors
+            new[] { "SWC\\", "{5c4c3332-344d-483c-8739-259e934c9cc8}" },         // software components
+            new[] { "SWD\\", "{62f9c741-b25a-46ce-b54c-9bccce08b6f2}" },         // software devices
+            new[] { "UEFI\\", "{f2e7dd72-6468-4e36-b6f1-6488f42c1b52}" },        // firmware
+            new[] { "PCI\\", "{4d36e97d-e325-11ce-bfc1-08002be10318}" },         // system devices (bridges, SMBus, ...)
+            new[] { "ACPI\\", "{4d36e97d-e325-11ce-bfc1-08002be10318}" },
+        };
+
+        // shortcut: a fixed prefix table, wrong for odd devices; only for lists collected before ClassGuid was saved.
+        static string GuessClassGuid(DeviceInfo d)
+        {
+            var ids = d.HardwareIds.Concat(d.CompatibleIds).Concat(new[] { d.DeviceId ?? "" }).Select(i => i.ToUpperInvariant()).ToList();
+            return ClassByIdPrefix.Where(r => ids.Any(i => i.StartsWith(r[0], StringComparison.Ordinal))).Select(r => r[1]).FirstOrDefault();
+        }
+
         // Null when this PC has no such class.
         static string LookupClass(string guid, string name)
         {
@@ -465,13 +522,31 @@ namespace DrvInstaller
             // A PC's device list: saved and read back, then its drivers picked three ways.
             var pc = new PcDevices { Computer = "PC1", Os = new TargetOs("amd64", 10, 0, 19045, 1), Profile = "0123456789abcdef" };
             pc.Devices.Add(TestDevice("PCI\\VEN_1234&DEV_5678", "1/1/2020", "1.0"));
+            pc.Devices[0].ClassGuid = "{4d36e968-e325-11ce-bfc1-08002be10318}";
             string listFile = Path.Combine(root, "pc1" + DeviceListExt);
             SaveDeviceList(listFile, pc);
             var back = LoadDeviceList(listFile);
             var bd = back.Devices.Count == 1 ? back.Devices[0] : null;
             if (back.Computer != "PC1" || back.Os.Build != 19045 || back.Profile != pc.Profile || bd == null || bd.HardwareIds.Length != 2 || bd.CompatibleIds.Length != 2
-                || bd.DriverVersion != new Version(1, 0) || bd.MatchingId != "PCI\\VEN_1234&DEV_5678")
+                || bd.DriverVersion != new Version(1, 0) || bd.MatchingId != "PCI\\VEN_1234&DEV_5678" || bd.ClassGuid != pc.Devices[0].ClassGuid)
                 return "device list round trip";
+            // Device classes: saved ones kept, none = 기타 장치, older lists (no class field) guessed from the IDs.
+            const string display = "{4d36e968-e325-11ce-bfc1-08002be10318}";
+            string oldList = Path.Combine(root, "old" + DeviceListExt);
+            File.WriteAllText(oldList, "drvlist\t1\tOLD\tamd64\t10\t0\t19045\t1\n"
+                + "dev\tGPU\tPCI\\X\t0\t\t\t\t\nhw\tPCI\\VEN_1&DEV_2\ncc\tPCI\\CC_030000\n"
+                + "dev\tSSD\tPCI\\Y\t0\t\t\t\t\nhw\tPCI\\VEN_1&DEV_3\ncc\tPCI\\CC_010802\n"
+                + "dev\tApp\tSWC\\Z\t0\t\t\t\t\nhw\tSWC\\VEN_1\n"
+                + "dev\tOdd\tFOO\\Z\t0\t\t\t\t\nhw\tFOO\\BAR\n");
+            var old = LoadDeviceList(oldList).Devices;
+            string guesses = string.Join(",", old.Select(x => x.ClassGuid == null ? GuessClassGuid(x) ?? "none" : "kept"));
+            if (guesses != display + ",{4d36e97b-e325-11ce-bfc1-08002be10318},{5c4c3332-344d-483c-8739-259e934c9cc8},none")
+                return "class guess: " + guesses;
+            bool guessed, known;
+            if (DeviceClass(old[0], out guessed) != ClassName(display, null, out known) || !guessed
+                || DeviceClass(new DeviceInfo { ClassGuid = "" }, out guessed) != ClassName(OtherDevices, null, out known) || guessed
+                || DeviceClass(old[3], out guessed) != ClassName(OtherDevices, null, out known))
+                return "device class";
             Func<string, string, InfRecord> rec = (path, ver) => InfRecord.Parse(path, "[Version]\r\nDriverVer=01/01/2020," + ver
                 + "\r\n[Manufacturer]\r\n%M%=Dev,NTamd64\r\n[Dev.NTamd64]\r\n%D%=I, PCI\\VEN_1234&DEV_5678\r\n");
             var recs = new List<InfRecord> { rec("old.inf", "1.0"), rec("new.inf", "2.0"),
