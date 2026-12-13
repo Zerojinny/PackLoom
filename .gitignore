@@ -6,3 +6,6 @@
 
 # local, machine-specific Claude Code settings
 /.claude/settings.local.json
+
+# decrypted ezdrv driver outputs — large, third-party vendor content
+/ezdrv/
