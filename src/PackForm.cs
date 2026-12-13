@@ -22,12 +22,6 @@ namespace DrvInstaller
             public override string ToString() { return string.Format("{0} ({1})", Value, Count); }
         }
 
-        // A line of the class list: Key null = every class.
-        sealed class NavItem
-        {
-            public string Key, Text, Count; public bool Warn;
-        }
-
         static readonly string[] GroupNames = { "OS", "아키텍처", "제공자" };
         static readonly Func<InfSummary, string[]>[] GroupKeys = { s => s.Os, s => s.Arch, s => new[] { s.Provider } };
         static readonly string[] SplitNames = { "한 파일로", "장치 종류별로 나눠서", "원본 팩별로 나눠서" };
@@ -41,7 +35,7 @@ namespace DrvInstaller
         readonly TextBox _search = new TextBox();
         PickMode _mode = PickMode.Best;
 
-        readonly ListBox _nav = new ListBox { DrawMode = DrawMode.OwnerDrawFixed, IntegralHeight = false, Dock = DockStyle.Fill };
+        readonly ListBox _nav;
         readonly CheckBox _hideAbsent = new CheckBox { Text = "PC에 없는 장치 종류 숨기기", AutoSize = true, Enabled = false };
         bool _navFilling;
         string _navClass;   // null = every class
@@ -102,39 +96,40 @@ namespace DrvInstaller
             StartPosition = FormStartPosition.CenterParent;
             _source = initialSource ?? "";
             _bold = new Font(Font, FontStyle.Bold);
+            _nav = Dark.NavList(k);
 
             // Top bar: menu buttons for the source, the PC lists, the pick mode and the filters; search.
-            AddMenu(_sourceMenu, "폴더...", () =>
+            Dark.AddMenu(_sourceMenu, "폴더...", () =>
             {
                 var picked = Dark.PickFolder(this, "드라이버 폴더 (안의 .zip/.7z/.wim 포함)", DriverService.BrowseStart(_source));
                 if (picked != null) { _source = picked; LoadList(); }
             });
-            AddMenu(_sourceMenu, "팩 파일...", () =>
+            Dark.AddMenu(_sourceMenu, "팩 파일...", () =>
             {
                 using (var f = new OpenFileDialog { Title = "드라이버 팩", Filter = "드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim", InitialDirectory = DriverService.BrowseStart(_source) })
                     if (f.ShowDialog(this) == DialogResult.OK) { _source = f.FileName; LoadList(); }
             });
-            AddMenu(_sourceMenu, "다시 읽기", LoadList);
-            AddMenu(_pcMenu, "PC 목록 폴더로 고르기...", () => { var d = PickFolder("PC 장치 목록(*" + DriverService.DeviceListExt + ") 폴더"); if (d != null) PickForPcs(DriverService.DeviceListFiles(d).ToArray()); });
-            AddMenu(_pcMenu, "PC 목록 파일로 고르기...", () => PickForPcs(null));
-            AddMenu(_pcMenu, "목록 병합...", MergeLists);
+            Dark.AddMenu(_sourceMenu, "다시 읽기", LoadList);
+            Dark.AddMenu(_pcMenu, "PC 목록 폴더로 고르기...", () => { var d = PickFolder("PC 장치 목록(*" + DriverService.DeviceListExt + ") 폴더"); if (d != null) PickForPcs(DriverService.DeviceListFiles(d).ToArray()); });
+            Dark.AddMenu(_pcMenu, "PC 목록 파일로 고르기...", () => PickForPcs(null));
+            Dark.AddMenu(_pcMenu, "목록 병합...", MergeLists);
             _pcMenu.Items.Add(new ToolStripSeparator());
-            _clearPcs = AddMenu(_pcMenu, "PC 장치 지우기", ClearPcDevices);
+            _clearPcs = Dark.AddMenu(_pcMenu, "PC 장치 지우기", ClearPcDevices);
             _clearPcs.Enabled = false;
             for (int m = 0; m < ModeNames.Length; m++)
             {
                 int mode = m;
-                AddMenu(_modeMenu, ModeNames[m], () => SetMode((PickMode)mode));
+                Dark.AddMenu(_modeMenu, ModeNames[m], () => SetMode((PickMode)mode));
             }
-            MenuButton(_sourceBtn, _sourceMenu);
-            MenuButton(_pcBtn, _pcMenu);
-            MenuButton(_modeBtn, _modeMenu);
+            Dark.MenuButton(_sourceBtn, _sourceMenu);
+            Dark.MenuButton(_pcBtn, _pcMenu);
+            Dark.MenuButton(_modeBtn, _modeMenu);
             _filterBtn.AutoSize = true;
             _filterBtn.Click += delegate { _filterDrop.Show(_filterBtn, new Point(0, _filterBtn.Height)); };
             _search.Width = (int)(240 * k);
             _search.Anchor = AnchorStyles.Left;
             _search.TextChanged += delegate { QueueFilter(); };
-            var top = Row(8);
+            var top = Dark.Row(8);
             top.ColumnStyles[5] = new ColumnStyle(SizeType.Percent, 100);
             top.Controls.Add(new Label { Text = "드라이버팩", AutoSize = true, Anchor = AnchorStyles.Left, Font = new Font(Font.FontFamily, Font.Size + 1, FontStyle.Bold), Margin = new Padding(3, 3, 12, 3) }, 0, 0);
             top.Controls.Add(_sourceBtn, 1, 0);
@@ -156,7 +151,7 @@ namespace DrvInstaller
             for (int g = 0; g < GroupNames.Length; g++)
             {
                 filters.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / GroupNames.Length));
-                filters.Controls.Add(Caption(GroupNames[g]), g, 0);
+                filters.Controls.Add(Dark.Caption(GroupNames[g]), g, 0);
                 filters.Controls.Add(_groups[g], g, 1);
             }
             filters.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -166,8 +161,6 @@ namespace DrvInstaller
             _filterDrop.Items.Add(new ToolStripControlHost(filters) { AutoSize = false, Size = filters.Size, Margin = Padding.Empty, Padding = Padding.Empty });
 
             // Left: device classes. PC device view: found / devices; INF view: ticked / INFs.
-            _nav.ItemHeight = (int)(30 * k);
-            _nav.DrawItem += DrawNav;
             _nav.SelectedIndexChanged += delegate
             {
                 if (_navFilling) return;
@@ -180,7 +173,7 @@ namespace DrvInstaller
             left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            left.Controls.Add(Caption("장치 종류"), 0, 0);
+            left.Controls.Add(Dark.Caption("장치 종류"), 0, 0);
             left.Controls.Add(_nav, 0, 1);
             left.Controls.Add(_hideAbsent, 0, 2);
 
@@ -336,7 +329,7 @@ namespace DrvInstaller
             _log.WordWrap = false;
             _log.Font = new Font("Consolas", Font.Size);
             var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding((int)(10 * k)) };
-            foreach (var c in new Control[] { Caption("고른 INF"), _inName, _inSub, Caption("왜 이것인가"), _inWhy, _inStats, Caption("팩 안 경로"), _inPath, actions, Caption("로그") })
+            foreach (var c in new Control[] { Dark.Caption("고른 INF"), _inName, _inSub, Dark.Caption("왜 이것인가"), _inWhy, _inStats, Dark.Caption("팩 안 경로"), _inPath, actions, Dark.Caption("로그") })
             {
                 right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 right.Controls.Add(c, 0, right.RowStyles.Count - 1);
@@ -365,7 +358,7 @@ namespace DrvInstaller
             _split.Width = (int)(170 * k);
             Setup(_make, "만들기...", Make);
             _make.Tag = Dark.AccentTag;
-            var bottom = Row(5);
+            var bottom = Dark.Row(5);
             bottom.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 100);
             bottom.Controls.Add(_summary, 0, 0);
             bottom.Controls.Add(_format, 2, 0);
@@ -398,20 +391,6 @@ namespace DrvInstaller
             b.Text = text;
             b.AutoSize = true;
             b.Click += delegate { onClick(); };
-        }
-
-        static ToolStripMenuItem AddMenu(ContextMenuStrip menu, string text, Action onClick)
-        {
-            var item = new ToolStripMenuItem(text);
-            item.Click += delegate { onClick(); };
-            menu.Items.Add(item);
-            return item;
-        }
-
-        static void MenuButton(Button b, ContextMenuStrip menu)
-        {
-            b.AutoSize = true;
-            b.Click += delegate { menu.Show(b, new Point(0, b.Height)); };
         }
 
         string Src() { return _source.Trim().Trim('"'); }
@@ -790,20 +769,6 @@ namespace DrvInstaller
             _navFilling = false;
         }
 
-        void DrawNav(object sender, DrawItemEventArgs e)
-        {
-            if (e.Index < 0 || e.Index >= _nav.Items.Count) return;
-            var item = (NavItem)_nav.Items[e.Index];
-            bool selected = (e.State & DrawItemState.Selected) != 0;
-            using (var back = new SolidBrush(selected ? Dark.Accent : _nav.BackColor)) e.Graphics.FillRectangle(back, e.Bounds);
-            var font = selected ? _bold : _nav.Font;
-            var box = Rectangle.Inflate(e.Bounds, -8, 0);
-            var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
-            int countWidth = TextRenderer.MeasureText(item.Count ?? "", font).Width;
-            TextRenderer.DrawText(e.Graphics, item.Count, font, box, selected ? Dark.OnAccent : item.Warn ? Dark.Bad : Dark.Muted, flags | TextFormatFlags.Right);
-            TextRenderer.DrawText(e.Graphics, item.Text, font, new Rectangle(box.Left, box.Top, box.Width - countWidth - 6, box.Height), selected ? Dark.OnAccent : Dark.Text, flags | TextFormatFlags.Left);
-        }
-
         // The PC devices of the class picked (and the search), missing drivers last.
         void FillDevices()
         {
@@ -976,18 +941,6 @@ namespace DrvInstaller
         }
 
         // A one-row bar of n auto-sized columns.
-        static TableLayoutPanel Row(int n)
-        {
-            var row = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = n, Margin = new Padding(0) };
-            for (int i = 0; i < n; i++) row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            return row;
-        }
-
-        static Label Caption(string text)
-        {
-            return new Label { Text = text, AutoSize = true, ForeColor = Dark.Muted, Margin = new Padding(3, 12, 3, 4), Tag = Dark.CaptionTag };
-        }
-
         List<InfSummary> Ticked()
         {
             return Enumerable.Range(0, _rows.Count).Where(i => _ticked[i]).Select(i => _rows[i]).ToList();

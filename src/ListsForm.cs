@@ -10,12 +10,19 @@ using System.Windows.Forms;
 namespace DrvInstaller
 {
     // Saved device lists (.drvlist) in a folder: see their devices, delete, merge, or pick a pack's drivers with them.
+    // Layout (UI design F): top = folder; left = the list files; center = the selected lists'
+    // devices; right = the selected list's details and the log; bottom = the actions.
     sealed class ListsForm : Form
     {
         readonly TextBox _folder = new TextBox();
         readonly ListView _files = new ListView();
         readonly DeviceTree _devices;
         readonly Button _browse = new Button(), _refresh = new Button(), _delete = new Button(), _rename = new Button(), _merge = new Button(), _pick = new Button();
+        readonly Label _title = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 6, 12, 3) };
+        readonly Label _count = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted, Margin = new Padding(3, 8, 3, 3) };
+        readonly Label _inName = new Label { AutoSize = true }, _inSub = new Label { AutoSize = true, ForeColor = Dark.Muted },
+                       _inStats = new Label { AutoSize = true }, _inPath = new Label { AutoSize = true, Font = new Font("Consolas", 9f), ForeColor = Dark.Muted };
+        readonly Label _summary = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted };
         readonly TextBox _log = new TextBox();
         readonly Func<PackForm> _openPack;
         Dictionary<string, PcDevices> _loaded = new Dictionary<string, PcDevices>(StringComparer.OrdinalIgnoreCase);
@@ -26,28 +33,28 @@ namespace DrvInstaller
             Text = "저장한 장치 목록 관리";
             Font = SystemFonts.MessageBoxFont;
             float k = DeviceDpi / 96f;
-            ClientSize = new Size((int)(1000 * k), (int)(640 * k));
+            ClientSize = new Size((int)(1200 * k), (int)(720 * k));
+            MinimumSize = new Size((int)(860 * k), (int)(480 * k));
             StartPosition = FormStartPosition.CenterParent;
 
-            var top = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4 };
-            top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            top.Controls.Add(new Label { Text = "폴더:", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
+            var top = Dark.Row(5);
+            top.ColumnStyles[2] = new ColumnStyle(SizeType.Percent, 100);
+            top.Controls.Add(Dark.Heading(this, "장치 목록", 1), 0, 0);
+            top.Controls.Add(new Label { Text = "폴더", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 1, 0);
             _folder.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             _folder.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Reload(); } };
-            top.Controls.Add(_folder, 1, 0);
+            top.Controls.Add(_folder, 2, 0);
             Setup(_browse, "폴더...", () =>
             {
                 var picked = Dark.PickFolder(this, "PC 장치 목록(*" + DriverService.DeviceListExt + ") 폴더", _folder.Text);
                 if (picked != null) { _folder.Text = picked; Reload(); }
             });
             Setup(_refresh, "새로 고침", Reload);
-            top.Controls.Add(_browse, 2, 0);
-            top.Controls.Add(_refresh, 3, 0);
+            top.Controls.Add(_browse, 3, 0);
+            top.Controls.Add(_refresh, 4, 0);
 
-            Columns(_files, k, "파일", 230, "PC", 160, "Windows", 150, "사양 키", 140, "장치", 50, "수정 시각", 130);
+            // Left: the list files.
+            Columns(_files, k, "파일", 190, "장치", 50, "PC", 120);
             _files.MultiSelect = true;
             Dark.DrawHeader(_files);
             _files.LabelEdit = true;
@@ -59,36 +66,76 @@ namespace DrvInstaller
                 else if (e.KeyCode == Keys.F2) StartRename();
                 else if (e.KeyCode == Keys.A && e.Control) foreach (ListViewItem i in _files.Items) i.Selected = true;
             };
-            _devices = new DeviceTree(k);
-            var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
-            split.Panel1.Controls.Add(_files);
-            split.Panel2.Controls.Add(_devices);
+            var left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding((int)(8 * k)) };
+            left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            left.Controls.Add(Dark.Caption("목록 파일 (여럿 고르기: Ctrl, Shift)"), 0, 0);
+            left.Controls.Add(_files, 0, 1);
 
-            var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+            // Center: the selected lists' devices.
+            _devices = new DeviceTree(k);
+            _title.Font = new Font(Font.FontFamily, Font.Size + 2, FontStyle.Bold);
+            var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0), Padding = new Padding(4) };
+            bar.Controls.AddRange(new Control[] { _title, _count });
+            var center = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Margin = new Padding(0), Padding = new Padding((int)(6 * k), 0, (int)(6 * k), (int)(6 * k)) };
+            center.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            center.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            center.Controls.Add(bar, 0, 0);
+            center.Controls.Add(_devices, 0, 1);
+
+            // Right: the selected list, then the log.
+            _inName.Font = new Font(Font.FontFamily, Font.Size + 1, FontStyle.Bold);
+            int wide = (int)(300 * k);
+            foreach (var l in new[] { _inName, _inSub, _inStats, _inPath }) { l.MaximumSize = new Size(wide, 0); l.Margin = new Padding(3, 2, 3, 4); }
+            _log.Multiline = true; _log.ReadOnly = true; _log.ScrollBars = ScrollBars.Vertical;
+            _log.Dock = DockStyle.Fill;
+            var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding((int)(10 * k)) };
+            foreach (var c in new Control[] { Dark.Caption("선택한 목록"), _inName, _inSub, _inStats, Dark.Caption("파일 위치"), _inPath, Dark.Caption("로그") })
+            {
+                right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                right.Controls.Add(c, 0, right.RowStyles.Count - 1);
+            }
+            right.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            right.Controls.Add(_log, 0, right.RowStyles.Count - 1);
+
+            var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, Margin = new Padding(0) };
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 400 * k));
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 330 * k));
+            body.Controls.Add(left, 0, 0);
+            body.Controls.Add(center, 1, 0);
+            body.Controls.Add(right, 2, 0);
+            left.BackColor = right.BackColor = Dark.Panel;
+
+            // Bottom bar: the count, then the actions on the selected lists.
             Setup(_pick, "선택한 목록으로 드라이버팩 고르기", Pick);
             _pick.Tag = Dark.AccentTag;
-            Setup(_merge, "선택한 목록 병합해 저장", Merge);
-            Setup(_delete, "선택한 목록 삭제", Delete);
+            Setup(_merge, "병합해 저장", Merge);
             Setup(_rename, "이름 바꾸기 (F2)", StartRename);
-            actions.Controls.AddRange(new Control[] { _pick, _merge, _rename, _delete });
+            Setup(_delete, "삭제", Delete);
+            var bottom = Dark.Row(5);
+            bottom.ColumnStyles[0] = new ColumnStyle(SizeType.Percent, 100);
+            bottom.Controls.Add(_summary, 0, 0);
+            bottom.Controls.Add(_delete, 1, 0);
+            bottom.Controls.Add(_rename, 2, 0);
+            bottom.Controls.Add(_merge, 3, 0);
+            bottom.Controls.Add(_pick, 4, 0);
 
-            _log.Multiline = true; _log.ReadOnly = true; _log.ScrollBars = ScrollBars.Vertical;
-            _log.Dock = DockStyle.Fill; _log.Height = (int)(90 * k);
-
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 90 * k));
-            layout.Controls.Add(top, 0, 0);
-            layout.Controls.Add(split, 0, 1);
-            layout.Controls.Add(actions, 0, 2);
-            layout.Controls.Add(_log, 0, 3);
-            Controls.Add(layout);
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(0) };
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            root.Controls.Add(top, 0, 0);
+            root.Controls.Add(body, 0, 1);
+            root.Controls.Add(bottom, 0, 2);
+            top.BackColor = bottom.BackColor = Dark.Panel;
+            top.Padding = bottom.Padding = new Padding((int)(8 * k));
+            Controls.Add(root);
             Dark.Apply(this);
 
             _folder.Text = DriverService.LastListFolder;
             Shown += delegate { if (Directory.Exists(_folder.Text)) Reload(); };
+            ShowDevices();
         }
 
         void StartRename()
@@ -155,10 +202,8 @@ namespace DrvInstaller
                 var names = pc == null ? new string[0] : DriverService.ComputersOf(pc).ToArray();
                 _files.Items.Add(new ListViewItem(new[]
                 {
-                    Path.GetFileName(kv.Key),
+                    Path.GetFileName(kv.Key), pc == null ? "" : pc.Devices.Count.ToString(CultureInfo.InvariantCulture),
                     pc == null ? "(읽지 못함)" : names.Length == 1 ? names[0] : string.Format("{0}대: {1}", names.Length, string.Join(", ", names)),
-                    pc == null ? "" : pc.Os.ToString(), pc == null ? "" : pc.Profile ?? "", pc == null ? "" : pc.Devices.Count.ToString(CultureInfo.InvariantCulture),
-                    File.GetLastWriteTime(kv.Key).ToString("yyyy-MM-dd HH:mm"),
                 }) { Tag = kv.Key });
             }
             _files.EndUpdate();
@@ -170,8 +215,26 @@ namespace DrvInstaller
         // The devices of the selected lists (several: each device once per list).
         void ShowDevices()
         {
-            _devices.SetDevices(Selected().Select(f => { PcDevices pc; return _loaded.TryGetValue(f, out pc) ? pc : null; })
-                                          .Where(pc => pc != null).SelectMany(pc => pc.Devices));
+            var files = Selected();
+            var lists = files.Select(f => { PcDevices pc; return _loaded.TryGetValue(f, out pc) ? pc : null; }).Where(pc => pc != null).ToList();
+            _devices.SetDevices(lists.SelectMany(pc => pc.Devices));
+            _title.Text = files.Length == 0 ? "장치" : files.Length == 1 ? Path.GetFileNameWithoutExtension(files[0]) + "의 장치" : string.Format("목록 {0}개의 장치", files.Length);
+            _count.Text = files.Length == 0 ? "왼쪽에서 목록을 고르세요" : string.Format("{0}개", _devices.DeviceCount);
+            _summary.Text = string.Format("목록 {0}개, 선택 {1}개", _files.Items.Count, files.Length);
+            foreach (var b in new[] { _pick, _merge, _delete }) b.Enabled = files.Length > 0;
+            _rename.Enabled = files.Length == 1;
+            // The selected list's details (several: their totals).
+            _inName.Text = files.Length == 0 ? "목록을 고르세요" : files.Length == 1 ? Path.GetFileName(files[0]) : string.Format("목록 {0}개", files.Length);
+            var pcs = lists.SelectMany(DriverService.ComputersOf).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            _inSub.Text = pcs.Count == 0 ? "" : pcs.Count == 1 ? pcs[0] : string.Format("PC {0}대: {1}", pcs.Count, string.Join(", ", pcs.Take(12)) + (pcs.Count > 12 ? ", ..." : ""));
+            if (files.Length == 1 && lists.Count == 1)
+            {
+                var pc = lists[0];
+                _inStats.Text = string.Format("Windows {0}\n사양 키 {1}\n장치 {2}개\n수정 {3:yyyy-MM-dd HH:mm}", pc.Os, string.IsNullOrEmpty(pc.Profile) ? "없음" : pc.Profile,
+                                              pc.Devices.Count, File.GetLastWriteTime(files[0]));
+            }
+            else _inStats.Text = files.Length > 1 ? string.Format("장치 {0}개 (목록마다 따로 셈)", _devices.DeviceCount) : files.Length == 1 ? "읽지 못한 목록입니다" : "";
+            _inPath.Text = files.Length == 1 ? files[0] : files.Length > 1 ? Path.GetDirectoryName(files[0]) : "";
         }
 
         void Delete()

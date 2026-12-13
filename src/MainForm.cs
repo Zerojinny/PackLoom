@@ -29,19 +29,31 @@ namespace DrvInstaller
     }
 
     // Thin UI over DriverService: every action runs off the UI thread and reports to the log.
+    // Layout (UI design F): top = source, tools, search; left = which devices (to install,
+    // problems, all, by class); center = the devices; right = the selected device (its driver
+    // now, the one chosen and why, its IDs) and the log; bottom = status and install.
     sealed class MainForm : Form
     {
+        const string NeedKey = "*need", ProblemKey = "*problem", AllKey = "*all";
         readonly TextBox _source = new TextBox();
-        readonly Button _browseFolder = new Button(), _browseFile = new Button();
+        readonly Button _browseFolder = new Button(), _browseFile = new Button(), _toolsBtn = new Button();
+        readonly ContextMenuStrip _toolsMenu = new ContextMenuStrip();
+        readonly TextBox _search = new TextBox();
         readonly CheckBox _all = new CheckBox();
         readonly Button _preview = new Button(), _install = new Button(), _elevate = new Button();
-        readonly CheckBox _showAll = new CheckBox();
         readonly Button _rescan = new Button();
-        readonly MenuStrip _menu = new MenuStrip();
+        readonly ListBox _nav;
+        string _navKey = NeedKey;
+        bool _navFilling;
+        readonly Label _title = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 6, 12, 3) };
+        readonly Label _count = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted, Margin = new Padding(3, 8, 3, 3) };
         readonly ListView _devices = new ListView();
+        readonly Label _inName = new Label { AutoSize = true }, _inSub = new Label { AutoSize = true, ForeColor = Dark.Muted },
+                       _inNow = new Label { AutoSize = true }, _inDriver = new Label { AutoSize = true }, _inWhy = new Label { AutoSize = true },
+                       _inIds = new Label { AutoSize = true, Font = new Font("Consolas", 9f), ForeColor = Dark.Muted };
         readonly TextBox _log = new TextBox();
-        readonly ToolStripStatusLabel _status = new ToolStripStatusLabel();
-        readonly ToolStripProgressBar _progress = new ToolStripProgressBar();
+        readonly Label _status = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted };
+        readonly ProgressBar _progress = new ProgressBar { Style = ProgressBarStyle.Marquee, Anchor = AnchorStyles.Left };
         readonly bool _admin = DriverService.IsAdmin();
         List<DeviceInfo> _scan = new List<DeviceInfo>();
         readonly Dictionary<DeviceInfo, DriverChoice> _choices = new Dictionary<DeviceInfo, DriverChoice>();
@@ -54,54 +66,71 @@ namespace DrvInstaller
             Text = "drvinst - 드라이버 설치" + (_admin ? " (관리자)" : "");
             Font = SystemFonts.MessageBoxFont;
             float k = DeviceDpi / 96f;
-            ClientSize = new Size((int)(960 * k), (int)(640 * k));
-            MinimumSize = new Size((int)(640 * k), (int)(420 * k));
+            ClientSize = new Size((int)(1200 * k), (int)(760 * k));
+            MinimumSize = new Size((int)(860 * k), (int)(520 * k));
             StartPosition = FormStartPosition.CenterScreen;
+            _nav = Dark.NavList(k);
 
-            // Row 1: source path + browse buttons.
-            var sourceRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4 };
-            sourceRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            sourceRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            sourceRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            sourceRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            sourceRow.Controls.Add(new Label { Text = "드라이버 소스:", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
+            // Top bar: source path + browse, the tools menu, search.
             _source.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             _source.Text = initialSource.Length > 0 ? initialSource : DriverService.LastSource;   // last used source
-            sourceRow.Controls.Add(_source, 1, 0);
             Setup(_browseFolder, "폴더...", BrowseFolder);
             Setup(_browseFile, "파일...", BrowseFile);
-            sourceRow.Controls.Add(_browseFolder, 2, 0);
-            sourceRow.Controls.Add(_browseFile, 3, 0);
+            Dark.AddMenu(_toolsMenu, "색인 만들기...", BuildIndex);
+            Dark.AddMenu(_toolsMenu, "SDIO 색인 위치...", EditSdioIndexPlace);
+            _toolsMenu.Items.Add(new ToolStripSeparator());
+            Dark.AddMenu(_toolsMenu, "드라이버팩 만들기...", () => new PackForm(_source.Text.Trim().Trim('"')).Show(this));
+            Dark.AddMenu(_toolsMenu, "이 PC 장치 목록 저장...", SaveDeviceList);
+            Dark.AddMenu(_toolsMenu, "저장한 장치 목록 관리...", () => new ListsForm(OpenPack).Show(this));
+            _toolsBtn.Text = "도구 ▾";
+            Dark.MenuButton(_toolsBtn, _toolsMenu);
+            _search.Width = (int)(200 * k);
+            _search.Anchor = AnchorStyles.Left;
+            _search.TextChanged += delegate { FillDevices(); };
+            var top = Dark.Row(8);
+            top.ColumnStyles[2] = new ColumnStyle(SizeType.Percent, 100);
+            top.Controls.Add(Dark.Heading(this, "드라이버 설치", 1), 0, 0);
+            top.Controls.Add(new Label { Text = "소스", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 1, 0);
+            top.Controls.Add(_source, 2, 0);
+            top.Controls.Add(_browseFolder, 3, 0);
+            top.Controls.Add(_browseFile, 4, 0);
+            top.Controls.Add(_toolsBtn, 5, 0);
+            top.Controls.Add(new Label { Text = "찾기", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted, Margin = new Padding(16, 3, 3, 3) }, 6, 0);
+            top.Controls.Add(_search, 7, 0);
 
-            // Row 2: actions.
-            var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
-            _all.Text = "전체 추출 (/all)";
-            _all.AutoSize = true;
-            _all.Margin = new Padding(3, 7, 12, 3);
-            Setup(_preview, "미리보기 (설치 안 함)", Preview);
-            Setup(_install, "설치", Install);
-            _install.Tag = Dark.AccentTag;
-            Setup(_elevate, "관리자로 다시 실행", Elevate);
-            _elevate.Visible = !_admin;
-            _showAll.Text = "모든 장치 보기";
-            _showAll.AutoSize = true;
-            _showAll.Margin = new Padding(24, 7, 3, 3);
-            _showAll.CheckedChanged += delegate { FillDevices(); };
+            // Left: which devices to list.
+            _nav.SelectedIndexChanged += delegate
+            {
+                if (_navFilling) return;
+                var item = _nav.SelectedItem as NavItem;
+                _navKey = item == null ? NeedKey : item.Key;
+                FillDevices();
+            };
             Setup(_rescan, "장치 다시 검색", Rescan);
-            actions.Controls.AddRange(new Control[] { _all, _preview, _install, _elevate, _showAll, _rescan });
+            _rescan.Dock = DockStyle.Fill;
+            var left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding((int)(8 * k)) };
+            left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            left.Controls.Add(Dark.Caption("장치"), 0, 0);
+            left.Controls.Add(_nav, 0, 1);
+            left.Controls.Add(_rescan, 0, 2);
 
-            // Body: device list above, log below. By default only devices that need a driver
-            // are listed; a tick means "install the driver chosen for it".
+            // Center: the list's title and count, then the devices. By default only devices that
+            // need a driver are listed; a tick means "install the driver chosen for it".
+            _title.Font = new Font(Font.FontFamily, Font.Size + 2, FontStyle.Bold);
+            var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0), Padding = new Padding(4) };
+            bar.Controls.AddRange(new Control[] { _title, _count });
             _devices.Dock = DockStyle.Fill;
             _devices.View = View.Details;
             _devices.CheckBoxes = true;
             _devices.FullRowSelect = true;
             _devices.HideSelection = false;
-            _devices.Columns.Add("장치", (int)(300 * k));
+            _devices.Columns.Add("장치", (int)(280 * k));
             _devices.Columns.Add("상태", (int)(120 * k));
-            _devices.Columns.Add("고른 드라이버", (int)(360 * k));
-            _devices.Columns.Add("판단", (int)(200 * k));
-            _devices.Columns.Add("하드웨어 ID", (int)(420 * k));
+            _devices.Columns.Add("고른 드라이버", (int)(300 * k));
+            _devices.Columns.Add("판단", (int)(150 * k));
+            _devices.Columns.Add("하드웨어 ID", (int)(360 * k));
             _devices.KeyDown += CopySelectedDevices;
             Dark.DrawHeader(_devices);
             _devices.ItemCheck += (s, e) =>
@@ -112,52 +141,77 @@ namespace DrvInstaller
                 if (e.NewValue == CheckState.Checked) _ticked.Add(d); else _ticked.Remove(d);
                 UpdateInstallStatus();
             };
+            _devices.SelectedIndexChanged += delegate
+            {
+                ShowInspector(_devices.SelectedItems.Count == 1 ? (DeviceInfo)_devices.SelectedItems[0].Tag : null);
+            };
+            var center = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Margin = new Padding(0), Padding = new Padding((int)(6 * k), 0, (int)(6 * k), (int)(6 * k)) };
+            center.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            center.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            center.Controls.Add(bar, 0, 0);
+            center.Controls.Add(_devices, 0, 1);
 
+            // Right: the selected device, then the log.
+            _inName.Font = new Font(Font.FontFamily, Font.Size + 1, FontStyle.Bold);
+            int wide = (int)(320 * k);
+            foreach (var l in new[] { _inName, _inSub, _inNow, _inDriver, _inWhy, _inIds }) { l.MaximumSize = new Size(wide, 0); l.Margin = new Padding(3, 2, 3, 4); }
             _log.Dock = DockStyle.Fill;
             _log.Multiline = true;
             _log.ReadOnly = true;
             _log.ScrollBars = ScrollBars.Both;
             _log.WordWrap = false;
             _log.Font = new Font("Consolas", Font.SizeInPoints);
+            var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding((int)(10 * k)) };
+            foreach (var c in new Control[] { Dark.Caption("선택한 장치"), _inName, _inSub, Dark.Caption("지금 드라이버"), _inNow, Dark.Caption("고른 드라이버"), _inDriver,
+                                              Dark.Caption("왜 이것인가"), _inWhy, Dark.Caption("하드웨어 ID"), _inIds, Dark.Caption("로그") })
+            {
+                right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                right.Controls.Add(c, 0, right.RowStyles.Count - 1);
+            }
+            right.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            right.Controls.Add(_log, 0, right.RowStyles.Count - 1);
 
+            var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, Margin = new Padding(0) };
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 230 * k));
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 360 * k));
+            body.Controls.Add(left, 0, 0);
+            body.Controls.Add(center, 1, 0);
+            body.Controls.Add(right, 2, 0);
+            left.BackColor = right.BackColor = Dark.Panel;
 
-            var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
-            split.Panel1.Controls.Add(_devices);
-            split.Panel2.Controls.Add(_log);
+            // Bottom bar: status, then preview and install.
+            _all.Text = "전체 추출 (/all)";
+            _all.AutoSize = true;
+            _all.Anchor = AnchorStyles.Left;
+            Setup(_preview, "미리보기 (설치 안 함)", Preview);
+            Setup(_install, "설치", Install);
+            _install.Tag = Dark.AccentTag;
+            Setup(_elevate, "관리자로 다시 실행", Elevate);
+            _elevate.Visible = !_admin;
+            _progress.Size = new Size((int)(120 * k), (int)(14 * k));
+            var bottom = Dark.Row(7);
+            bottom.ColumnStyles[0] = new ColumnStyle(SizeType.Percent, 100);
+            bottom.Controls.Add(_status, 0, 0);
+            bottom.Controls.Add(_progress, 1, 0);
+            bottom.Controls.Add(_all, 2, 0);
+            bottom.Controls.Add(_preview, 3, 0);
+            bottom.Controls.Add(_install, 4, 0);
+            bottom.Controls.Add(_elevate, 5, 0);
+            _status.MaximumSize = new Size((int)(560 * k), 0);
 
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(6) };
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(0) };
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            root.Controls.Add(sourceRow, 0, 0);
-            root.Controls.Add(actions, 0, 1);
-            root.Controls.Add(split, 0, 2);
-
-            var statusStrip = new StatusStrip();
-            _status.Spring = true;
-            _status.TextAlign = ContentAlignment.MiddleLeft;
-            _progress.Style = ProgressBarStyle.Marquee;
-            _progress.Visible = false;
-            statusStrip.Items.AddRange(new ToolStripItem[] { _status, _progress });
-
-
-            var indexMenu = new ToolStripMenuItem("색인(&I)");
-            indexMenu.DropDownItems.Add("색인 만들기(&B)...", null, delegate { BuildIndex(); });
-            _menu.Items.Add(indexMenu);
-            var toolsMenu = new ToolStripMenuItem("도구(&T)");
-            toolsMenu.DropDownItems.Add("드라이버팩 만들기(&P)...", null, delegate { new PackForm(_source.Text.Trim().Trim('"')).Show(this); });
-            toolsMenu.DropDownItems.Add("이 PC 장치 목록 저장(&D)...", null, delegate { SaveDeviceList(); });
-            toolsMenu.DropDownItems.Add("저장한 장치 목록 관리(&M)...", null, delegate { new ListsForm(OpenPack).Show(this); });
-            _menu.Items.Add(toolsMenu);
-            var settingsMenu = new ToolStripMenuItem("설정(&S)");
-            settingsMenu.DropDownItems.Add("SDIO 색인 위치(&L)...", null, delegate { EditSdioIndexPlace(); });
-            _menu.Items.Add(settingsMenu);
-            MainMenuStrip = _menu;
-
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            root.Controls.Add(top, 0, 0);
+            root.Controls.Add(body, 0, 1);
+            root.Controls.Add(bottom, 0, 2);
+            top.BackColor = bottom.BackColor = Dark.Panel;
+            top.Padding = bottom.Padding = new Padding((int)(8 * k));
             Controls.Add(root);
-            Controls.Add(statusStrip);
-            Controls.Add(_menu);
             Dark.Apply(this);
+            Dark.Apply(_toolsMenu);
 
             // Drop a folder or archive anywhere on the window to use it as the source.
             foreach (var c in new Control[] { this, _source, _devices, _log })
@@ -173,11 +227,11 @@ namespace DrvInstaller
 
             Shown += delegate
             {
-                split.SplitterDistance = split.Height * 3 / 5;
                 if (!_admin) Log("관리자 권한이 아닙니다. 검색과 미리보기는 되지만, 설치하려면 '관리자로 다시 실행'을 누르세요.");
                 Rescan();
             };
             SetBusy(false, "");
+            ShowInspector(null);
         }
 
         static void Setup(Button b, string text, Action onClick)
@@ -380,7 +434,7 @@ namespace DrvInstaller
                 StartPosition = FormStartPosition.CenterParent, ClientSize = new Size((int)(640 * k), (int)(150 * k)), ShowInTaskbar = false
             })
             {
-                var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, Padding = new Padding(8) };
+                var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, Padding = new Padding((int)(12 * k)) };
                 grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
                 grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
                 grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -433,13 +487,11 @@ namespace DrvInstaller
                     AutoSize = true, MaximumSize = new Size((int)(600 * k), 0)
                 }, 0, 2);
                 grid.SetColumnSpan(grid.GetControlFromPosition(0, 2), 4);
-                var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill };
-                buttons.Controls.AddRange(new Control[] { cancel, ok });
-                grid.Controls.Add(buttons, 0, 3);
-                grid.SetColumnSpan(buttons, 4);
+                var buttons = Dark.ButtonBar(k, ok, cancel);
                 dlg.Controls.Add(grid);
+                dlg.Controls.Add(buttons);
                 Dark.Apply(dlg);
-                dlg.ClientSize = new Size(dlg.ClientSize.Width, grid.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height);
+                dlg.ClientSize = new Size(dlg.ClientSize.Width, grid.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height + buttons.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height);
 
                 src = outDir = null;
                 while (dlg.ShowDialog(this) == DialogResult.OK)
@@ -463,7 +515,7 @@ namespace DrvInstaller
                 StartPosition = FormStartPosition.CenterParent, ClientSize = new Size((int)(560 * k), 100), ShowInTaskbar = false
             })
             {
-                var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(8), AutoSize = true };
+                var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding((int)(12 * k)), AutoSize = true };
                 grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
                 grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
                 var choices = new[]
@@ -501,13 +553,11 @@ namespace DrvInstaller
                         grid.RowCount++;
                     }
                 }
-                var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill };
-                buttons.Controls.AddRange(new Control[] { cancel, ok });
-                grid.Controls.Add(buttons, 0, grid.RowCount);
-                grid.SetColumnSpan(buttons, 2);
+                var buttons = Dark.ButtonBar(k, ok, cancel);
                 dlg.Controls.Add(grid);
+                dlg.Controls.Add(buttons);
                 Dark.Apply(dlg);
-                dlg.ClientSize = new Size(dlg.ClientSize.Width, grid.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height);
+                dlg.ClientSize = new Size(dlg.ClientSize.Width, grid.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height + buttons.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height);
 
                 while (dlg.ShowDialog(this) == DialogResult.OK)
                 {
@@ -586,17 +636,52 @@ namespace DrvInstaller
 
         // ---- helpers ----
 
-        // Default: only devices that need a driver (a recommended install after preview, or a
-        // problem device). "모든 장치 보기" lists every device; any one with a chosen INF can be ticked.
+        // Left list "설치할 장치" (default): devices that need a driver (a recommended install after
+        // preview, a problem device, a ticked one). Others: problems, every device, one class.
+        bool Needed(DeviceInfo d)
+        {
+            DriverChoice c;
+            return d.HasProblem || _ticked.Contains(d) || (_choices.TryGetValue(d, out c) && c.Install);
+        }
+
+        static string ClassOf(DeviceInfo d) { bool guessed; return DriverService.DeviceClass(d, out guessed); }
+
+        void RefreshNav()
+        {
+            var items = new List<NavItem>
+            {
+                new NavItem { Key = NeedKey, Text = "설치할 장치", Count = _scan.Count(Needed).ToString() },
+                new NavItem { Key = ProblemKey, Text = "문제 장치", Count = _scan.Count(d => d.HasProblem).ToString(), Warn = _scan.Any(d => d.HasProblem) },
+                new NavItem { Key = AllKey, Text = "모든 장치", Count = _scan.Count.ToString() },
+            };
+            items.AddRange(_scan.GroupBy(ClassOf, StringComparer.CurrentCultureIgnoreCase).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)
+                                .Select(g => new NavItem { Key = g.Key, Text = g.Key, Count = g.Count().ToString(), Warn = g.Any(d => d.HasProblem) }));
+            int at = items.FindIndex(i => i.Key == _navKey);
+            if (at < 0) { at = 0; _navKey = NeedKey; }
+            _navFilling = true;
+            _nav.BeginUpdate();
+            _nav.Items.Clear();
+            _nav.Items.AddRange(items.ToArray());
+            _nav.SelectedIndex = at;
+            _nav.EndUpdate();
+            _navFilling = false;
+        }
+
+        // In "설치할 장치" a ticked device always stays listed, so nothing gets installed out of sight;
+        // the search looks at names and hardware IDs.
         void FillDevices()
         {
+            RefreshNav();
+            var nav = (NavItem)_nav.SelectedItem;
+            string q = _search.Text.Trim();
+            Func<DeviceInfo, bool> shown = _navKey == NeedKey ? Needed : _navKey == ProblemKey ? (Func<DeviceInfo, bool>)(d => d.HasProblem)
+                                         : _navKey == AllKey ? (Func<DeviceInfo, bool>)(d => true) : d => string.Equals(ClassOf(d), _navKey, StringComparison.CurrentCultureIgnoreCase);
             _filling = true;
             _devices.BeginUpdate();
             _devices.Items.Clear();
             DriverChoice c;
-            // A ticked device always stays listed, so nothing gets installed out of sight.
-            foreach (var d in _scan.Where(d => _showAll.Checked || d.HasProblem || _ticked.Contains(d)
-                                               || (_choices.TryGetValue(d, out c) && c.Install))
+            foreach (var d in _scan.Where(d => shown(d) && (q.Length == 0 || d.Name.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0
+                                                            || d.HardwareIds.Any(h => h.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)))
                                    .OrderByDescending(d => _ticked.Contains(d))
                                    .ThenByDescending(d => d.HasProblem)
                                    .ThenBy(d => d.Name.Trim()))
@@ -620,7 +705,33 @@ namespace DrvInstaller
             _devices.ShowItemToolTips = true;
             _devices.EndUpdate();
             _filling = false;
+            _title.Text = nav.Text;
+            _count.Text = string.Format("{0}개", _devices.Items.Count);
+            ShowInspector(null);
             UpdateInstallStatus();
+        }
+
+        // The selected device: its driver now, the one chosen from the source and why, its IDs.
+        void ShowInspector(DeviceInfo d)
+        {
+            if (d == null)
+            {
+                _inName.Text = "장치를 고르세요";
+                _inSub.Text = _inNow.Text = _inDriver.Text = _inWhy.Text = _inIds.Text = "";
+                return;
+            }
+            DriverChoice c;
+            bool has = _choices.TryGetValue(d, out c);
+            _inName.Text = d.Name.Trim();
+            _inSub.Text = Status(d) + " · " + ClassOf(d);
+            _inNow.Text = d.DriverInf == null ? "없음"
+                        : d.DriverInf + (d.DriverDate == DateTime.MinValue ? "" : string.Format("\n{0:yyyy-MM-dd} · {1}", d.DriverDate, d.DriverVersion));
+            _inDriver.Text = has ? string.Format("{0}\n{1:yyyy-MM-dd} · {2}", c.Inf.Path, c.Inf.Date, c.Inf.Version)
+                           : _previewedSource == null ? "미리보기를 누르면 소스에서 고릅니다" : "소스에 맞는 드라이버 없음";
+            _inWhy.Text = has ? (c.Install ? "설치 권장: " : "지금 드라이버 유지 권장: ") + c.Reason : "";
+            _inWhy.ForeColor = has && c.Install ? Dark.Info : Dark.Text;
+            var ids = d.HardwareIds.Concat(d.CompatibleIds).ToList();
+            _inIds.Text = string.Join("\n", ids.Take(8)) + (ids.Count > 8 ? string.Format("\n... 외 {0}개 (Ctrl+C로 모두 복사)", ids.Count - 8) : "");
         }
 
         void UpdateInstallStatus()
@@ -630,7 +741,7 @@ namespace DrvInstaller
             int infs = _ticked.Select(d => _choices[d].Inf.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
             if (_ticked.Count > 0) _install.Text = string.Format("설치 ({0})", _ticked.Count);
             _status.Text = string.Format("체크한 장치 {0}개 (INF {1}개)를 설치합니다.{2}", _ticked.Count, infs,
-                                         _showAll.Checked ? "" : " 다른 장치는 '모든 장치 보기'에서 고를 수 있습니다.");
+                                         _navKey == AllKey ? "" : " 다른 장치는 왼쪽 '모든 장치'에서 고를 수 있습니다.");
         }
 
         // Matching uses the scan already on screen; scan again only if there is none yet.
@@ -655,7 +766,7 @@ namespace DrvInstaller
 
         void SetBusy(bool busy, string status)
         {
-            foreach (var c in new Control[] { _source, _browseFolder, _browseFile, _all, _preview, _rescan, _elevate, _menu })
+            foreach (var c in new Control[] { _source, _browseFolder, _browseFile, _all, _preview, _rescan, _elevate, _toolsBtn })
                 c.Enabled = !busy;
             _install.Enabled = !busy && _admin;
             _progress.Visible = busy;

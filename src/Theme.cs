@@ -43,6 +43,81 @@ namespace DrvInstaller
 
         public const string AccentTag = "accent", CaptionTag = "caption";
 
+        // ---- shared pieces of the windows' layout (UI design F) ----
+
+        public static TableLayoutPanel Row(int n)
+        {
+            var row = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = n, Margin = new Padding(0) };
+            for (int i = 0; i < n; i++) row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            return row;
+        }
+
+        public static Label Caption(string text)
+        {
+            return new Label { Text = text, AutoSize = true, ForeColor = Muted, Margin = new Padding(3, 12, 3, 4), Tag = CaptionTag };
+        }
+
+        public static Label Heading(Control owner, string text, float grow)
+        {
+            return new Label { Text = text, AutoSize = true, Anchor = AnchorStyles.Left, Font = new Font(owner.Font.FontFamily, owner.Font.Size + grow, FontStyle.Bold), Margin = new Padding(3, 3, 12, 3) };
+        }
+
+        public static ToolStripMenuItem AddMenu(ToolStrip menu, string text, Action onClick)
+        {
+            var item = new ToolStripMenuItem(text);
+            item.Click += delegate { onClick(); };
+            menu.Items.Add(item);
+            return item;
+        }
+
+        public static void MenuButton(Button b, ContextMenuStrip menu)
+        {
+            b.AutoSize = true;
+            b.Click += delegate { menu.Show(b, new Point(0, b.Height)); };
+        }
+
+        // A dialog's buttons, right-aligned on a bar along its bottom; the first is the accent.
+        public static FlowLayoutPanel ButtonBar(float k, params Button[] buttons)
+        {
+            var bar = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Bottom, BackColor = Panel, Padding = new Padding((int)(8 * k)) };
+            if (buttons.Length > 0) buttons[0].Tag = AccentTag;
+            foreach (var b in buttons.Reverse()) { b.AutoSize = true; b.MinimumSize = new Size((int)(84 * k), 0); bar.Controls.Add(b); }
+            return bar;
+        }
+
+        // The left list of the windows (owner-drawn ListBox of NavItem): text, count on the right.
+        public static void DrawNav(object sender, DrawItemEventArgs e)
+        {
+            var list = (ListBox)sender;
+            if (e.Index < 0 || e.Index >= list.Items.Count) return;
+            var item = (NavItem)list.Items[e.Index];
+            bool selected = (e.State & DrawItemState.Selected) != 0;
+            using (var back = new SolidBrush(selected ? Accent : list.BackColor)) e.Graphics.FillRectangle(back, e.Bounds);
+            using (var bold = new Font(list.Font, FontStyle.Bold))
+            {
+                var font = selected ? bold : list.Font;
+                var box = Rectangle.Inflate(e.Bounds, -8, 0);
+                var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
+                int countWidth = TextRenderer.MeasureText(item.Count ?? "", font).Width;
+                TextRenderer.DrawText(e.Graphics, item.Count, font, box, selected ? OnAccent : item.Warn ? Bad : Muted, flags | TextFormatFlags.Right);
+                TextRenderer.DrawText(e.Graphics, item.Text, font, new Rectangle(box.Left, box.Top, box.Width - countWidth - 6, box.Height), selected ? OnAccent : Text, flags | TextFormatFlags.Left);
+            }
+        }
+
+        public static ListBox NavList(float k)
+        {
+            var nav = new ListBox { DrawMode = DrawMode.OwnerDrawFixed, IntegralHeight = false, Dock = DockStyle.Fill, ItemHeight = (int)(30 * k) };
+            nav.DrawItem += DrawNav;
+            return nav;
+        }
+
+        // Unthemed, a progress bar takes the colors (themed: light track, green bar).
+        static void Progress(ProgressBar bar)
+        {
+            bar.BackColor = Field; bar.ForeColor = Accent;
+            if (bar.IsHandleCreated) SetWindowTheme(bar.Handle, "", ""); else bar.HandleCreated += (s, e) => SetWindowTheme(((Control)s).Handle, "", "");
+        }
+
         [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
         static extern int SetWindowTheme(IntPtr hwnd, string app, string idList);
         [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -99,6 +174,7 @@ namespace DrvInstaller
                     else root.HandleCreated += (s, e) => DarkWindow(((Control)s).Handle, theme);
                 }
             }
+            else if (root is ProgressBar) Progress((ProgressBar)root);
             else if (root is ButtonBase) { ((ButtonBase)root).FlatStyle = FlatStyle.Flat; ((ButtonBase)root).FlatAppearance.BorderColor = Border2; root.Paint += PaintDisabled; }   // check and radio boxes
 
             foreach (Control c in root.Controls) Apply(c);
@@ -190,13 +266,7 @@ namespace DrvInstaller
         {
             item.ForeColor = Text;
             var progress = item as ToolStripProgressBar;
-            if (progress != null)
-            {
-                // The themed bar ignores colors (light track, green bar); unthemed it takes them.
-                var bar = progress.ProgressBar;
-                bar.BackColor = Field; bar.ForeColor = Accent;
-                if (bar.IsHandleCreated) SetWindowTheme(bar.Handle, "", ""); else bar.HandleCreated += (s, e) => SetWindowTheme(((Control)s).Handle, "", "");
-            }
+            if (progress != null) Progress(progress.ProgressBar);
             var menu = item as ToolStripMenuItem;
             if (menu == null) return;
             menu.DropDown.BackColor = Panel;
@@ -402,6 +472,12 @@ namespace DrvInstaller
 
     // A CheckedListBox whose items (box and text) are drawn for the dark theme; the base class
     // draws the system's light check glyph whatever the colors.
+    // A line of a window's left list (Dark.NavList).
+    sealed class NavItem
+    {
+        public string Key, Text, Count; public bool Warn;
+    }
+
     sealed class DarkCheckedListBox : CheckedListBox
     {
         static ImageList _checks;
