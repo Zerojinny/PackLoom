@@ -42,6 +42,8 @@ namespace DrvInstaller
         readonly Button _browseFolder = new Button(), _browseFile = new Button(), _toolsBtn = new Button();
         readonly ContextMenuStrip _toolsMenu = new ContextMenuStrip();
         readonly TextBox _search = new TextBox();
+        readonly TextBox _extract = new TextBox();   // where packs are extracted to install; empty = temp folder
+        readonly Button _extractBtn = new Button();
         readonly CheckBox _all = new CheckBox();
         readonly Button _preview = new Button(), _install = new Button(), _elevate = new Button();
         readonly Button _rescan = new Button();
@@ -98,6 +100,18 @@ namespace DrvInstaller
             top.Controls.Add(_source, 2, 0);
             top.Controls.Add(_browseFolder, 3, 0);
             top.Controls.Add(_browseFile, 4, 0);
+            // Second line: the folder the drivers are extracted to while installing.
+            _extract.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            _extract.Text = DriverService.ExtractFolder;
+            Setup(_extractBtn, "폴더...", () =>
+            {
+                var picked = Dark.PickFolder(this, "설치할 드라이버를 풀어놓을 폴더 (설치 후 지움)", DriverService.BrowseStart(_extract.Text));
+                if (picked != null) _extract.Text = picked;
+            });
+            top.Controls.Add(new Label { Text = "풀 폴더", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 1, 1);
+            top.Controls.Add(_extract, 2, 1);
+            top.Controls.Add(_extractBtn, 3, 1);
+            top.Controls.Add(new Label { Text = "비우면 임시 폴더", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 4, 1);
             top.Controls.Add(_toolsBtn, 5, 0);
             _toolsBtn.Visible = !installOnly;   // drvsetup.exe: scan, preview and install only
             _autoPreview = installOnly;
@@ -361,6 +375,7 @@ namespace DrvInstaller
                 question = string.Format("체크한 장치 {0}개에 드라이버(INF {1}개)를 설치합니다.\n\n{2}\n\n계속할까요?",
                                          _ticked.Count, infs.Count, string.Join("\n", infs.Take(15)) + (infs.Count > 15 ? "\n..." : ""));
             }
+            if (!UseExtractFolder()) return;
             if (Dark.Message(this, question, "드라이버 설치", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return;
 
@@ -389,6 +404,24 @@ namespace DrvInstaller
             Log("  → " + result);
             SetBusy(false, result);
             Rescan(); // show which problem devices got fixed
+        }
+
+        // The extract folder typed above: made if missing, then kept in drvinst.ini for next time.
+        bool UseExtractFolder()
+        {
+            string dir = _extract.Text.Trim().Trim('"');
+            try { if (dir.Length > 0) Directory.CreateDirectory(dir); }
+            catch (Exception ex)
+            {
+                Dark.Message(this, "드라이버를 풀어놓을 폴더를 만들 수 없습니다:\n" + dir + "\n\n" + ex.Message, "드라이버 설치", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+            if (dir == DriverService.ExtractFolder) return true;
+            DriverService.ExtractFolder = dir;
+            try { DriverService.SaveSettings(DriverService.SettingsFile); }
+            catch (Exception ex) { Log("설정을 저장하지 못했습니다(이번 실행에만 적용): " + ex.Message); }
+            Log("드라이버를 풀어놓을 폴더: " + (dir.Length > 0 ? dir : "임시 폴더 (" + Path.GetTempPath() + ")"));
+            return true;
         }
 
         // Save an INF index per pack of a folder or pack file; preview and install then read
@@ -790,7 +823,7 @@ namespace DrvInstaller
 
         void SetBusy(bool busy, string status)
         {
-            foreach (var c in new Control[] { _source, _browseFolder, _browseFile, _all, _preview, _rescan, _elevate, _toolsBtn })
+            foreach (var c in new Control[] { _source, _browseFolder, _browseFile, _all, _preview, _rescan, _elevate, _toolsBtn, _extract, _extractBtn })
                 c.Enabled = !busy;
             _install.Enabled = !busy && _admin;
             _progress.Visible = busy;

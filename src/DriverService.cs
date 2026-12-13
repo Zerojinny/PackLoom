@@ -579,7 +579,7 @@ namespace DrvInstaller
                 string folder = path;
                 if (!Directory.Exists(path) && (all || !CanPickFiles(path)))
                 {   // whole archive: /all, or a .7z/.wim with no 7-Zip to pick files with
-                    temp = NewTempDir("drvinst_");
+                    temp = NewInstallDir();
                     Extract(path, temp);
                     folder = temp;
                 }
@@ -624,7 +624,7 @@ namespace DrvInstaller
             }
             foreach (var pack in PackFiles(folder))
             {
-                string temp = NewTempDir("drvinst_");
+                string temp = NewInstallDir();
                 try
                 {
                     Extract(pack, temp);
@@ -663,7 +663,7 @@ namespace DrvInstaller
                 output = sb.ToString();
                 return worst;
             }
-            string temp = NewTempDir("drvinst_");
+            string temp = NewInstallDir();
             try
             {
                 string folder = temp;
@@ -1084,13 +1084,26 @@ namespace DrvInstaller
                 if (key.Equals("SdioIndexFolder", StringComparison.OrdinalIgnoreCase)) SdioIndexFolder = value;
                 if (key.Equals("LastSource", StringComparison.OrdinalIgnoreCase)) LastSource = value;
                 if (key.Equals("LastListFolder", StringComparison.OrdinalIgnoreCase)) LastListFolder = value;
+                if (key.Equals("ExtractFolder", StringComparison.OrdinalIgnoreCase)) ExtractFolder = value;
             }
         }
 
         public static void SaveSettings(string file)
         {
-            File.WriteAllLines(file, new[] { "SdioIndex=" + SdioPlace, "SdioIndexFolder=" + SdioIndexFolder, "LastSource=" + LastSource, "LastListFolder=" + LastListFolder },
+            File.WriteAllLines(file, new[] { "SdioIndex=" + SdioPlace, "SdioIndexFolder=" + SdioIndexFolder, "LastSource=" + LastSource, "LastListFolder=" + LastListFolder, "ExtractFolder=" + ExtractFolder },
                                new UTF8Encoding(false));
+        }
+
+        // Where packs are extracted to install their drivers (setting "ExtractFolder"); "" = the
+        // system temp folder. Each install gets its own drvinst_<id> folder there, deleted afterwards.
+        public static string ExtractFolder = "";
+
+        static string NewInstallDir()
+        {
+            if (ExtractFolder.Length == 0) return NewTempDir("drvinst_");
+            string d = Path.Combine(ExtractFolder, "drvinst_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(d);
+            return d;
         }
 
         // The driver source (folder or pack) the GUI used last; it opens with it next time.
