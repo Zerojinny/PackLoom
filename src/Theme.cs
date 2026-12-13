@@ -378,24 +378,24 @@ namespace DrvInstaller
             using (var f = new Form
             {
                 Text = caption, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
-                StartPosition = owner != null ? FormStartPosition.CenterParent : FormStartPosition.CenterScreen, AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink, Font = SystemFonts.MessageBoxFont, Padding = new Padding((int)(16 * k)),
+                StartPosition = owner != null ? FormStartPosition.CenterParent : FormStartPosition.CenterScreen, Font = SystemFonts.MessageBoxFont,
             })
             {
-                var grid = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Fill };
+                var grid = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Fill, Padding = new Padding((int)(16 * k)) };
                 Icon sys = icon == MessageBoxIcon.Warning ? SystemIcons.Warning : icon == MessageBoxIcon.Error ? SystemIcons.Error
                          : icon == MessageBoxIcon.Question ? SystemIcons.Question : icon == MessageBoxIcon.Information ? SystemIcons.Information : null;
                 if (sys != null) grid.Controls.Add(new PictureBox { Image = sys.ToBitmap(), SizeMode = PictureBoxSizeMode.AutoSize, Margin = new Padding(0, 0, (int)(12 * k), 0) }, 0, 0);
-                grid.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size((int)(460 * k), 0), Margin = new Padding(0, 4, 0, (int)(16 * k)) }, 1, 0);
-                var row = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, Margin = new Padding(0) };
+                grid.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size((int)(460 * k), 0), Margin = new Padding(0, 4, 0, 0) }, 1, 0);
                 var results = buttons == MessageBoxButtons.YesNo ? new[] { DialogResult.Yes, DialogResult.No }
                             : buttons == MessageBoxButtons.OKCancel ? new[] { DialogResult.OK, DialogResult.Cancel } : new[] { DialogResult.OK };
                 var labels = buttons == MessageBoxButtons.YesNo ? new[] { "예", "아니요" } : new[] { "확인", "취소" };
-                var made = results.Select((r, i) => new Button { Text = labels[i], DialogResult = r, AutoSize = true, MinimumSize = new Size((int)(84 * k), 0), Tag = i == 0 ? AccentTag : null }).ToArray();
-                foreach (var b in made.Reverse()) row.Controls.Add(b);
-                grid.Controls.Add(row, 0, 1);
-                grid.SetColumnSpan(row, 2);
+                var made = results.Select((r, i) => new Button { Text = labels[i], DialogResult = r }).ToArray();
+                var bar = ButtonBar(k, made);
                 f.Controls.Add(grid);
+                f.Controls.Add(bar);
+                // Sized to the text, the buttons on a bar along the bottom (as the other dialogs).
+                Size g = grid.GetPreferredSize(Size.Empty), b = bar.GetPreferredSize(Size.Empty);
+                f.ClientSize = new Size(Math.Max(Math.Max(g.Width, b.Width), (int)(300 * k)), g.Height + b.Height);
                 f.AcceptButton = made[0];
                 f.CancelButton = made[made.Length - 1];
                 int focus = defaultButton == MessageBoxDefaultButton.Button2 && made.Length > 1 ? 1 : 0;
