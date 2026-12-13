@@ -63,6 +63,7 @@ namespace DrvInstaller
         readonly HashSet<DeviceInfo> _ticked = new HashSet<DeviceInfo>();   // devices whose chosen INF will be installed
         string _previewedSource;   // the source _choices came from
         bool _filling;             // FillDevices sets Checked itself: don't treat that as the user's click
+        bool _autoPreview;         // drvsetup.exe: preview the source once the first scan is done
 
         public MainForm(string initialSource, bool installOnly = false)
         {
@@ -99,6 +100,7 @@ namespace DrvInstaller
             top.Controls.Add(_browseFile, 4, 0);
             top.Controls.Add(_toolsBtn, 5, 0);
             _toolsBtn.Visible = !installOnly;   // drvsetup.exe: scan, preview and install only
+            _autoPreview = installOnly;
             top.Controls.Add(new Label { Text = "찾기", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted, Margin = new Padding(16, 3, 3, 3) }, 6, 0);
             top.Controls.Add(_search, 7, 0);
 
@@ -259,6 +261,13 @@ namespace DrvInstaller
                 FillDevices();
                 int problems = _scan.Count(d => d.HasProblem);
                 SetBusy(false, string.Format("장치 {0}개, 문제 장치 {1}개. '미리보기'를 누르면 드라이버를 설치할 장치가 표시됩니다.", _scan.Count, problems));
+                if (_autoPreview)
+                {
+                    _autoPreview = false;   // only at start, not after each install's rescan
+                    string src = _source.Text.Trim().Trim('"');
+                    if (src.Length > 0 && DriverService.SourceExists(src)) Preview();
+                    else Log("드라이버 소스를 고르고 '미리보기'를 누르면 설치할 드라이버가 표시됩니다.");
+                }
             }
             catch (Exception ex)
             {
