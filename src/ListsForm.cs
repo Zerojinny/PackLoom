@@ -40,8 +40,8 @@ namespace DrvInstaller
             top.Controls.Add(_folder, 1, 0);
             Setup(_browse, "폴더...", () =>
             {
-                using (var f = new FolderBrowserDialog { Description = "PC 장치 목록(*" + DriverService.DeviceListExt + ") 폴더", SelectedPath = _folder.Text })
-                    if (f.ShowDialog(this) == DialogResult.OK) { _folder.Text = f.SelectedPath; Reload(); }
+                var picked = Dark.PickFolder(this, "PC 장치 목록(*" + DriverService.DeviceListExt + ") 폴더", _folder.Text);
+                if (picked != null) { _folder.Text = picked; Reload(); }
             });
             Setup(_refresh, "새로 고침", Reload);
             top.Controls.Add(_browse, 2, 0);
@@ -178,7 +178,7 @@ namespace DrvInstaller
         {
             var files = Selected();
             if (files.Length == 0) return;
-            if (MessageBox.Show(this, string.Format("장치 목록 {0}개를 삭제할까요?\r\n\r\n{1}", files.Length, string.Join("\r\n", files.Take(10).Select(Path.GetFileName)) + (files.Length > 10 ? "\r\n..." : "")),
+            if (Dark.Message(this, string.Format("장치 목록 {0}개를 삭제할까요?\r\n\r\n{1}", files.Length, string.Join("\r\n", files.Take(10).Select(Path.GetFileName)) + (files.Length > 10 ? "\r\n..." : "")),
                                 Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
             foreach (var f in files)
                 try { File.Delete(f); Log("삭제: " + Path.GetFileName(f)); }

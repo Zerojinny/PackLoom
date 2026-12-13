@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -91,9 +92,10 @@ namespace DrvInstaller
                 if (root is TextBox || root is ListBox || root is ListView)
                 {
                     // Edit boxes take the dark text-field theme (a read-only one ignores ForeColor otherwise).
-                    string theme = root is TextBox ? "DarkMode_CFD" : "DarkMode_Explorer";
-                    if (root.IsHandleCreated) SetWindowTheme(root.Handle, theme, null);
-                    else root.HandleCreated += (s, e) => SetWindowTheme(((Control)s).Handle, theme, null);
+                    // A multiline one takes Explorer's for dark scroll bars (CFD's stay light).
+                    string theme = root is TextBox && !((TextBox)root).Multiline ? "DarkMode_CFD" : "DarkMode_Explorer";
+                    if (root.IsHandleCreated) DarkWindow(root.Handle, theme);
+                    else root.HandleCreated += (s, e) => DarkWindow(((Control)s).Handle, theme);
                 }
             }
             else if (root is ButtonBase) { ((ButtonBase)root).FlatStyle = FlatStyle.Flat; ((ButtonBase)root).FlatAppearance.BorderColor = Border2; }   // check and radio boxes
@@ -122,8 +124,18 @@ namespace DrvInstaller
                 TextRenderer.DrawText(e.Graphics, box.GetItemText(box.Items[e.Index]), box.Font, Rectangle.Inflate(e.Bounds, -3, 0), Text,
                                       TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             };
-            if (box.IsHandleCreated) SetWindowTheme(box.Handle, "DarkMode_CFD", null);
-            else box.HandleCreated += (s, e) => SetWindowTheme(((Control)s).Handle, "DarkMode_CFD", null);
+            if (box.IsHandleCreated) DarkWindow(box.Handle, "DarkMode_CFD");
+            else box.HandleCreated += (s, e) => DarkWindow(((Control)s).Handle, "DarkMode_CFD");
+        }
+
+        // The DarkMode_* themes draw a native part (the combo arrow) dark only for a window that
+        // is allowed dark mode: uxtheme #133 AllowDarkModeForWindow (Windows 10 1809+).
+        [DllImport("uxtheme.dll", EntryPoint = "#133")] static extern bool AllowDarkModeForWindow(IntPtr hwnd, bool allow);
+
+        static void DarkWindow(IntPtr hwnd, string theme)
+        {
+            try { AllowDarkModeForWindow(hwnd, true); } catch (Exception) { }
+            SetWindowTheme(hwnd, theme, null);
         }
 
         // Menus and status bars: dark colors through the professional renderer.
@@ -221,6 +233,138 @@ namespace DrvInstaller
                 TextRenderer.DrawText(e.Graphics, e.SubItem.Text, item.Font ?? list.Font, Rectangle.Inflate(text, -3, 0), color,
                                       TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping);
             };
+        }
+    
+        // Native menus (text box right-click), tooltips and edit boxes follow the app's mode:
+        // force it dark. uxtheme #135 SetPreferredAppMode (Windows 10 1903+; on 1809 the same
+        // ordinal is AllowDarkModeForApp, where 2 = true); older Windows has neither, so ignore.
+        [DllImport("uxtheme.dll", EntryPoint = "#135")] static extern int SetPreferredAppMode(int mode);
+        [DllImport("uxtheme.dll", EntryPoint = "#136")] static extern void FlushMenuThemes();
+
+        public static void AppMode()
+        {
+            try { SetPreferredAppMode(2 /* ForceDark */); FlushMenuThemes(); } catch (Exception) { }
+        }
+
+        // A message box in the theme (the system one stays light). Buttons: OK, OKCancel, YesNo;
+        // the first is the accent, defaultButton picks which has the focus.
+        public static DialogResult Message(IWin32Window owner, string text, string caption, MessageBoxButtons buttons = MessageBoxButtons.OK,
+                                           MessageBoxIcon icon = MessageBoxIcon.None, MessageBoxDefaultButton defaultButton = MessageBoxDefaultButton.Button1)
+        {
+            var ownerForm = owner as Control;
+            float k = (ownerForm != null ? ownerForm.DeviceDpi : 96) / 96f;
+            using (var f = new Form
+            {
+                Text = caption, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
+                StartPosition = owner != null ? FormStartPosition.CenterParent : FormStartPosition.CenterScreen, AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink, Font = SystemFonts.MessageBoxFont, Padding = new Padding((int)(16 * k)),
+            })
+            {
+                var grid = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Fill };
+                Icon sys = icon == MessageBoxIcon.Warning ? SystemIcons.Warning : icon == MessageBoxIcon.Error ? SystemIcons.Error
+                         : icon == MessageBoxIcon.Question ? SystemIcons.Question : icon == MessageBoxIcon.Information ? SystemIcons.Information : null;
+                if (sys != null) grid.Controls.Add(new PictureBox { Image = sys.ToBitmap(), SizeMode = PictureBoxSizeMode.AutoSize, Margin = new Padding(0, 0, (int)(12 * k), 0) }, 0, 0);
+                grid.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size((int)(460 * k), 0), Margin = new Padding(0, 4, 0, (int)(16 * k)) }, 1, 0);
+                var row = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, Margin = new Padding(0) };
+                var results = buttons == MessageBoxButtons.YesNo ? new[] { DialogResult.Yes, DialogResult.No }
+                            : buttons == MessageBoxButtons.OKCancel ? new[] { DialogResult.OK, DialogResult.Cancel } : new[] { DialogResult.OK };
+                var labels = buttons == MessageBoxButtons.YesNo ? new[] { "예", "아니요" } : new[] { "확인", "취소" };
+                var made = results.Select((r, i) => new Button { Text = labels[i], DialogResult = r, AutoSize = true, MinimumSize = new Size((int)(84 * k), 0), Tag = i == 0 ? AccentTag : null }).ToArray();
+                foreach (var b in made.Reverse()) row.Controls.Add(b);
+                grid.Controls.Add(row, 0, 1);
+                grid.SetColumnSpan(row, 2);
+                f.Controls.Add(grid);
+                f.AcceptButton = made[0];
+                f.CancelButton = made[made.Length - 1];
+                int focus = defaultButton == MessageBoxDefaultButton.Button2 && made.Length > 1 ? 1 : 0;
+                f.Shown += delegate { made[focus].Focus(); };
+                if (icon == MessageBoxIcon.Warning || icon == MessageBoxIcon.Error) System.Media.SystemSounds.Exclamation.Play();
+                Apply(f);
+                return f.ShowDialog(owner);
+            }
+        }
+
+        // The Explorer folder picker (dark with Windows' dark mode); FolderBrowserDialog in .NET
+        // Framework is the old tree dialog that stays light. Null when cancelled.
+        public static string PickFolder(IWin32Window owner, string title, string start)
+        {
+            var dlg = (IFileDialog)new FileOpenDialogCom();
+            try
+            {
+                uint options;
+                dlg.GetOptions(out options);
+                dlg.SetOptions(options | 0x20 /* PICKFOLDERS */ | 0x40 /* FORCEFILESYSTEM */ | 0x800 /* PATHMUSTEXIST */);
+                if (!string.IsNullOrEmpty(title)) dlg.SetTitle(title);
+                IShellItem folder;
+                if (!string.IsNullOrEmpty(start) && System.IO.Directory.Exists(start)
+                    && SHCreateItemFromParsingName(start, IntPtr.Zero, typeof(IShellItem).GUID, out folder) == 0)
+                    dlg.SetFolder(folder);
+                if (dlg.Show(owner != null ? owner.Handle : IntPtr.Zero) != 0) return null;   // cancelled
+                IShellItem result;
+                dlg.GetResult(out result);
+                string path;
+                result.GetDisplayName(0x80058000 /* SIGDN_FILESYSPATH */, out path);
+                return path;
+            }
+            finally { Marshal.ReleaseComObject(dlg); }
+        }
+
+        [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")] class FileOpenDialogCom { }
+
+        [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IFileDialog
+        {
+            [PreserveSig] int Show(IntPtr parent);
+            void SetFileTypes(uint count, IntPtr specs);
+            void SetFileTypeIndex(uint index);
+            void GetFileTypeIndex(out uint index);
+            void Advise(IntPtr sink, out uint cookie);
+            void Unadvise(uint cookie);
+            void SetOptions(uint options);
+            void GetOptions(out uint options);
+            void SetDefaultFolder(IShellItem item);
+            void SetFolder(IShellItem item);
+            void GetFolder(out IShellItem item);
+            void GetCurrentSelection(out IShellItem item);
+            void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string name);
+            void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+            void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
+            void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string text);
+            void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string label);
+            void GetResult(out IShellItem item);
+        }
+
+        [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IShellItem
+        {
+            void BindToHandler(IntPtr bc, ref Guid handler, ref Guid riid, out IntPtr ppv);
+            void GetParent(out IShellItem parent);
+            void GetDisplayName(uint sigdn, [MarshalAs(UnmanagedType.LPWStr)] out string name);
+            void GetAttributes(uint mask, out uint attributes);
+            void Compare(IShellItem other, uint hint, out int order);
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        static extern int SHCreateItemFromParsingName(string path, IntPtr bc, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, out IShellItem item);
+    }
+
+    // A CheckedListBox whose items (box and text) are drawn for the dark theme; the base class
+    // draws the system's light check glyph whatever the colors.
+    sealed class DarkCheckedListBox : CheckedListBox
+    {
+        static ImageList _checks;
+
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= Items.Count) return;
+            if (_checks == null) _checks = Dark.CheckImages((int)(16 * DeviceDpi / 96f));
+            bool selected = (e.State & DrawItemState.Selected) != 0;
+            using (var back = new SolidBrush(selected ? Dark.Selected : BackColor)) e.Graphics.FillRectangle(back, e.Bounds);
+            var img = _checks.Images[GetItemChecked(e.Index) ? 1 : 0];
+            e.Graphics.DrawImage(img, e.Bounds.Left + 1, e.Bounds.Top + (e.Bounds.Height - img.Height) / 2);
+            var text = new Rectangle(e.Bounds.Left + img.Width + 4, e.Bounds.Top, e.Bounds.Width - img.Width - 4, e.Bounds.Height);
+            TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font, text, Dark.Text,
+                                  TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
     }
 }

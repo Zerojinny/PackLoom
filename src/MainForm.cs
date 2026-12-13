@@ -21,6 +21,7 @@ namespace DrvInstaller
         {
             SetProcessDPIAware();
             Application.EnableVisualStyles();
+            Dark.AppMode();
             Application.SetCompatibleTextRenderingDefault(false);
             try { DriverService.LoadSettings(DriverService.SettingsFile); } catch (Exception) { }   // unreadable settings = defaults
             Application.Run(new MainForm(args.Length > 0 ? args[0] : ""));
@@ -275,14 +276,14 @@ namespace DrvInstaller
                 infs = _ticked.Select(d => _choices[d].Inf.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 if (infs.Count == 0)
                 {
-                    MessageBox.Show(this, "체크한 장치가 없습니다. 설치할 장치를 체크하세요.", "드라이버 설치",
+                    Dark.Message(this, "체크한 장치가 없습니다. 설치할 장치를 체크하세요.", "드라이버 설치",
                                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
                 question = string.Format("체크한 장치 {0}개에 드라이버(INF {1}개)를 설치합니다.\n\n{2}\n\n계속할까요?",
                                          _ticked.Count, infs.Count, string.Join("\n", infs.Take(15)) + (infs.Count > 15 ? "\n..." : ""));
             }
-            if (MessageBox.Show(this, question, "드라이버 설치", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            if (Dark.Message(this, question, "드라이버 설치", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return;
 
             SetBusy(true, "설치 중... (큰 드라이버 팩은 몇 분 걸릴 수 있습니다)");
@@ -400,8 +401,8 @@ namespace DrvInstaller
                 Button folder = new Button(), file = new Button(), outFolder = new Button(), ok = new Button(), cancel = new Button();
                 Setup(folder, "폴더...", () =>
                 {
-                    using (var f = new FolderBrowserDialog { Description = "색인할 드라이버 폴더 (안의 .zip/.7z/.wim 모두)", SelectedPath = DriverService.BrowseStart(srcBox.Text) })
-                        if (f.ShowDialog(dlg) == DialogResult.OK) srcBox.Text = f.SelectedPath;
+                    var picked = Dark.PickFolder(dlg, "색인할 드라이버 폴더 (안의 .zip/.7z/.wim 모두)", DriverService.BrowseStart(srcBox.Text));
+                    if (picked != null) srcBox.Text = picked;
                 });
                 Setup(file, "파일...", () =>
                 {
@@ -410,8 +411,8 @@ namespace DrvInstaller
                 });
                 Setup(outFolder, "폴더...", () =>
                 {
-                    using (var f = new FolderBrowserDialog { Description = "색인을 저장할 폴더", ShowNewFolderButton = true, SelectedPath = DriverService.BrowseStart(outBox.Text) })
-                        if (f.ShowDialog(dlg) == DialogResult.OK) outBox.Text = f.SelectedPath;
+                    var picked = Dark.PickFolder(dlg, "색인을 저장할 폴더", DriverService.BrowseStart(outBox.Text));
+                    if (picked != null) outBox.Text = picked;
                 });
                 Setup(ok, "만들기", () => { });
                 Setup(cancel, "취소", () => { });
@@ -446,7 +447,7 @@ namespace DrvInstaller
                     src = srcBox.Text.Trim().Trim('"');
                     outDir = outBox.Text.Trim().Trim('"');
                     if (src.Length > 0 && DriverService.SourceExists(src) && outDir.Length > 0) return true;
-                    MessageBox.Show(dlg, "색인할 폴더나 팩 파일, 저장할 폴더를 고르세요.", "색인 만들기", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    Dark.Message(dlg, "색인할 폴더나 팩 파일, 저장할 폴더를 고르세요.", "색인 만들기", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 return false;
             }
@@ -477,8 +478,8 @@ namespace DrvInstaller
                 Button browse = new Button(), ok = new Button(), cancel = new Button();
                 Setup(browse, "폴더...", () =>
                 {
-                    using (var f = new FolderBrowserDialog { Description = "SDIO 색인(*.bin)이 있는 폴더", SelectedPath = DriverService.BrowseStart(folderBox.Text) })
-                        if (f.ShowDialog(dlg) == DialogResult.OK) { folderBox.Text = f.SelectedPath; radios[2].Checked = true; }
+                    var picked = Dark.PickFolder(dlg, "SDIO 색인(*.bin)이 있는 폴더", DriverService.BrowseStart(folderBox.Text));
+                    if (picked != null) { folderBox.Text = picked; radios[2].Checked = true; }
                 });
                 folderBox.TextChanged += delegate { if (folderBox.Focused) radios[2].Checked = true; };
                 Setup(ok, "확인", () => { });
@@ -514,7 +515,7 @@ namespace DrvInstaller
                     string folder = folderBox.Text.Trim().Trim('"');
                     if (place == DriverService.SdioIndexPlace.Folder && !Directory.Exists(folder))
                     {
-                        MessageBox.Show(dlg, "SDIO 색인 폴더가 없습니다: " + folder, "SDIO 색인 위치", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        Dark.Message(dlg, "SDIO 색인 폴더가 없습니다: " + folder, "SDIO 색인 위치", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         continue;
                     }
                     DriverService.SdioPlace = place;
@@ -558,8 +559,8 @@ namespace DrvInstaller
 
         void BrowseFolder()
         {
-            using (var dlg = new FolderBrowserDialog { Description = "드라이버(.inf)가 들어 있는 폴더를 고르세요", SelectedPath = DriverService.BrowseStart(_source.Text) })
-                if (dlg.ShowDialog(this) == DialogResult.OK) { _source.Text = dlg.SelectedPath; DriverService.RememberSource(dlg.SelectedPath); }
+            var picked = Dark.PickFolder(this, "드라이버(.inf)가 들어 있는 폴더를 고르세요", DriverService.BrowseStart(_source.Text));
+            if (picked != null) { _source.Text = picked; DriverService.RememberSource(picked); }
         }
 
         void BrowseFile()
@@ -643,7 +644,7 @@ namespace DrvInstaller
             string src = _source.Text.Trim().Trim('"');
             if (src.Length == 0 || !DriverService.SourceExists(src))
             {
-                MessageBox.Show(this, "드라이버 폴더나 드라이버 팩 파일(.zip/.7z/.wim)을 먼저 고르세요.\n창에 끌어다 놓아도 됩니다.\n"
+                Dark.Message(this, "드라이버 폴더나 드라이버 팩 파일(.zip/.7z/.wim)을 먼저 고르세요.\n창에 끌어다 놓아도 됩니다.\n"
                                     + "WIM의 다른 이미지는 경로 뒤에 :2 처럼 번호를 붙입니다.",
                                 "소스 없음", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return null;

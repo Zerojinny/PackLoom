@@ -29,7 +29,7 @@ namespace DrvInstaller
         readonly TextBox _source = new TextBox();
         readonly Button _browseFolder = new Button(), _browseFile = new Button(), _load = new Button();
         readonly ListView _list = new ListView();
-        readonly CheckedListBox[] _groups = GroupNames.Select(n => new CheckedListBox { CheckOnClick = true, IntegralHeight = false, Dock = DockStyle.Fill }).ToArray();
+        readonly DarkCheckedListBox[] _groups = GroupNames.Select(n => new DarkCheckedListBox { CheckOnClick = true, IntegralHeight = false, Dock = DockStyle.Fill }).ToArray();
         readonly Button _pickPcs = new Button();
         readonly ComboBox _pickMode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };   // order = PickMode
         readonly Button _all = new Button(), _none = new Button(), _expand = new Button(), _collapse = new Button(), _clearFilter = new Button(), _make = new Button();
@@ -80,8 +80,8 @@ namespace DrvInstaller
             top.Controls.Add(_source, 1, 0);
             Setup(_browseFolder, "폴더...", () =>
             {
-                using (var f = new FolderBrowserDialog { Description = "드라이버 폴더 (안의 .zip/.7z/.wim 포함)", SelectedPath = DriverService.BrowseStart(_source.Text) })
-                    if (f.ShowDialog(this) == DialogResult.OK) { _source.Text = f.SelectedPath; LoadList(); }
+                var picked = Dark.PickFolder(this, "드라이버 폴더 (안의 .zip/.7z/.wim 포함)", DriverService.BrowseStart(_source.Text));
+                if (picked != null) { _source.Text = picked; LoadList(); }
             });
             Setup(_browseFile, "팩 파일...", () =>
             {
@@ -283,7 +283,7 @@ namespace DrvInstaller
             string src = _source.Text.Trim().Trim('"');
             if (!DriverService.SourceExists(src))
             {
-                MessageBox.Show(this, "드라이버 폴더나 팩 파일(.zip/.7z/.wim)을 고르세요.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Dark.Message(this, "드라이버 폴더나 팩 파일(.zip/.7z/.wim)을 고르세요.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             SetBusy(true, "INF 목록 읽는 중...");
@@ -325,7 +325,7 @@ namespace DrvInstaller
         // files == null: ask for them.
         async void PickForPcs(string[] files)
         {
-            if (_rows.Count == 0) { MessageBox.Show(this, "먼저 드라이버 목록을 읽으세요.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (_rows.Count == 0) { Dark.Message(this, "먼저 드라이버 목록을 읽으세요.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
             if (files == null)
                 using (var dlg = new OpenFileDialog
                 {
@@ -392,12 +392,9 @@ namespace DrvInstaller
 
         string PickFolder(string description)
         {
-            using (var f = new FolderBrowserDialog { Description = description, SelectedPath = DriverService.LastListFolder })
-            {
-                if (f.ShowDialog(this) != DialogResult.OK) return null;
-                DriverService.RememberListFolder(f.SelectedPath);
-                return f.SelectedPath;
-            }
+            var picked = Dark.PickFolder(this, description, DriverService.LastListFolder);
+            if (picked != null) DriverService.RememberListFolder(picked);
+            return picked;
         }
 
         // One list per Windows and model, written to <folder>\merged (not read back by the folder pick).
@@ -569,7 +566,7 @@ namespace DrvInstaller
         async void Make()
         {
             var picked = Ticked();
-            if (picked.Count == 0) { MessageBox.Show(this, "드라이버를 하나 이상 체크하세요.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (picked.Count == 0) { Dark.Message(this, "드라이버를 하나 이상 체크하세요.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
             string ext = ((string)_format.SelectedItem).Split(' ')[0], src = _loadedSource;
             int mode = _split.SelectedIndex;
             string file;
@@ -590,7 +587,7 @@ namespace DrvInstaller
             if (mode != 0)
             {
                 var existing = jobs.Keys.Where(File.Exists).ToList();
-                if (existing.Count > 0 && MessageBox.Show(this, string.Format("이미 있는 파일 {0}개를 덮어씁니다:\n{1}", existing.Count,
+                if (existing.Count > 0 && Dark.Message(this, string.Format("이미 있는 파일 {0}개를 덮어씁니다:\n{1}", existing.Count,
                         string.Join("\n", existing.Take(10).Select(Path.GetFileName))), Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK)
                     return;
             }
