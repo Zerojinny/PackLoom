@@ -15,8 +15,14 @@ if errorlevel 1 (echo BUILD FAILED: drvinst.exe & exit /b 1)
   src\DriverService.cs src\DriverPack.cs src\MainForm.cs src\PackForm.cs src\ListsForm.cs src\Theme.cs
 if errorlevel 1 (echo BUILD FAILED: drvinst-gui.exe & exit /b 1)
 
+rem drvsetup.exe: the same install window without the tools menu (MainForm also holds GuiProgram.Main).
+"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /main:DrvInstaller.SetupProgram /out:bin\drvsetup.exe %REFS% ^
+  /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
+  src\DriverService.cs src\DriverPack.cs src\MainForm.cs src\PackForm.cs src\ListsForm.cs src\Theme.cs src\SetupProgram.cs
+if errorlevel 1 (echo BUILD FAILED: drvsetup.exe & exit /b 1)
+
 "%CSC%" /nologo /codepage:65001 /target:exe /platform:anycpu /out:bin\drvcollect.exe %REFS% ^
   src\DriverService.cs src\DriverPack.cs src\Collect.cs
 if errorlevel 1 (echo BUILD FAILED: drvcollect.exe & exit /b 1)
 
-echo BUILD OK: bin\drvinst.exe, bin\drvinst-gui.exe, bin\drvcollect.exe
+echo BUILD OK: bin\drvinst.exe, bin\drvinst-gui.exe, bin\drvsetup.exe, bin\drvcollect.exe

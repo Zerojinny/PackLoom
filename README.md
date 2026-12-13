@@ -12,10 +12,12 @@
 ```
 build.cmd
 ```
-→ `bin\drvinst.exe`(CLI)와 `bin\drvinst-gui.exe`(GUI) 생성. PowerShell에서는 `cmd /c .\build.cmd`.
+→ `bin\drvinst.exe`(CLI), `bin\drvinst-gui.exe`(GUI), `bin\drvsetup.exe`(설치 전용 GUI), `bin\drvcollect.exe`(장치 목록 수집) 생성. PowerShell에서는 `cmd /c .\build.cmd`.
 (Git Bash의 `cmd //c build.cmd`는 동작하지 않는다.)
 
 ## GUI (`drvinst-gui.exe`)
+- **설치 전용 `drvsetup.exe`**: 같은 설치 화면(소스, 장치 검색, 미리보기, 설치, 관리자로 다시 실행)만 있고 **도구 ▾**(색인, SDIO 색인 위치, 드라이버팩, 장치 목록)는 없다.
+  설치만 할 PC에 이것만 가져가면 된다(.7z/.wim 소스는 7-Zip 필요, 설정은 옆의 drvinst.ini를 같이 읽음). 실행 인수로 소스를 줘도 된다.
 - 창 배치(UI 시안 F): 위에 소스 경로·**폴더... / 파일...**·**도구 ▾**(색인 만들기, SDIO 색인 위치, 드라이버팩 만들기, 장치 목록 저장·관리)·**찾기**(장치 이름, 하드웨어 ID),
   왼쪽에 보여 줄 장치(설치할 장치 / 문제 장치 / 모든 장치 / 장치 종류별, 개수; 문제 장치가 있으면 빨갛게)와 **장치 다시 검색**,
   가운데 장치 목록, 오른쪽에 고른 장치(지금 드라이버, 고른 드라이버, **왜 이것인가**, 하드웨어 ID)와 로그, 아래에 상태·전체 추출·미리보기·설치.

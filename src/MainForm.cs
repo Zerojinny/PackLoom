@@ -17,14 +17,17 @@ namespace DrvInstaller
         static extern bool SetProcessDPIAware();
 
         [STAThread]
-        static void Main(string[] args)
+        static void Main(string[] args) { Start(args, false); }
+
+        // Also drvsetup.exe's start (SetupProgram): installOnly leaves out the tools menu.
+        internal static void Start(string[] args, bool installOnly)
         {
             SetProcessDPIAware();
             Application.EnableVisualStyles();
             Dark.AppMode();
             Application.SetCompatibleTextRenderingDefault(false);
             try { DriverService.LoadSettings(DriverService.SettingsFile); } catch (Exception) { }   // unreadable settings = defaults
-            Application.Run(new MainForm(args.Length > 0 ? args[0] : ""));
+            Application.Run(new MainForm(args.Length > 0 ? args[0] : "", installOnly));
         }
     }
 
@@ -61,7 +64,7 @@ namespace DrvInstaller
         string _previewedSource;   // the source _choices came from
         bool _filling;             // FillDevices sets Checked itself: don't treat that as the user's click
 
-        public MainForm(string initialSource)
+        public MainForm(string initialSource, bool installOnly = false)
         {
             Text = "drvinst - 드라이버 설치" + (_admin ? " (관리자)" : "");
             Font = SystemFonts.MessageBoxFont;
@@ -95,6 +98,7 @@ namespace DrvInstaller
             top.Controls.Add(_browseFolder, 3, 0);
             top.Controls.Add(_browseFile, 4, 0);
             top.Controls.Add(_toolsBtn, 5, 0);
+            _toolsBtn.Visible = !installOnly;   // drvsetup.exe: scan, preview and install only
             top.Controls.Add(new Label { Text = "찾기", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted, Margin = new Padding(16, 3, 3, 3) }, 6, 0);
             top.Controls.Add(_search, 7, 0);
 
