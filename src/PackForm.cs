@@ -280,11 +280,12 @@ namespace DrvInstaller
                 using (var dlg = new OpenFileDialog
                 {
                     Title = "PC 장치 목록 (여러 개 고를 수 있음)", Multiselect = true,
-                    Filter = string.Format("장치 목록 (*{0})|*{0}", DriverService.DeviceListExt),
+                    Filter = string.Format("장치 목록 (*{0})|*{0}", DriverService.DeviceListExt), InitialDirectory = DriverService.LastListFolder,
                 })
                 {
                     if (dlg.ShowDialog(this) != DialogResult.OK) return;
                     files = dlg.FileNames;
+                    DriverService.RememberListFolder(files[0]);
                 }
             if (files.Length == 0) { Log("장치 목록 파일(*" + DriverService.DeviceListExt + ")이 없습니다."); return; }
             var mode = (PickMode)_pickMode.SelectedIndex;
@@ -319,8 +320,12 @@ namespace DrvInstaller
 
         string PickFolder(string description)
         {
-            using (var f = new FolderBrowserDialog { Description = description })
-                return f.ShowDialog(this) == DialogResult.OK ? f.SelectedPath : null;
+            using (var f = new FolderBrowserDialog { Description = description, SelectedPath = DriverService.LastListFolder })
+            {
+                if (f.ShowDialog(this) != DialogResult.OK) return null;
+                DriverService.RememberListFolder(f.SelectedPath);
+                return f.SelectedPath;
+            }
         }
 
         // One list per Windows and model, written to <folder>\merged (not read back by the folder pick).

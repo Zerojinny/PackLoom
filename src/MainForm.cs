@@ -327,11 +327,12 @@ namespace DrvInstaller
             using (var dlg = new SaveFileDialog
             {
                 Title = "이 PC 장치 목록 저장", FileName = Environment.MachineName + DriverService.DeviceListExt,
-                Filter = string.Format("장치 목록 (*{0})|*{0}", DriverService.DeviceListExt),
+                Filter = string.Format("장치 목록 (*{0})|*{0}", DriverService.DeviceListExt), InitialDirectory = DriverService.LastListFolder,
             })
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 file = dlg.FileName;
+                DriverService.RememberListFolder(file);
             }
             SetBusy(true, "장치 목록 저장 중...");
             try
@@ -396,17 +397,17 @@ namespace DrvInstaller
                 Button folder = new Button(), file = new Button(), outFolder = new Button(), ok = new Button(), cancel = new Button();
                 Setup(folder, "폴더...", () =>
                 {
-                    using (var f = new FolderBrowserDialog { Description = "색인할 드라이버 폴더 (안의 .zip/.7z/.wim 모두)" })
+                    using (var f = new FolderBrowserDialog { Description = "색인할 드라이버 폴더 (안의 .zip/.7z/.wim 모두)", SelectedPath = DriverService.BrowseStart(srcBox.Text) })
                         if (f.ShowDialog(dlg) == DialogResult.OK) srcBox.Text = f.SelectedPath;
                 });
                 Setup(file, "파일...", () =>
                 {
-                    using (var f = new OpenFileDialog { Title = "색인할 드라이버 팩", Filter = "드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim" })
+                    using (var f = new OpenFileDialog { Title = "색인할 드라이버 팩", Filter = "드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim", InitialDirectory = DriverService.BrowseStart(srcBox.Text) })
                         if (f.ShowDialog(dlg) == DialogResult.OK) srcBox.Text = f.FileName;
                 });
                 Setup(outFolder, "폴더...", () =>
                 {
-                    using (var f = new FolderBrowserDialog { Description = "색인을 저장할 폴더", ShowNewFolderButton = true })
+                    using (var f = new FolderBrowserDialog { Description = "색인을 저장할 폴더", ShowNewFolderButton = true, SelectedPath = DriverService.BrowseStart(outBox.Text) })
                         if (f.ShowDialog(dlg) == DialogResult.OK) outBox.Text = f.SelectedPath;
                 });
                 Setup(ok, "만들기", () => { });
@@ -472,7 +473,7 @@ namespace DrvInstaller
                 Button browse = new Button(), ok = new Button(), cancel = new Button();
                 Setup(browse, "폴더...", () =>
                 {
-                    using (var f = new FolderBrowserDialog { Description = "SDIO 색인(*.bin)이 있는 폴더" })
+                    using (var f = new FolderBrowserDialog { Description = "SDIO 색인(*.bin)이 있는 폴더", SelectedPath = DriverService.BrowseStart(folderBox.Text) })
                         if (f.ShowDialog(dlg) == DialogResult.OK) { folderBox.Text = f.SelectedPath; radios[2].Checked = true; }
                 });
                 folderBox.TextChanged += delegate { if (folderBox.Focused) radios[2].Checked = true; };

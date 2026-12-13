@@ -1081,12 +1081,13 @@ namespace DrvInstaller
                 if (key.Equals("SdioIndex", StringComparison.OrdinalIgnoreCase) && Enum.TryParse(value, true, out place)) SdioPlace = place;
                 if (key.Equals("SdioIndexFolder", StringComparison.OrdinalIgnoreCase)) SdioIndexFolder = value;
                 if (key.Equals("LastSource", StringComparison.OrdinalIgnoreCase)) LastSource = value;
+                if (key.Equals("LastListFolder", StringComparison.OrdinalIgnoreCase)) LastListFolder = value;
             }
         }
 
         public static void SaveSettings(string file)
         {
-            File.WriteAllLines(file, new[] { "SdioIndex=" + SdioPlace, "SdioIndexFolder=" + SdioIndexFolder, "LastSource=" + LastSource },
+            File.WriteAllLines(file, new[] { "SdioIndex=" + SdioPlace, "SdioIndexFolder=" + SdioIndexFolder, "LastSource=" + LastSource, "LastListFolder=" + LastListFolder },
                                new UTF8Encoding(false));
         }
 
@@ -1098,6 +1099,17 @@ namespace DrvInstaller
             if (string.Equals(LastSource, source, StringComparison.OrdinalIgnoreCase)) return;
             LastSource = source;
             try { SaveSettings(SettingsFile); } catch (Exception) { }   // read-only exe folder: remembered for this run only
+        }
+
+        // The folder of device lists (.drvlist) opened or saved last; every device list dialog starts there.
+        public static string LastListFolder = "";
+
+        public static void RememberListFolder(string path)
+        {
+            string dir = Directory.Exists(path) ? path : Path.GetDirectoryName(path);
+            if (string.IsNullOrEmpty(dir) || string.Equals(LastListFolder, dir, StringComparison.OrdinalIgnoreCase)) return;
+            LastListFolder = dir;
+            try { SaveSettings(SettingsFile); } catch (Exception) { }
         }
 
         // Where a browse dialog starts: the source itself if it is a folder, else its folder.

@@ -14,7 +14,7 @@ namespace DrvInstaller
     {
         readonly TextBox _folder = new TextBox();
         readonly ListView _files = new ListView(), _devices = new ListView();
-        readonly Button _browse = new Button(), _refresh = new Button(), _delete = new Button(), _merge = new Button(), _pick = new Button();
+        readonly Button _browse = new Button(), _refresh = new Button(), _delete = new Button(), _rename = new Button(), _merge = new Button(), _pick = new Button();
         readonly TextBox _log = new TextBox();
         readonly Func<PackForm> _openPack;
         Dictionary<string, PcDevices> _loaded = new Dictionary<string, PcDevices>(StringComparer.OrdinalIgnoreCase);
@@ -39,7 +39,7 @@ namespace DrvInstaller
             top.Controls.Add(_folder, 1, 0);
             Setup(_browse, "폴더...", () =>
             {
-                using (var f = new FolderBrowserDialog { Description = "PC 장치 목록(*" + DriverService.DeviceListExt + ") 폴더" })
+                using (var f = new FolderBrowserDialog { Description = "PC 장치 목록(*" + DriverService.DeviceListExt + ") 폴더", SelectedPath = _folder.Text })
                     if (f.ShowDialog(this) == DialogResult.OK) { _folder.Text = f.SelectedPath; Reload(); }
             });
             Setup(_refresh, "새로 고침", Reload);
@@ -48,10 +48,13 @@ namespace DrvInstaller
 
             Columns(_files, k, "파일", 230, "PC", 160, "Windows", 150, "사양 키", 140, "장치", 50, "수정 시각", 130);
             _files.MultiSelect = true;
+            _files.LabelEdit = true;
+            _files.AfterLabelEdit += (s, e) => { e.CancelEdit = true; if (e.Label != null) Rename(_files.Items[e.Item], e.Label); };
             _files.SelectedIndexChanged += delegate { ShowDevices(); };
             _files.KeyDown += (s, e) =>
             {
                 if (e.KeyCode == Keys.Delete) Delete();
+                else if (e.KeyCode == Keys.F2) StartRename();
                 else if (e.KeyCode == Keys.A && e.Control) foreach (ListViewItem i in _files.Items) i.Selected = true;
             };
             Columns(_devices, k, "장치", 260, "드라이버 INF", 110, "날짜", 80, "버전", 110, "오류", 40, "하드웨어 ID", 360);
@@ -64,7 +67,8 @@ namespace DrvInstaller
             Setup(_pick, "선택한 목록으로 드라이버팩 고르기", Pick);
             Setup(_merge, "선택한 목록 병합해 저장", Merge);
             Setup(_delete, "선택한 목록 삭제", Delete);
-            actions.Controls.AddRange(new Control[] { _pick, _merge, _delete });
+            Setup(_rename, "이름 바꾸기 (F2)", StartRename);
+            actions.Controls.AddRange(new Control[] { _pick, _merge, _rename, _delete });
 
             _log.Multiline = true; _log.ReadOnly = true; _log.ScrollBars = ScrollBars.Vertical;
             _log.Dock = DockStyle.Fill; _log.Height = (int)(90 * k);
@@ -79,6 +83,32 @@ namespace DrvInstaller
             layout.Controls.Add(actions, 0, 2);
             layout.Controls.Add(_log, 0, 3);
             Controls.Add(layout);
+
+            _folder.Text = DriverService.LastListFolder;
+            Shown += delegate { if (Directory.Exists(_folder.Text)) Reload(); };
+        }
+
+        void StartRename()
+        {
+            var item = _files.FocusedItem ?? (_files.SelectedItems.Count > 0 ? _files.SelectedItems[0] : null);
+            if (item != null) item.BeginEdit();
+        }
+
+        // The .drvlist extension is added if left out, so the folder pick still finds the file.
+        void Rename(ListViewItem item, string label)
+        {
+            string old = (string)item.Tag, ext = DriverService.DeviceListExt, name = label.Trim();
+            if (!name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) name += ext;
+            if (name.Length == ext.Length || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { Log("쓸 수 없는 이름입니다: " + label); return; }
+            string target = Path.Combine(Path.GetDirectoryName(old), name);
+            if (string.Equals(target, old, StringComparison.Ordinal)) return;
+            try { File.Move(old, target); }   // fails if another file has that name
+            catch (Exception ex) { Log("이름을 바꾸지 못함 " + Path.GetFileName(old) + ": " + ex.Message); return; }
+            PcDevices pc;
+            if (_loaded.TryGetValue(old, out pc)) { _loaded.Remove(old); _loaded[target] = pc; }
+            item.Tag = target;
+            BeginInvoke((Action)(() => item.Text = name));   // after the edit box closes, which keeps the old text
+            Log(string.Format("이름 바꿈: {0} -> {1}", Path.GetFileName(old), name));
         }
 
         static void Columns(ListView v, float k, params object[] nameWidth)
@@ -101,6 +131,7 @@ namespace DrvInstaller
         {
             string dir = _folder.Text.Trim().Trim('"');
             if (!Directory.Exists(dir)) { Log("폴더가 없습니다: " + dir); return; }
+            DriverService.RememberListFolder(dir);
             UseWaitCursor = true;
             var lines = new List<string>();
             var loaded = await Task.Run(() =>
