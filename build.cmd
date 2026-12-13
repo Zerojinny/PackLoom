@@ -12,7 +12,7 @@ if errorlevel 1 (echo BUILD FAILED: drvinst.exe & exit /b 1)
 
 "%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /out:bin\drvinst-gui.exe %REFS% ^
   /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
-  src\DriverService.cs src\DriverPack.cs src\MainForm.cs src\PackForm.cs
+  src\DriverService.cs src\DriverPack.cs src\MainForm.cs src\PackForm.cs src\ListsForm.cs
 if errorlevel 1 (echo BUILD FAILED: drvinst-gui.exe & exit /b 1)
 
 "%CSC%" /nologo /codepage:65001 /target:exe /platform:anycpu /out:bin\drvcollect.exe %REFS% ^

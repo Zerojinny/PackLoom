@@ -49,6 +49,7 @@ namespace DrvInstaller
         Font _bold;
         string _loadedSource;
         bool _filterQueued;
+        string[] _pendingPcs;   // device lists to pick from once the driver list is read
 
         public PackForm(string initialSource)
         {
@@ -260,6 +261,7 @@ namespace DrvInstaller
                 ApplyFilter();
                 Log(string.Format("{0}: INF {1}개", src, rows.Count));
                 SetBusy(false, "");
+                if (_pendingPcs != null) { var p = _pendingPcs; _pendingPcs = null; PickForPcs(p); }
             }
             catch (Exception ex)
             {
@@ -291,7 +293,7 @@ namespace DrvInstaller
             try
             {
                 var lines = new List<string>();
-                var pcs = await Task.Run(() => LoadLists(files, lines.Add));
+                var pcs = await Task.Run(() => DriverService.LoadDeviceLists(files, lines.Add));
                 var picked = await Task.Run(() => DriverService.PickForPcs(records, pcs, mode, lines.Add));
                 foreach (var l in lines) Log(l);
                 int added = picked.Count(i => !_ticked[i]);
@@ -306,14 +308,13 @@ namespace DrvInstaller
             SetBusy(false, "");
         }
 
-        // A broken or half-uploaded list is skipped, not fatal for the other 48.
-        static List<PcDevices> LoadLists(IEnumerable<string> files, Action<string> log)
+        // From the device list window: pick now, or once the driver list is read.
+        public void PickWhenLoaded(string[] files)
         {
-            var pcs = new List<PcDevices>();
-            foreach (var f in files)
-                try { pcs.Add(DriverService.LoadDeviceList(f)); }
-                catch (Exception ex) { log("건너뜀 " + Path.GetFileName(f) + ": " + ex.Message); }
-            return pcs;
+            if (_rows.Count > 0) { PickForPcs(files); return; }
+            _pendingPcs = files;
+            Log(string.Format("드라이버 목록을 읽으면 PC 장치 목록 {0}개로 고릅니다.", files.Length));
+            if (DriverService.SourceExists(_source.Text.Trim().Trim('"'))) LoadList();
         }
 
         string PickFolder(string description)
@@ -332,19 +333,7 @@ namespace DrvInstaller
             {
                 var lines = new List<string>();
                 var outDir = Path.Combine(dir, "merged");
-                var written = await Task.Run(() =>
-                {
-                    var pcs = LoadLists(DriverService.DeviceListFiles(dir), lines.Add);
-                    var merged = DriverService.MergeDeviceLists(pcs);
-                    if (merged.Count > 0) Directory.CreateDirectory(outDir);
-                    foreach (var m in merged)
-                    {
-                        var name = DriverService.MergedListName(m);
-                        DriverService.SaveDeviceList(Path.Combine(outDir, name), m);
-                        lines.Add(string.Format("{0}: PC {1}대, 장치 {2}개", name, m.Computer.Split(',').Length, m.Devices.Count));
-                    }
-                    return pcs.Count;
-                });
+                var written = await Task.Run(() => DriverService.MergeListFiles(DriverService.DeviceListFiles(dir), outDir, lines.Add));
                 foreach (var l in lines) Log(l);
                 Log(string.Format("목록 {0}개를 병합해 {1}에 저장했습니다.", written, outDir));
             }

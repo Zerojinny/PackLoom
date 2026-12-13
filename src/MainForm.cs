@@ -144,6 +144,7 @@ namespace DrvInstaller
             var toolsMenu = new ToolStripMenuItem("도구(&T)");
             toolsMenu.DropDownItems.Add("드라이버팩 만들기(&P)...", null, delegate { new PackForm(_source.Text.Trim().Trim('"')).Show(this); });
             toolsMenu.DropDownItems.Add("이 PC 장치 목록 저장(&D)...", null, delegate { SaveDeviceList(); });
+            toolsMenu.DropDownItems.Add("저장한 장치 목록 관리(&M)...", null, delegate { new ListsForm(OpenPack).Show(this); });
             _menu.Items.Add(toolsMenu);
             var settingsMenu = new ToolStripMenuItem("설정(&S)");
             settingsMenu.DropDownItems.Add("SDIO 색인 위치(&L)...", null, delegate { EditSdioIndexPlace(); });
@@ -311,6 +312,15 @@ namespace DrvInstaller
         // Save an INF index per pack of a folder or pack file; preview and install then read
         // the index instead of the pack. Only missing or outdated indexes are rebuilt.
         // This PC's devices with an oem*.inf driver or none, for the pack builder's "PC 목록으로 선택".
+        // The open driver pack window, or a new one on this window's source.
+        PackForm OpenPack()
+        {
+            var p = Application.OpenForms.OfType<PackForm>().FirstOrDefault();
+            if (p == null) { p = new PackForm(_source.Text.Trim().Trim('"')); p.Show(this); }
+            p.Activate();
+            return p;
+        }
+
         async void SaveDeviceList()
         {
             string file;

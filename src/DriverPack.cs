@@ -125,7 +125,32 @@ namespace DrvInstaller
                 : new List<string> { path };
         }
 
-        static IEnumerable<string> ComputersOf(PcDevices pc)
+        // A broken or half-uploaded list is skipped with a log line, not fatal for the others.
+        public static List<PcDevices> LoadDeviceLists(IEnumerable<string> files, Action<string> log)
+        {
+            var pcs = new List<PcDevices>();
+            foreach (var f in files)
+                try { pcs.Add(LoadDeviceList(f)); }
+                catch (Exception ex) { log("건너뜀 " + Path.GetFileName(f) + ": " + ex.Message); }
+            return pcs;
+        }
+
+        // Merges the lists into outDir (one file per Windows and model); returns how many were read.
+        public static int MergeListFiles(IEnumerable<string> files, string outDir, Action<string> log)
+        {
+            var pcs = LoadDeviceLists(files, log);
+            var merged = MergeDeviceLists(pcs);
+            if (merged.Count > 0) Directory.CreateDirectory(outDir);
+            foreach (var m in merged)
+            {
+                var name = MergedListName(m);
+                SaveDeviceList(Path.Combine(outDir, name), m);
+                log(string.Format("{0}: PC {1}대, 장치 {2}개", name, ComputersOf(m).Count(), m.Devices.Count));
+            }
+            return pcs.Count;
+        }
+
+        public static IEnumerable<string> ComputersOf(PcDevices pc)
         {
             return pc.Computer.Split(',').Select(n => n.Trim()).Where(n => n.Length > 0);
         }
