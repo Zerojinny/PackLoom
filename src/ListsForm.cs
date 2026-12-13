@@ -49,6 +49,7 @@ namespace DrvInstaller
 
             Columns(_files, k, "파일", 230, "PC", 160, "Windows", 150, "사양 키", 140, "장치", 50, "수정 시각", 130);
             _files.MultiSelect = true;
+            Dark.DrawHeader(_files);
             _files.LabelEdit = true;
             _files.AfterLabelEdit += (s, e) => { e.CancelEdit = true; if (e.Label != null) Rename(_files.Items[e.Item], e.Label); };
             _files.SelectedIndexChanged += delegate { ShowDevices(); };
@@ -65,6 +66,7 @@ namespace DrvInstaller
 
             var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
             Setup(_pick, "선택한 목록으로 드라이버팩 고르기", Pick);
+            _pick.Tag = Dark.AccentTag;
             Setup(_merge, "선택한 목록 병합해 저장", Merge);
             Setup(_delete, "선택한 목록 삭제", Delete);
             Setup(_rename, "이름 바꾸기 (F2)", StartRename);
@@ -83,6 +85,7 @@ namespace DrvInstaller
             layout.Controls.Add(actions, 0, 2);
             layout.Controls.Add(_log, 0, 3);
             Controls.Add(layout);
+            Dark.Apply(this);
 
             _folder.Text = DriverService.LastListFolder;
             Shown += delegate { if (Directory.Exists(_folder.Text)) Reload(); };
@@ -217,6 +220,7 @@ namespace DrvInstaller
 
         public DeviceTree(float k)
         {
+            Dark.DrawHeader(this);
             ListsForm.Columns(this, k, Title, 300, "드라이버 INF", 110, "날짜", 80, "버전", 110, "오류", 40, "하드웨어 ID", 360);
             MouseClick += (s, e) => { var hit = HitTest(e.Location).Item; if (hit != null && hit.Tag is string) Fold(hit); };
             KeyDown += (s, e) =>

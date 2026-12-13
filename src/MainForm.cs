@@ -79,6 +79,7 @@ namespace DrvInstaller
             _all.Margin = new Padding(3, 7, 12, 3);
             Setup(_preview, "미리보기 (설치 안 함)", Preview);
             Setup(_install, "설치", Install);
+            _install.Tag = Dark.AccentTag;
             Setup(_elevate, "관리자로 다시 실행", Elevate);
             _elevate.Visible = !_admin;
             _showAll.Text = "모든 장치 보기";
@@ -101,6 +102,7 @@ namespace DrvInstaller
             _devices.Columns.Add("판단", (int)(200 * k));
             _devices.Columns.Add("하드웨어 ID", (int)(420 * k));
             _devices.KeyDown += CopySelectedDevices;
+            Dark.DrawHeader(_devices);
             _devices.ItemCheck += (s, e) =>
             {
                 if (_filling) return;
@@ -116,7 +118,7 @@ namespace DrvInstaller
             _log.ScrollBars = ScrollBars.Both;
             _log.WordWrap = false;
             _log.Font = new Font("Consolas", Font.SizeInPoints);
-            _log.BackColor = SystemColors.Window;
+
 
             var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
             split.Panel1.Controls.Add(_devices);
@@ -154,6 +156,7 @@ namespace DrvInstaller
             Controls.Add(root);
             Controls.Add(statusStrip);
             Controls.Add(_menu);
+            Dark.Apply(this);
 
             // Drop a folder or archive anywhere on the window to use it as the source.
             foreach (var c in new Control[] { this, _source, _devices, _log })
@@ -434,6 +437,7 @@ namespace DrvInstaller
                 grid.Controls.Add(buttons, 0, 3);
                 grid.SetColumnSpan(buttons, 4);
                 dlg.Controls.Add(grid);
+                Dark.Apply(dlg);
                 dlg.ClientSize = new Size(dlg.ClientSize.Width, grid.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height);
 
                 src = outDir = null;
@@ -501,6 +505,7 @@ namespace DrvInstaller
                 grid.Controls.Add(buttons, 0, grid.RowCount);
                 grid.SetColumnSpan(buttons, 2);
                 dlg.Controls.Add(grid);
+                Dark.Apply(dlg);
                 dlg.ClientSize = new Size(dlg.ClientSize.Width, grid.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height);
 
                 while (dlg.ShowDialog(this) == DialogResult.OK)
@@ -606,9 +611,9 @@ namespace DrvInstaller
                     d.HardwareIds.Length > 0 ? d.HardwareIds[0] : d.DeviceId
                 }) { Tag = d, Checked = _ticked.Contains(d) };
                 if (has) item.ToolTipText = c.Reason;
-                if (d.HasProblem) item.ForeColor = Color.Firebrick;
-                else if (has && c.Install) item.ForeColor = Color.RoyalBlue;
-                else if (!has) item.ForeColor = SystemColors.GrayText;
+                if (d.HasProblem) item.ForeColor = Dark.Bad;
+                else if (has && c.Install) item.ForeColor = Dark.Info;
+                else if (!has) item.ForeColor = Dark.Muted;
                 _devices.Items.Add(item);
             }
             _devices.ShowItemToolTips = true;
