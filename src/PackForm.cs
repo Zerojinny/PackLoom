@@ -310,7 +310,7 @@ namespace DrvInstaller
                 var picked = await Task.Run(() => DriverService.PickForPcs(records, pcs, mode, lines.Add));
                 foreach (var l in lines) Log(l);
                 int added = picked.Count(i => !_ticked[i]);
-                foreach (int i in picked) { _ticked[i] = true; _open.Add(_rows[i].Class); }   // open their classes to show them
+                foreach (int i in picked) _ticked[i] = true;   // classes stay folded; their headers show the ticks
                 _pcDevices = DriverService.DistinctDevices(_pcDevices.Concat(pcs.SelectMany(p => p.Devices)));
                 bool guessed;
                 _pcClasses.UnionWith(_pcDevices.Select(d => DriverService.DeviceClass(d, out guessed)));
@@ -335,7 +335,8 @@ namespace DrvInstaller
             _pcTree.SetDevices(_pcDevices);
             _listSplit.Panel2Collapsed = true;
             _hideAbsent.Enabled = _clearPcs.Enabled = false;
-            ApplyFilter();
+            if (_hideAbsent.Checked) _hideAbsent.Checked = false;   // refilters
+            else ApplyFilter();
             Log("PC 장치 목록을 지웠습니다 (체크한 드라이버는 그대로).");
         }
 
