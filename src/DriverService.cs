@@ -1790,6 +1790,12 @@ namespace DrvInstaller
                 var selBack = LoadSelection(sel, out selSrc);
                 if (selSrc != @"D:\x y" || !selBack.SequenceEqual(new[] { "sub/pack.zip|good/g.inf", "a/b.inf" }))
                 { msg = "selftest FAIL: selection file read back " + selSrc + " [" + string.Join(", ", selBack) + "]"; return false; }
+                string sel2 = Path.Combine(root, "sel", "b" + SelectionExt);
+                SaveSelection(sel2, @"d:\X Y", new[] { "A/B.inf", "c/d.inf" });
+                List<string> selSrcs;
+                var selMerged = MergeSelections(new[] { sel, sel2 }, out selSrcs);
+                if (selSrcs.Count != 1 || !selMerged.SequenceEqual(new[] { "sub/pack.zip|good/g.inf", "a/b.inf", "c/d.inf" }))
+                { msg = "selftest FAIL: selection merge [" + string.Join(", ", selMerged) + "] sources " + string.Join(" | ", selSrcs); return false; }
 
                 // Our index: built for each pack (the broken one fails), then used instead of the
                 // pack with the same result, kept while fresh, and stale once the pack changes.

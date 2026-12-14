@@ -78,6 +78,22 @@ namespace DrvInstaller
             return lines.Skip(start).Where(l => l.Trim().Length > 0).ToList();
         }
 
+        // Several lists as one: every INF once, in first-seen order. sources = each list's source,
+        // distinct (paths are relative to it, so a caller decides what differing sources mean).
+        public static List<string> MergeSelections(IEnumerable<string> files, out List<string> sources)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var paths = new List<string>();
+            sources = new List<string>();
+            foreach (var f in files)
+            {
+                string src;
+                foreach (var p in LoadSelection(f, out src)) if (seen.Add(p)) paths.Add(p);
+                if (src.Length > 0 && !sources.Contains(src, StringComparer.OrdinalIgnoreCase)) sources.Add(src);
+            }
+            return paths;
+        }
+
         // The PC model: its built-in PCI and HD Audio devices (vendor/device/subsystem, revision
         // left out) and Windows arch + major.minor, order-free, over ALL its devices. Not the
         // collected list: which devices have a third-party driver, installed software components

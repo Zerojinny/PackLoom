@@ -134,6 +134,7 @@ namespace DrvInstaller
             _selMenu.Items.Add(new ToolStripSeparator());
             Dark.AddMenu(_selMenu, "파일로 내보내기...", ExportSelection);
             Dark.AddMenu(_selMenu, "파일에서 가져오기...", ImportSelection);
+            Dark.AddMenu(_selMenu, "여러 목록 병합...", MergeSelections);
             _selMenu.Opening += delegate { FillSavedMenu(); };
             Dark.MenuButton(_selBtn, _selMenu);
             _filterBtn.AutoSize = true;
@@ -1090,6 +1091,41 @@ namespace DrvInstaller
         {
             using (var dlg = new OpenFileDialog { Title = "드라이버 목록 가져오기", Filter = string.Format("드라이버 목록 (*{0})|*{0}", DriverService.SelectionExt) })
                 if (dlg.ShowDialog(this) == DialogResult.OK) OpenSelection(dlg.FileName, false);
+        }
+
+        // Several .drvsel files as one list (every INF once), saved by name in the selections folder.
+        void MergeSelections()
+        {
+            string[] files;
+            using (var dlg = new OpenFileDialog { Title = "병합할 드라이버 목록 (2개 이상)", Multiselect = true, InitialDirectory = DriverService.SelectionFolder,
+                                                 Filter = string.Format("드라이버 목록 (*{0})|*{0}", DriverService.SelectionExt) })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                files = dlg.FileNames;
+            }
+            if (files.Length < 2) { Dark.Message(this, "병합할 목록을 2개 이상 고르세요 (Ctrl 또는 Shift+클릭).", Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            List<string> paths, sources;
+            try { paths = DriverService.MergeSelections(files, out sources); }
+            catch (Exception ex) { Log("드라이버 목록을 병합하지 못했습니다: " + ex.Message); return; }
+            // INF paths are relative to the source: lists from other sources only fit if those hold the same packs.
+            if (sources.Count > 1 && Dark.Message(this, "목록들의 소스가 다릅니다:\n" + string.Join("\n", sources) + "\n\n첫 소스로 병합할까요?", Text,
+                                                  MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
+            var name = Dark.Ask(this, "드라이버 목록 병합", string.Format("목록 {0}개, INF {1}개를 저장할 이름:", files.Length, paths.Count), "병합");
+            if (name == null) return;
+            if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            {
+                Dark.Message(this, "이름에 쓸 수 없는 글자가 있습니다: " + name, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            var file = Path.Combine(DriverService.SelectionFolder, name + DriverService.SelectionExt);
+            if (File.Exists(file) && Dark.Message(this, string.Format("'{0}' 목록이 이미 있습니다. 바꿀까요?", name), Text,
+                                                  MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
+            try
+            {
+                DriverService.SaveSelection(file, sources.Count > 0 ? sources[0] : "", paths);
+                Log(string.Format("드라이버 목록 병합: {0} -> INF {1}개, {2}", string.Join(", ", files.Select(Path.GetFileName)), paths.Count, file));
+            }
+            catch (Exception ex) { Log("드라이버 목록을 저장하지 못했습니다: " + ex.Message); }
         }
 
         // The saved lists, read each time the menu opens.
