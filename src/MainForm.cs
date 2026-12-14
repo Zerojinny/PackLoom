@@ -42,7 +42,7 @@ namespace DrvInstaller
         readonly Button _browseFolder = new Button(), _browseFile = new Button(), _toolsBtn = new Button();
         readonly ContextMenuStrip _toolsMenu = new ContextMenuStrip();
         readonly TextBox _search = new TextBox();
-        readonly TextBox _extract = new TextBox();   // where packs are extracted to install; empty = temp folder
+        readonly TextBox _extract = new TextBox();   // where packs are extracted to install; empty = DriverService.DefaultExtractFolder
         readonly Button _extractBtn = new Button();
         readonly CheckBox _deleteExtracted = new CheckBox { Text = "설치 후 삭제", AutoSize = true, Anchor = AnchorStyles.Left };
         readonly CheckBox _all = new CheckBox();
@@ -114,7 +114,7 @@ namespace DrvInstaller
             top.Controls.Add(_extractBtn, 3, 1);
             _deleteExtracted.Checked = DriverService.DeleteExtracted;
             top.Controls.Add(_deleteExtracted, 4, 1);
-            top.Controls.Add(new Label { Text = "비우면 임시 폴더", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 5, 1);
+            top.Controls.Add(new Label { Text = "비우면 " + DriverService.DefaultExtractFolder, AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 5, 1);
             top.Controls.Add(_toolsBtn, 5, 0);
             _toolsBtn.Visible = !installOnly;   // drvsetup.exe: scan, preview and install only
             _autoPreview = installOnly;
@@ -429,7 +429,7 @@ namespace DrvInstaller
             DriverService.DeleteExtracted = _deleteExtracted.Checked;
             try { DriverService.SaveSettings(DriverService.SettingsFile); }
             catch (Exception ex) { Log("설정을 저장하지 못했습니다(이번 실행에만 적용): " + ex.Message); }
-            Log("드라이버를 풀어놓을 폴더: " + (dir.Length > 0 ? dir : "임시 폴더 (" + Path.GetTempPath() + ")") + (_deleteExtracted.Checked ? ", 설치 후 삭제" : ", 설치 후 남겨 둠"));
+            Log("드라이버를 풀어놓을 폴더: " + (dir.Length > 0 ? dir : DriverService.DefaultExtractFolder + " (기본)") + (_deleteExtracted.Checked ? ", 설치 후 삭제" : ", 설치 후 남겨 둠"));
             return true;
         }
 

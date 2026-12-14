@@ -50,7 +50,8 @@ namespace DrvInstaller
             Console.WriteLine("  drvinst index <folder|.zip|.7z|.wim> [<outdir>]   save an INF index per pack (default <source>\\indexes)");
             Console.WriteLine("      only missing or outdated indexes are rebuilt; SDIO's indexes\\*.bin are reused");
             Console.WriteLine("  /index:<dir> (list/install) = also look for indexes there; indexes\\ beside or above a pack is found anyway");
-            Console.WriteLine("  drvinst.ini beside the exe (GUI 도구 menu): SdioIndex=Auto|Same|Folder|Off, SdioIndexFolder=<dir>");
+            Console.WriteLine("  drvinst.ini (or drvsetup.ini) beside the exe (GUI 도구 menu): SdioIndex=Auto|Same|Folder|Off, SdioIndexFolder=<dir>");
+            Console.WriteLine("      ExtractFolder=<dir> where packs are extracted to install (default C:\\drivers), DeleteExtracted=0|1");
             Console.WriteLine("      where SDIO's indexes\\<pack>.bin is looked for: Auto = pack folder, then its parent; Same = pack folder only");
         }
 

@@ -1068,8 +1068,17 @@ namespace DrvInstaller
             return dirs.Select(d => Path.Combine(d, name)).Where(File.Exists).Select(Path.GetFullPath).FirstOrDefault();
         }
 
-        // Settings shared by drvinst.exe and drvinst-gui.exe: drvinst.ini (key=value) beside the exe.
-        public static readonly string SettingsFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "drvinst.ini");
+        // Settings (key=value) beside the exe: drvinst.ini or drvsetup.ini, whichever exists; drvsetup.exe
+        // looks at drvsetup.ini first, the others at drvinst.ini. Neither = drvinst.ini, made on first save.
+        public static readonly string SettingsFile = FindSettingsFile();
+
+        static string FindSettingsFile()
+        {
+            string dir = AppDomain.CurrentDomain.BaseDirectory;
+            bool setup = Path.GetFileNameWithoutExtension(Environment.GetCommandLineArgs()[0]).Equals("drvsetup", StringComparison.OrdinalIgnoreCase);
+            var names = setup ? new[] { "drvsetup.ini", "drvinst.ini" } : new[] { "drvinst.ini", "drvsetup.ini" };
+            return names.Select(n => Path.Combine(dir, n)).FirstOrDefault(File.Exists) ?? Path.Combine(dir, "drvinst.ini");
+        }
 
         public static void LoadSettings(string file)
         {
@@ -1095,16 +1104,17 @@ namespace DrvInstaller
                                new UTF8Encoding(false));
         }
 
-        // Where packs are extracted to install their drivers (setting "ExtractFolder"); "" = the
-        // system temp folder. Each extraction gets its own drvinst_<time> folder there, kept after the
+        // Where packs are extracted to install their drivers: setting "ExtractFolder" in the ini wins;
+        // missing or empty = DefaultExtractFolder. Each extraction gets its own drvinst_<time> folder there, kept after the
         // install (listed in KeptDirs) unless DeleteExtracted (setting "DeleteExtracted").
+        public const string DefaultExtractFolder = @"C:\drivers";
         public static string ExtractFolder = "";
         public static bool DeleteExtracted;
         public static readonly List<string> KeptDirs = new List<string>();
 
         static string NewInstallDir()
         {
-            string root = ExtractFolder.Length > 0 ? ExtractFolder : Path.GetTempPath();
+            string root = ExtractFolder.Length > 0 ? ExtractFolder : DefaultExtractFolder;
             string name = "drvinst_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), d = Path.Combine(root, name);
             for (int n = 2; Directory.Exists(d); n++) d = Path.Combine(root, name + "_" + n);   // several packs in one second (/all)
             Directory.CreateDirectory(d);
