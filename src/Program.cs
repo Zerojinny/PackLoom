@@ -7,13 +7,15 @@ namespace DrvInstaller
     {
         static int Main(string[] args)
         {
-            if (args.Length == 0) { Usage(); return 1; }
             Func<string, bool> isIndexOpt = x => x.StartsWith("/index:", StringComparison.OrdinalIgnoreCase);
             DriverService.IndexDirs.AddRange(args.Where(isIndexOpt).Select(x => x.Substring(7)));
             args = args.Where(x => !isIndexOpt(x)).ToArray();
             // selftest runs on defaults, whatever drvinst.ini says.
-            if (args.Length > 0 && !args[0].Equals("selftest", StringComparison.OrdinalIgnoreCase))
+            if (args.Length == 0 || !args[0].Equals("selftest", StringComparison.OrdinalIgnoreCase))
                 DriverService.LoadSettings(DriverService.SettingsFile);
+            // No arguments with AutoInstall=1 in the ini: install from its Source, as "drvinst install <Source>".
+            if (args.Length == 0 && DriverService.AutoInstall && DriverService.LastSource.Length > 0)
+                args = new[] { "install", DriverService.LastSource };
             if (args.Length == 0) { Usage(); return 1; }
             try
             {
@@ -44,7 +46,8 @@ namespace DrvInstaller
             Console.WriteLine("      (default <COMPUTERNAME>.drvlist here); GUI 드라이버팩 만들기 'PC 목록으로 선택' picks their drivers");
             Console.WriteLine("  drvinst list <folder|.zip|.7z|.wim[:N]>   show the driver chosen for each device (no install)");
             Console.WriteLine("  drvinst inventory <folder|.zip|.7z|.wim[:N]> [/csv <file>]   list every driver in the source, grouped by class");
-            Console.WriteLine("  drvinst install [/all] <folder|.zip|.7z|.wim[:N]>   install matching drivers (admin)");
+            Console.WriteLine("  drvinst install [/all] [/reboot:N] <folder|.zip|.7z|.wim[:N]>   install matching drivers (admin)");
+            Console.WriteLine("      /reboot:N = restart Windows N seconds after a driver was installed (shutdown /a cancels)");
             Console.WriteLine("      default: the best INF per device, only if better than its current driver");
             Console.WriteLine("      /all = add every INF in the source (whole archive) and let Windows pick");
             Console.WriteLine("      .wim:N = use WIM image N (default 1); .7z/.wim need 7-Zip to pick files");
@@ -54,6 +57,8 @@ namespace DrvInstaller
             Console.WriteLine("  /index:<dir> (list/install) = also look for indexes there; indexes\\ beside or above a pack is found anyway");
             Console.WriteLine("  drvinst.ini (or drvsetup.ini) beside the exe (GUI 도구 menu): SdioIndex=Auto|Same|Folder|Off, SdioIndexFolder=<dir>");
             Console.WriteLine("      ExtractFolder=<dir> where packs are extracted to install (default C:\\drivers), DeleteExtracted=0|1");
+            Console.WriteLine("      AutoInstall=1 + Source=<folder|pack>: drvinst with no arguments installs from Source");
+            Console.WriteLine("      RebootAfter=N: as /reboot:N for every install (-1 = never)");
             Console.WriteLine("      where SDIO's indexes\\<pack>.bin is looked for: Auto = pack folder, then its parent; Same = pack folder only");
         }
 
@@ -119,6 +124,9 @@ namespace DrvInstaller
 
         static int CmdInstall(string[] a)
         {
+            bool auto = false;
+            int rebootAfter = DriverService.RebootAfter;
+            a = DriverService.TakeAutoArgs(a, ref auto, ref rebootAfter);
             bool all = a.Any(x => x.Equals("/all", StringComparison.OrdinalIgnoreCase));
             string src = a.FirstOrDefault(x => !x.StartsWith("/"));
             if (src == null) { Console.WriteLine("usage: drvinst install [/all] <folder|.zip|.7z|.wim[:N]>"); return 1; }
@@ -129,9 +137,16 @@ namespace DrvInstaller
             }
             Console.WriteLine("Installing matching drivers from: " + src + (all ? " (/all)" : ""));
             string output;
+            DriverService.InstalledInfs = 0;
             int rc = DriverService.InstallFrom(src, all, out output);
             Console.WriteLine(output);
             Console.WriteLine("--- exit code " + rc + " ---");
+            if (rebootAfter >= 0 && DriverService.InstalledInfs > 0)
+            {
+                string o;
+                int r = DriverService.Reboot(rebootAfter, out o);
+                Console.WriteLine(r == 0 ? string.Format("--- restarting in {0} s (shutdown /a cancels) ---", rebootAfter) : "reboot failed: " + o.Trim());
+            }
             return rc;
         }
 

@@ -688,6 +688,7 @@ namespace DrvInstaller
                 int rc = Run("pnputil.exe", string.Format("/add-driver \"{0}\" /install",
                              Path.Combine(root, rel.Replace('/', '\\'))), out o);
                 sb.AppendLine(string.Format("== {0} (exit {1})", rel, rc)).AppendLine(o.TrimEnd());
+                if (rc == 0 || rc == 3010) System.Threading.Interlocked.Increment(ref InstalledInfs);
                 worst = Worse(worst, rc);
             }
             output = sb.ToString();
@@ -814,9 +815,11 @@ namespace DrvInstaller
         {
             if (!Directory.Exists(folder))
                 throw new DirectoryNotFoundException("folder not found: " + folder);
-            return Run("pnputil.exe",
+            int rc = Run("pnputil.exe",
                 string.Format("/add-driver \"{0}\\*.inf\" /subdirs /install", folder.TrimEnd('\\')),
                 out output);
+            if (rc == 0 || rc == 3010) System.Threading.Interlocked.Increment(ref InstalledInfs);
+            return rc;
         }
 
         // "pack.wim:2" picks WIM image 2 (default 1), as pedrv does. Returns the file part.
@@ -1091,7 +1094,10 @@ namespace DrvInstaller
                 SdioIndexPlace place;
                 if (key.Equals("SdioIndex", StringComparison.OrdinalIgnoreCase) && Enum.TryParse(value, true, out place)) SdioPlace = place;
                 if (key.Equals("SdioIndexFolder", StringComparison.OrdinalIgnoreCase)) SdioIndexFolder = value;
-                if (key.Equals("LastSource", StringComparison.OrdinalIgnoreCase)) LastSource = value;
+                if (key.Equals("LastSource", StringComparison.OrdinalIgnoreCase) || key.Equals("Source", StringComparison.OrdinalIgnoreCase)) LastSource = value;
+                if (key.Equals("AutoInstall", StringComparison.OrdinalIgnoreCase)) AutoInstall = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
+                int sec;
+                if (key.Equals("RebootAfter", StringComparison.OrdinalIgnoreCase)) RebootAfter = int.TryParse(value, out sec) ? sec : -1;
                 if (key.Equals("LastListFolder", StringComparison.OrdinalIgnoreCase)) LastListFolder = value;
                 if (key.Equals("ExtractFolder", StringComparison.OrdinalIgnoreCase)) ExtractFolder = value;
                 if (key.Equals("DeleteExtracted", StringComparison.OrdinalIgnoreCase)) DeleteExtracted = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
@@ -1100,7 +1106,8 @@ namespace DrvInstaller
 
         public static void SaveSettings(string file)
         {
-            File.WriteAllLines(file, new[] { "SdioIndex=" + SdioPlace, "SdioIndexFolder=" + SdioIndexFolder, "LastSource=" + LastSource, "LastListFolder=" + LastListFolder, "ExtractFolder=" + ExtractFolder, "DeleteExtracted=" + (DeleteExtracted ? "1" : "0") },
+            File.WriteAllLines(file, new[] { "SdioIndex=" + SdioPlace, "SdioIndexFolder=" + SdioIndexFolder, "LastSource=" + LastSource, "LastListFolder=" + LastListFolder, "ExtractFolder=" + ExtractFolder, "DeleteExtracted=" + (DeleteExtracted ? "1" : "0"),
+                                       "AutoInstall=" + (AutoInstall ? "1" : "0"), "RebootAfter=" + RebootAfter },
                                new UTF8Encoding(false));
         }
 
@@ -1126,6 +1133,32 @@ namespace DrvInstaller
             if (!DeleteExtracted) { lock (KeptDirs) KeptDirs.Add(dir); return; }
             try { Directory.Delete(dir, true); } catch { /* cleanup is best-effort */ }
         }
+
+        // drvinst.exe and drvsetup.exe only: install without questions on start (setting "AutoInstall"),
+        // and restart Windows RebootAfter seconds after an install that added a driver; -1 = never.
+        public static bool AutoInstall;
+        public static int RebootAfter = -1;
+        public static int InstalledInfs;   // pnputil adds that worked (exit 0 or 3010); callers reset it
+
+        // "/auto" and "/reboot:N" out of the arguments (they beat the ini); the rest is returned.
+        public static string[] TakeAutoArgs(string[] args, ref bool auto, ref int rebootAfter)
+        {
+            var rest = new List<string>();
+            int n;
+            foreach (var a in args)
+                if (a.Equals("/auto", StringComparison.OrdinalIgnoreCase)) auto = true;
+                else if (a.StartsWith("/reboot:", StringComparison.OrdinalIgnoreCase) && int.TryParse(a.Substring(8), out n)) rebootAfter = n;
+                else rest.Add(a);
+            return rest.ToArray();
+        }
+
+        // Windows' own restart countdown: it warns the signed-in user, and "shutdown /a" cancels it.
+        public static int Reboot(int seconds, out string output)
+        {
+            return Run("shutdown.exe", string.Format("/r /t {0} /d p:2:3 /c \"drvinst: 드라이버 설치 후 재부팅\"", Math.Max(0, seconds)), out output);
+        }
+
+        public static int CancelReboot() { string o; return Run("shutdown.exe", "/a", out o); }
 
         // The driver source (folder or pack) the GUI used last; it opens with it next time.
         public static string LastSource = "";
@@ -1790,6 +1823,11 @@ namespace DrvInstaller
                 var selBack = LoadSelection(sel, out selSrc);
                 if (selSrc != @"D:\x y" || !selBack.SequenceEqual(new[] { "sub/pack.zip|good/g.inf", "a/b.inf" }))
                 { msg = "selftest FAIL: selection file read back " + selSrc + " [" + string.Join(", ", selBack) + "]"; return false; }
+                bool auto = false;
+                int reboot = -1;
+                var rest = TakeAutoArgs(new[] { "/AUTO", "D:\\src", "/reboot:30", "/reboot:x", "/all" }, ref auto, ref reboot);
+                if (!auto || reboot != 30 || !rest.SequenceEqual(new[] { "D:\\src", "/reboot:x", "/all" }))
+                { msg = "selftest FAIL: /auto /reboot:N args " + auto + " " + reboot + " [" + string.Join(", ", rest) + "]"; return false; }
                 string sel2 = Path.Combine(root, "sel", "b" + SelectionExt);
                 SaveSelection(sel2, @"d:\X Y", new[] { "A/B.inf", "c/d.inf" });
                 List<string> selSrcs;
