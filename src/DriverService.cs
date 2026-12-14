@@ -1083,9 +1083,35 @@ namespace DrvInstaller
             return names.Select(n => Path.Combine(dir, n)).FirstOrDefault(File.Exists) ?? Path.Combine(dir, "drvinst.ini");
         }
 
+        // Folder and source paths in the ini may be relative to the ini's folder (the exe's), not to the
+        // current folder (System32 under a scheduled task). What the ini said is kept and written back
+        // while the path is unchanged, so a relative path stays relative (a USB stick's drive letter changes).
+        static readonly Dictionary<string, string> IniPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        static string FromIni(string key, string value, string dir)
+        {
+            IniPaths[key] = value;
+            return ResolveIni(value, dir);
+        }
+
+        static string ToIni(string key, string value, string dir)
+        {
+            string raw;
+            return IniPaths.TryGetValue(key, out raw) && raw.Length > 0 && string.Equals(ResolveIni(raw, dir), value, StringComparison.OrdinalIgnoreCase) ? raw : value;
+        }
+
+        static string ResolveIni(string path, string dir)
+        {
+            if (path.Length == 0 || Path.IsPathRooted(path)) return path;
+            int image;
+            string p = Path.Combine(dir, path), file = SplitImageIndex(p, out image);   // GetFullPath refuses "pack.wim:2"
+            try { return Path.GetFullPath(file) + p.Substring(file.Length); } catch (Exception) { return p; }
+        }
+
         public static void LoadSettings(string file)
         {
             if (!File.Exists(file)) return;
+            string dir = Path.GetDirectoryName(Path.GetFullPath(file));
             foreach (var line in File.ReadAllLines(file))
             {
                 int eq = line.IndexOf('=');
@@ -1093,20 +1119,23 @@ namespace DrvInstaller
                 string key = line.Substring(0, eq).Trim(), value = line.Substring(eq + 1).Trim();
                 SdioIndexPlace place;
                 if (key.Equals("SdioIndex", StringComparison.OrdinalIgnoreCase) && Enum.TryParse(value, true, out place)) SdioPlace = place;
-                if (key.Equals("SdioIndexFolder", StringComparison.OrdinalIgnoreCase)) SdioIndexFolder = value;
-                if (key.Equals("LastSource", StringComparison.OrdinalIgnoreCase) || key.Equals("Source", StringComparison.OrdinalIgnoreCase)) LastSource = value;
+                if (key.Equals("SdioIndexFolder", StringComparison.OrdinalIgnoreCase)) SdioIndexFolder = FromIni("SdioIndexFolder", value, dir);
+                if (key.Equals("LastSource", StringComparison.OrdinalIgnoreCase) || key.Equals("Source", StringComparison.OrdinalIgnoreCase)) LastSource = FromIni("LastSource", value, dir);
                 if (key.Equals("AutoInstall", StringComparison.OrdinalIgnoreCase)) AutoInstall = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
                 int sec;
                 if (key.Equals("RebootAfter", StringComparison.OrdinalIgnoreCase)) RebootAfter = int.TryParse(value, out sec) ? sec : -1;
-                if (key.Equals("LastListFolder", StringComparison.OrdinalIgnoreCase)) LastListFolder = value;
-                if (key.Equals("ExtractFolder", StringComparison.OrdinalIgnoreCase)) ExtractFolder = value;
+                if (key.Equals("LastListFolder", StringComparison.OrdinalIgnoreCase)) LastListFolder = FromIni("LastListFolder", value, dir);
+                if (key.Equals("ExtractFolder", StringComparison.OrdinalIgnoreCase)) ExtractFolder = FromIni("ExtractFolder", value, dir);
                 if (key.Equals("DeleteExtracted", StringComparison.OrdinalIgnoreCase)) DeleteExtracted = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
             }
         }
 
         public static void SaveSettings(string file)
         {
-            File.WriteAllLines(file, new[] { "SdioIndex=" + SdioPlace, "SdioIndexFolder=" + SdioIndexFolder, "LastSource=" + LastSource, "LastListFolder=" + LastListFolder, "ExtractFolder=" + ExtractFolder, "DeleteExtracted=" + (DeleteExtracted ? "1" : "0"),
+            string dir = Path.GetDirectoryName(Path.GetFullPath(file));
+            File.WriteAllLines(file, new[] { "SdioIndex=" + SdioPlace, "SdioIndexFolder=" + ToIni("SdioIndexFolder", SdioIndexFolder, dir),
+                                       "LastSource=" + ToIni("LastSource", LastSource, dir), "LastListFolder=" + ToIni("LastListFolder", LastListFolder, dir),
+                                       "ExtractFolder=" + ToIni("ExtractFolder", ExtractFolder, dir), "DeleteExtracted=" + (DeleteExtracted ? "1" : "0"),
                                        "AutoInstall=" + (AutoInstall ? "1" : "0"), "RebootAfter=" + RebootAfter },
                                new UTF8Encoding(false));
         }
@@ -1910,6 +1939,15 @@ namespace DrvInstaller
                     SdioPlace = SdioIndexPlace.Off;
                     bool offMiss = FindSdioIndex(pack7z) == null;
                     SdioPlace = SdioIndexPlace.Auto; SdioIndexFolder = "";
+                    // Relative paths are read against the ini's folder and written back as they were.
+                    File.WriteAllLines(ini, new[] { "ExtractFolder=x\\drv", "Source=..\\p.wim:2" });
+                    LoadSettings(ini);
+                    bool relRead = ExtractFolder == Path.Combine(root, "x", "drv") && LastSource == Path.Combine(Path.GetDirectoryName(root), "p.wim:2");
+                    SaveSettings(ini);
+                    bool relKept = File.ReadAllLines(ini).Contains("ExtractFolder=x\\drv") && File.ReadAllLines(ini).Contains("LastSource=..\\p.wim:2");
+                    ExtractFolder = ""; LastSource = ""; IniPaths.Clear();
+                    if (!relRead || !relKept)
+                    { msg = "selftest FAIL: relative ini paths read=" + relRead + " kept=" + relKept; return false; }
                     if (!sameMiss || !folderHit || !offMiss || FindSdioIndex(pack7z) == null)
                     { msg = string.Format("selftest FAIL: SDIO index place same-miss={0} folder-hit={1} off-miss={2}", sameMiss, folderHit, offMiss); return false; }
 
