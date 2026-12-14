@@ -361,7 +361,7 @@ namespace DrvInstaller
                 if (_autoInstall)
                 {
                     _autoInstall = false;   // once, at start
-                    if (_ticked.Count == 0) Log("자동 설치: 설치할 드라이버가 없습니다.");
+                    if (_ticked.Count == 0) { Log("자동 설치: 설치할 드라이버가 없어 끝냅니다."); Close(); }   // unattended: nothing to wait for
                     else if (!_admin) Log("자동 설치: 관리자 권한이 아니어서 설치하지 않았습니다.");
                     else Install(true);
                 }
