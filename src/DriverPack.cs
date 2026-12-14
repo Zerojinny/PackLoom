@@ -494,10 +494,7 @@ namespace DrvInstaller
         // its loose INFs keep their paths.
         public static void BuildDriverPack(string source, IEnumerable<string> infs, string outFile, Action<string> log)
         {
-            string ext = Path.GetExtension(outFile).ToLowerInvariant();
-            if (ext != ".zip" && ext != ".7z" && ext != ".wim") throw new NotSupportedException("pack format must be .zip, .7z or .wim: " + outFile);
-            string sevenZip = Find7z();
-            if (ext != ".zip" && sevenZip == null) throw new NotSupportedException("making a " + ext + " needs 7-Zip (7z.exe)");
+            CheckPackFormat(outFile);
             bool folder = Directory.Exists(source);
             string stage = NewTempDir("drvinst_pack_");
             var gate = new object();
@@ -540,6 +537,26 @@ namespace DrvInstaller
                     }
                 });
                 if (failed != null) throw new IOException((failed.Message), failed);
+                PackFolder(stage, outFile, say);
+            }
+            finally
+            {
+                try { Directory.Delete(stage, true); } catch { }
+            }
+        }
+
+        static void CheckPackFormat(string outFile)
+        {
+            string ext = Path.GetExtension(outFile).ToLowerInvariant();
+            if (ext != ".zip" && ext != ".7z" && ext != ".wim") throw new NotSupportedException("pack format must be .zip, .7z or .wim: " + outFile);
+            if (ext != ".zip" && Find7z() == null) throw new NotSupportedException("making a " + ext + " needs 7-Zip (7z.exe)");
+        }
+
+        // A staged folder into outFile, by its extension.
+        static void PackFolder(string stage, string outFile, Action<string> say)
+        {
+            string ext = Path.GetExtension(outFile).ToLowerInvariant(), sevenZip = Find7z();
+            {
                 string full = Path.GetFullPath(outFile);
                 Directory.CreateDirectory(Path.GetDirectoryName(full));
                 if (File.Exists(full)) File.Delete(full);
@@ -557,9 +574,117 @@ namespace DrvInstaller
                             za.CreateEntryFromFile(f, f.Substring(stage.Length + 1).Replace('\\', '/'), CompressionLevel.Optimal);
                 say(string.Format(CultureInfo.InvariantCulture, "만듦: {0} ({1:N0} KB, 압축 {2:0.0}초)", full, new FileInfo(full).Length / 1024, zipTime.Elapsed.TotalSeconds));
             }
+        }
+
+        // Several driver packs as one. Each is extracted whole and its driver folders (a folder with an
+        // INF, subfolders included: the unit install and BuildDriverPack use) are taken once. A folder
+        // whose path is taken already is skipped when its files are the same, else kept as "<path>~2"
+        // so neither pack's driver gets the other's files. Other files are kept from the first pack.
+        // A folder is taken as it is (copied, not extracted; pack and index files in it are left out).
+        public static void MergePacks(IList<string> packs, string outFile, Action<string> log)
+        {
+            CheckPackFormat(outFile);
+            string stage = NewTempDir("drvinst_merge_");
+            try
+            {
+                foreach (var pack in packs)
+                {
+                    bool folder = Directory.Exists(pack);
+                    string x = folder ? Path.GetFullPath(pack).TrimEnd('\\') : NewTempDir("drvinst_x_");
+                    try
+                    {
+                        if (!folder) Extract(pack, x);
+                        int added = 0, same = 0, renamed = 0, image;
+                        string packName = folder ? Path.GetFileName(x) : Path.GetFileNameWithoutExtension(SplitImageIndex(pack, out image));   // INFs at the root go under this
+                        var units = DriverFolders(x);
+                        foreach (var unit in units)
+                        {
+                            string rel = unit.Length > x.Length ? unit.Substring(x.Length + 1) : packName;
+                            string target = rel;
+                            bool dup = false;
+                            for (int n = 2; Directory.Exists(Path.Combine(stage, target)); n++)
+                            {
+                                if (SameTree(unit, Path.Combine(stage, target))) { dup = true; break; }
+                                target = rel + "~" + n;
+                            }
+                            if (dup) { same++; continue; }
+                            if (target != rel) renamed++; else added++;
+                            string dest = Path.Combine(stage, target);
+                            Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                            if (folder) CopyTree(unit, dest); else Directory.Move(unit, dest);
+                        }
+                        var skip = new[] { ".zip", ".7z", ".wim", ".bin", IndexExt };
+                        foreach (var f in Directory.EnumerateFiles(x, "*", SearchOption.AllDirectories).ToList())
+                        {   // files outside driver folders
+                            if (units.Any(u => f.StartsWith(u + "\\", StringComparison.OrdinalIgnoreCase))) continue;
+                            if (folder && skip.Contains(Path.GetExtension(f).ToLowerInvariant())) continue;
+                            string dest = Path.Combine(stage, f.Substring(x.Length + 1));
+                            if (File.Exists(dest)) continue;
+                            Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                            if (folder) File.Copy(f, dest); else File.Move(f, dest);
+                        }
+                        log(string.Format("{0}: 드라이버 폴더 {1}개 중 새로 {2}개, 같아서 건너뜀 {3}개, 경로가 겹쳐 ~N으로 {4}개",
+                                          Path.GetFileName(pack), units.Count, added, same, renamed));
+                    }
+                    finally
+                    {
+                        if (!folder) try { Directory.Delete(x, true); } catch { }
+                    }
+                }
+                PackFolder(stage, outFile, log);
+            }
             finally
             {
                 try { Directory.Delete(stage, true); } catch { }
+            }
+        }
+
+        static void CopyTree(string from, string to)
+        {
+            foreach (var f in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+            {
+                string target = Path.Combine(to, f.Substring(from.Length + 1));
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                File.Copy(f, target);
+            }
+        }
+
+        // The outermost folders holding an INF (a folder inside one belongs to it).
+        static List<string> DriverFolders(string root)
+        {
+            var units = new List<string>();
+            foreach (var d in Directory.EnumerateFiles(root, "*.inf", SearchOption.AllDirectories).Select(Path.GetDirectoryName)
+                                       .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(d => d.Length))
+                if (!units.Any(u => d.Equals(u, StringComparison.OrdinalIgnoreCase) || d.StartsWith(u + "\\", StringComparison.OrdinalIgnoreCase)))
+                    units.Add(d);
+            return units;
+        }
+
+        // Same file names (case ignored) with the same bytes.
+        static bool SameTree(string a, string b)
+        {
+            Func<string, List<string>> files = d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories)
+                .Select(f => f.Substring(d.Length + 1)).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
+            var fa = files(a);
+            var fb = files(b);
+            return fa.SequenceEqual(fb, StringComparer.OrdinalIgnoreCase) && fa.All(f => SameFile(Path.Combine(a, f), Path.Combine(b, f)));
+        }
+
+        static bool SameFile(string a, string b)
+        {
+            if (new FileInfo(a).Length != new FileInfo(b).Length) return false;
+            using (var sa = File.OpenRead(a))
+            using (var sb = File.OpenRead(b))
+            {
+                var ba = new byte[1 << 16];
+                var bb = new byte[1 << 16];
+                for (int n; (n = sa.Read(ba, 0, ba.Length)) > 0; )
+                {
+                    int m = 0;
+                    while (m < n) { int r = sb.Read(bb, m, n - m); if (r <= 0) return false; m += r; }
+                    for (int i = 0; i < n; i++) if (ba[i] != bb[i]) return false;
+                }
+                return true;
             }
         }
 
@@ -688,6 +813,26 @@ namespace DrvInstaller
             };
             if (names(out1) != "good/g.cat,good/g.inf") return "pack from zip holds " + names(out1);
             if (names(out2) != "sub/pack/good/g.cat,sub/pack/good/g.inf") return "pack from folder of packs holds " + names(out2);
+
+            // Merging packs: the same driver folder once, a different one under the same path as "~2".
+            Action<string, string[]> zipOf = (f, entries) =>
+            {
+                using (var za = ZipFile.Open(f, ZipArchiveMode.Create))
+                    for (int i = 0; i < entries.Length; i += 2)
+                        using (var w = new StreamWriter(za.CreateEntry(entries[i]).Open())) w.Write(entries[i + 1]);
+            };
+            string pa = Path.Combine(root, "made", "pa.zip"), pb = Path.Combine(root, "made", "pb.zip"), pm = Path.Combine(root, "made", "merged.zip");
+            zipOf(pa, new[] { "drv/a.inf", "x", "drv/a.sys", "1", "same/s.inf", "s", "readme.txt", "a" });
+            zipOf(pb, new[] { "drv/a.inf", "x", "drv/a.sys", "2", "same/s.inf", "s", "b/sub/b.inf", "b", "readme.txt", "b" });
+            string fc = Path.Combine(root, "made", "fc");   // a folder: same "same", a new driver, a pack file left out
+            Directory.CreateDirectory(Path.Combine(fc, "same"));
+            Directory.CreateDirectory(Path.Combine(fc, "c"));
+            File.WriteAllText(Path.Combine(fc, "same", "s.inf"), "s");
+            File.WriteAllText(Path.Combine(fc, "c", "c.inf"), "c");
+            File.Copy(pa, Path.Combine(fc, "inner.zip"));
+            MergePacks(new[] { pa, pb, fc }, pm, log.Add);
+            if (names(pm) != "b/sub/b.inf,c/c.inf,drv/a.inf,drv/a.sys,drv~2/a.inf,drv~2/a.sys,readme.txt,same/s.inf") return "merged packs hold " + names(pm);
+            if (!File.Exists(Path.Combine(fc, "c", "c.inf"))) return "merging moved a folder source's files";
             return null;
         }
     }

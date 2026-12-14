@@ -93,6 +93,8 @@ namespace DrvInstaller
             Dark.AddMenu(_toolsMenu, "SDIO 색인 위치...", EditSdioIndexPlace);
             _toolsMenu.Items.Add(new ToolStripSeparator());
             Dark.AddMenu(_toolsMenu, "드라이버팩 만들기...", () => new PackForm(_source.Text.Trim().Trim('"')).Show(this));
+            Dark.AddMenu(_toolsMenu, "드라이버팩 병합...", MergePacks);
+            Dark.AddMenu(_toolsMenu, "드라이버 폴더 병합...", MergeFolders);
             Dark.AddMenu(_toolsMenu, "이 PC 장치 목록 저장...", SaveDeviceList);
             Dark.AddMenu(_toolsMenu, "저장한 장치 목록 관리...", () => new ListsForm(OpenPack).Show(this));
             _toolsBtn.Text = "도구 ▾";
@@ -509,6 +511,42 @@ namespace DrvInstaller
                 Log(string.Format("장치 목록 저장: {0} ({1}), OEM 드라이버·드라이버 없는 장치 {2}개 -> {3}", pc.Computer, pc.Os, pc.Devices.Count, file));
             }
             catch (Exception ex) { Log("장치 목록을 저장하지 못했습니다: " + ex.Message); }
+            SetBusy(false, "");
+        }
+
+        // Driver packs into one: the same driver folders once (DriverService.MergePacks).
+        void MergePacks()
+        {
+            using (var dlg = new OpenFileDialog { Title = "병합할 드라이버팩 (2개 이상)", Multiselect = true, Filter = "드라이버 팩 (*.7z;*.zip;*.wim)|*.7z;*.zip;*.wim" })
+                if (dlg.ShowDialog(this) == DialogResult.OK) Merge(dlg.FileNames, "팩을");
+        }
+
+        // Driver folders into one pack, the same way.
+        void MergeFolders()
+        {
+            var dirs = Dark.PickFolders(this, "병합할 드라이버 폴더 (2개 이상, Ctrl 또는 Shift+클릭)", DriverService.BrowseStart(_source.Text));
+            if (dirs != null) Merge(dirs, "폴더를");
+        }
+
+        async void Merge(string[] packs, string what)
+        {
+            string outFile;
+            if (packs.Length < 2) { Dark.Message(this, "병합할 " + what + " 2개 이상 고르세요 (Ctrl 또는 Shift+클릭).", "드라이버팩 병합", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            using (var dlg = new SaveFileDialog { Title = "병합한 드라이버팩 저장", FileName = "merged.7z", InitialDirectory = Path.GetDirectoryName(packs[0]),
+                                                 Filter = "7z (권장)|*.7z|zip|*.zip|wim|*.wim" })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                outFile = dlg.FileName;
+            }
+            if (packs.Any(p => string.Equals(Path.GetFullPath(p), Path.GetFullPath(outFile), StringComparison.OrdinalIgnoreCase)))
+            {
+                Dark.Message(this, "병합할 팩과 다른 파일 이름으로 저장하세요.", "드라이버팩 병합", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            SetBusy(true, "드라이버팩 병합 중... (팩을 모두 풀어야 해서 오래 걸릴 수 있습니다)");
+            Log(string.Format("[드라이버팩 병합] {0} -> {1}", string.Join(", ", packs.Select(Path.GetFileName)), outFile));
+            try { await Task.Run(() => DriverService.MergePacks(packs, outFile, line => BeginInvoke((Action)(() => Log("  " + line))))); }
+            catch (Exception ex) { Log("드라이버팩을 병합하지 못했습니다: " + ex.Message); }
             SetBusy(false, "");
         }
 

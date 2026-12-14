@@ -26,6 +26,7 @@ namespace DrvInstaller
                     case "collect":  return CmdCollect(args.Skip(1).ToArray());
                     case "list":     return CmdList(args.Skip(1).ToArray());
                     case "inventory": return CmdInventory(args.Skip(1).ToArray());
+                    case "mergepacks": return CmdMergePacks(args.Skip(1).ToArray());
                     case "install":  return CmdInstall(args.Skip(1).ToArray());
                     case "selftest": { string m; bool ok = DriverService.SelfTest(out m); Console.WriteLine(m); return ok ? 0 : 1; }
                     default:         Usage(); return 1;
@@ -46,6 +47,7 @@ namespace DrvInstaller
             Console.WriteLine("      (default <COMPUTERNAME>.drvlist here); GUI 드라이버팩 만들기 'PC 목록으로 선택' picks their drivers");
             Console.WriteLine("  drvinst list <folder|.zip|.7z|.wim[:N]>   show the driver chosen for each device (no install)");
             Console.WriteLine("  drvinst inventory <folder|.zip|.7z|.wim[:N]> [/csv <file>]   list every driver in the source, grouped by class");
+            Console.WriteLine("  drvinst mergepacks <out.7z|.zip|.wim> <pack|folder> <pack|folder>...   merge driver packs or folders: same driver folders once, clashing ones as <folder>~2");
             Console.WriteLine("  drvinst install [/all] [/reboot:N] <folder|.zip|.7z|.wim[:N]>   install matching drivers (admin)");
             Console.WriteLine("      /reboot:N = restart Windows N seconds after a driver was installed (shutdown /a cancels)");
             Console.WriteLine("      default: the best INF per device, only if better than its current driver");
@@ -148,6 +150,13 @@ namespace DrvInstaller
                 Console.WriteLine(r == 0 ? string.Format("--- restarting in {0} s (shutdown /a cancels) ---", rebootAfter) : "reboot failed: " + o.Trim());
             }
             return rc;
+        }
+
+        static int CmdMergePacks(string[] a)
+        {
+            if (a.Length < 3) { Console.WriteLine("usage: drvinst mergepacks <out.7z|.zip|.wim> <pack> <pack>..."); return 1; }
+            DriverService.MergePacks(a.Skip(1).ToList(), a[0], Console.WriteLine);
+            return 0;
         }
 
         // Plain inventory of a source: every INF, grouped by device class. No hardware match, no install.
