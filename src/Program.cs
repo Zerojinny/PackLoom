@@ -23,6 +23,7 @@ namespace DrvInstaller
                     case "scan":     return CmdScan(args.Skip(1).ToArray());
                     case "collect":  return CmdCollect(args.Skip(1).ToArray());
                     case "list":     return CmdList(args.Skip(1).ToArray());
+                    case "inventory": return CmdInventory(args.Skip(1).ToArray());
                     case "install":  return CmdInstall(args.Skip(1).ToArray());
                     case "selftest": { string m; bool ok = DriverService.SelfTest(out m); Console.WriteLine(m); return ok ? 0 : 1; }
                     default:         Usage(); return 1;
@@ -42,6 +43,7 @@ namespace DrvInstaller
             Console.WriteLine("  drvinst collect [<file|folder>]   save this PC's devices with an oem*.inf driver or none");
             Console.WriteLine("      (default <COMPUTERNAME>.drvlist here); GUI 드라이버팩 만들기 'PC 목록으로 선택' picks their drivers");
             Console.WriteLine("  drvinst list <folder|.zip|.7z|.wim[:N]>   show the driver chosen for each device (no install)");
+            Console.WriteLine("  drvinst inventory <folder|.zip|.7z|.wim[:N]> [/csv <file>]   list every driver in the source, grouped by class");
             Console.WriteLine("  drvinst install [/all] <folder|.zip|.7z|.wim[:N]>   install matching drivers (admin)");
             Console.WriteLine("      default: the best INF per device, only if better than its current driver");
             Console.WriteLine("      /all = add every INF in the source (whole archive) and let Windows pick");
@@ -131,6 +133,53 @@ namespace DrvInstaller
             Console.WriteLine(output);
             Console.WriteLine("--- exit code " + rc + " ---");
             return rc;
+        }
+
+        // Plain inventory of a source: every INF, grouped by device class. No hardware match, no install.
+        static int CmdInventory(string[] a)
+        {
+            string src = a.FirstOrDefault(x => !x.StartsWith("/"));
+            if (src == null) { Console.WriteLine("usage: drvinst inventory <folder|.zip|.7z|.wim[:N]> [/csv <file>]"); return 1; }
+            string csv = null;
+            int ci = Array.FindIndex(a, x => x.Equals("/csv", StringComparison.OrdinalIgnoreCase));
+            if (ci >= 0 && ci + 1 < a.Length) csv = a[ci + 1];
+
+            var errors = new System.Collections.Generic.List<string>();
+            var sums = DriverService.ListRecords(src, errors).Select(DriverService.Summarize).ToList();
+            foreach (var e in errors) Console.WriteLine("skipped: " + e);
+
+            foreach (var g in sums.GroupBy(s => s.Class, StringComparer.OrdinalIgnoreCase)
+                                  .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                Console.WriteLine();
+                Console.WriteLine(string.Format("[{0}] ({1})", g.Key, g.Count()));
+                foreach (var s in g.OrderBy(s => s.Device, StringComparer.OrdinalIgnoreCase))
+                    Console.WriteLine(string.Format("  {0}  |  {1} {2}  |  {3} / {4}  |  {5}",
+                        s.Device, s.Provider, s.DriverVer,
+                        string.Join(",", s.Os), string.Join(",", s.Arch), s.Record.Path));
+            }
+            Console.WriteLine(string.Format("\r\n--- {0} INF(s) in {1} class(es); target source {2} ---",
+                sums.Count, sums.Select(s => s.Class).Distinct(StringComparer.OrdinalIgnoreCase).Count(), src));
+
+            if (csv != null)
+            {
+                var sb = new System.Text.StringBuilder();
+                sb.Append("Device,Class,Provider,DriverVer,OS,Arch,Inf\r\n");
+                foreach (var s in sums)
+                    sb.Append(string.Join(",", new[] {
+                        Csv(s.Device), Csv(s.Class), Csv(s.Provider), Csv(s.DriverVer),
+                        Csv(string.Join(";", s.Os)), Csv(string.Join(";", s.Arch)), Csv(s.Record.Path) })).Append("\r\n");
+                System.IO.File.WriteAllText(csv, sb.ToString(), new System.Text.UTF8Encoding(true));
+                Console.WriteLine("csv -> " + System.IO.Path.GetFullPath(csv));
+            }
+            return 0;
+        }
+
+        static string Csv(string s)
+        {
+            s = s ?? "";
+            if (s.IndexOfAny(new[] { ',', '"', '\n', '\r' }) >= 0) s = "\"" + s.Replace("\"", "\"\"") + "\"";
+            return s;
         }
     }
 }
