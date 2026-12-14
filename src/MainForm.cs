@@ -119,6 +119,15 @@ namespace DrvInstaller
             top.Controls.Add(_extract, 2, 1);
             top.Controls.Add(_extractBtn, 3, 1);
             _deleteExtracted.Checked = DriverService.DeleteExtracted;
+            _deleteExtracted.CheckedChanged += delegate   // saved at once, so the ini shows it without an install
+            {
+                DriverService.DeleteExtracted = _deleteExtracted.Checked;
+                string msg;
+                try { DriverService.SaveSettings(DriverService.SettingsFile); msg = "저장함: 설치 후 삭제 " + (_deleteExtracted.Checked ? "켬" : "끔") + " → " + DriverService.SettingsFile; }
+                catch (Exception ex) { msg = "설정을 저장하지 못했습니다(이번 실행에만 적용): " + ex.Message; }
+                Log(msg);
+                _status.Text = msg;   // drvsetup.exe shows no log
+            };
             top.Controls.Add(_deleteExtracted, 4, 1);
             top.Controls.Add(new Label { Text = "비우면 " + DriverService.DefaultExtractFolder, AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 5, 1);
             top.Controls.Add(_toolsBtn, 5, 0);
