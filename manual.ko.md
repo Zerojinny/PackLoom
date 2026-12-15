@@ -129,7 +129,7 @@ drvinst collect D:\drvlists
 
 - **SDIO 색인**: SDIO의 `indexes\*.bin`을 자동으로 씁니다. 다른 곳에 있으면 **도구 ▾ → SDIO 색인 위치...**에서 정합니다.
 - **자체 색인**: **도구 ▾ → 색인 만들기...** 또는 `drvinst index <소스>`. 팩마다 `.drvidx`를 만들며 기본 위치는 `<소스>\indexes`입니다.
-  팩이 바뀐 것만 다시 만듭니다.
+  팩 크기가 바뀐 것만 다시 만듭니다. 수정 시각은 보지 않으므로, 팩과 `indexes` 폴더를 다른 PC나 USB로 복사해도 색인을 그대로 씁니다.
 - 색인이 없는 팩도 한 번 읽으면 `%LOCALAPPDATA%\drvinst\indexes`에 자동으로 저장돼 다음부터 빨라집니다.
 
 ## 9. 명령줄 (drvinst.exe)

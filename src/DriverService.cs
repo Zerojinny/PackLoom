@@ -1289,7 +1289,7 @@ namespace DrvInstaller
         }
 
         // Our index: gzip'd UTF-8 lines of tab-separated fields. The header holds the pack's size
-        // and write time, so a changed pack makes it stale. Per INF: "inf path", "v key value",
+        // (a changed size makes it stale) and write time. Per INF: "inf path", "v key value",
         // "c catalog osattr"; per manufacturer "m decorations..."; per models section "s pos";
         // per model "d picked feature desc fields..."; then "end" (a cut-off file is no index).
         // Format 3 added desc; an older index is stale and rebuilt.
@@ -1336,9 +1336,10 @@ namespace DrvInstaller
                 using (var r = new StreamReader(new GZipStream(File.OpenRead(file), CompressionMode.Decompress), Encoding.UTF8))
                 {
                     string[] h = (r.ReadLine() ?? "").Split('\t');
+                    // Only the size decides freshness: copying packs to another PC or drive often changes
+                    // their write time (h[3], kept for reference), and a rebuilt pack almost never keeps its size.
                     if (h.Length != 4 || h[0] != "drvidx" || h[1] != "3"
-                        || h[2] != pack.Length.ToString(CultureInfo.InvariantCulture)
-                        || h[3] != pack.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture))
+                        || h[2] != pack.Length.ToString(CultureInfo.InvariantCulture))
                         return null;
                     var records = new List<InfRecord>();
                     InfRecord rec = null;
@@ -1915,8 +1916,12 @@ namespace DrvInstaller
                 { msg = "selftest FAIL: own index (" + how + ") read as [" + string.Join(", ", fromIndex) + "]; " + string.Join("; ", log); return false; }
                 log.Clear();
                 BuildIndexes(packZip, idx, log.Add);
-                File.SetLastWriteTimeUtc(packZip, DateTime.UtcNow.AddMinutes(-5));
-                if (!log[0].StartsWith("up to date") || LoadIndex(Path.Combine(idx, "pack" + IndexExt), new FileInfo(packZip)) != null)
+                File.SetLastWriteTimeUtc(packZip, DateTime.UtcNow.AddMinutes(-5));   // copied elsewhere: still fresh
+                string grown = Path.Combine(root, "grown.zip");
+                File.Copy(packZip, grown);
+                File.AppendAllText(grown, "x");                                        // pack changed: stale
+                if (!log[0].StartsWith("up to date") || LoadIndex(Path.Combine(idx, "pack" + IndexExt), new FileInfo(packZip)) == null
+                    || LoadIndex(Path.Combine(idx, "pack" + IndexExt), new FileInfo(grown)) != null)
                 { msg = "selftest FAIL: own index freshness: " + string.Join("; ", log); return false; }
 
                 var dirs = MatchDirs(new[] { "good/g.inf" });
