@@ -684,15 +684,81 @@ namespace DrvInstaller
             int worst = 0;
             foreach (var rel in infs)
             {
-                string o;
-                int rc = Run("pnputil.exe", string.Format("/add-driver \"{0}\" /install",
-                             Path.Combine(root, rel.Replace('/', '\\'))), out o);
+                string o, inf = Path.Combine(root, rel.Replace('/', '\\'));
+                long logFrom = SetupLogLength();
+                int rc = Run("pnputil.exe", string.Format("/add-driver \"{0}\" /install", inf), out o);
                 sb.AppendLine(string.Format("== {0} (exit {1})", rel, rc)).AppendLine(o.TrimEnd());
+                if (rc != 0 && rc != 3010) sb.Append(SetupLogErrors(logFrom, Path.GetFileName(inf)));
                 if (rc == 0 || rc == 3010) System.Threading.Interlocked.Increment(ref InstalledInfs);
                 worst = Worse(worst, rc);
             }
             output = sb.ToString();
             return worst;
+        }
+
+        // Why an install failed, from what Windows wrote to setupapi.dev.log after byte 'from' (installs
+        // run one at a time, so that part is ours). As pedrv does: each ">>>  [... - <path>\x.inf]"
+        // section up to "<<<  [Exit status: ...]", keeping the failed ones (its FAILURE code and "!!!" lines).
+        static string SetupLogPath { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF", "setupapi.dev.log"); } }
+
+        static long SetupLogLength()
+        {
+            try { return new FileInfo(SetupLogPath).Length; } catch (Exception) { return 0; }
+        }
+
+        static string SetupLogErrors(long from, string infName)
+        {
+            try
+            {
+                using (var f = new FileStream(SetupLogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    if (from > f.Length) from = 0;                          // the log was replaced
+                    from = Math.Max(from, f.Length - (8 << 20));            // a runaway log: its last 8 MB
+                    f.Position = from;
+                    using (var r = new StreamReader(f, Encoding.Default))   // setupapi writes the ANSI code page
+                        return SetupLogErrors(r.ReadToEnd(), infName);
+                }
+            }
+            catch (Exception) { return ""; }   // no log, or no access: pnputil's own output stays
+        }
+
+        // infName null = every failed section (the /all path, one pnputil for many INFs).
+        internal static string SetupLogErrors(string text, string infName)
+        {
+            var sb = new StringBuilder();
+            string header = null, failure = null;
+            var errors = new List<string>();
+            foreach (var raw in text.Split('\n'))
+            {
+                string line = raw.TrimEnd('\r', ' ');
+                if (line.StartsWith(">>>  [", StringComparison.Ordinal))
+                {
+                    header = line.Substring(6).TrimEnd(']');
+                    failure = null;
+                    errors.Clear();
+                }
+                else if (header == null) continue;
+                else if (line.StartsWith("!!!", StringComparison.Ordinal))
+                    errors.Add(Regex.Replace(line.Substring(3).Trim(), @"\s+", " "));
+                else if (line.StartsWith("<<<  [Exit status: ", StringComparison.Ordinal))
+                {
+                    bool ours = infName == null
+                        ? header.EndsWith(".inf", StringComparison.OrdinalIgnoreCase)
+                        : header.EndsWith("\\" + infName, StringComparison.OrdinalIgnoreCase);
+                    var m = Regex.Match(line, @"FAILURE\(0x([0-9A-Fa-f]{8})\)");
+                    if (m.Success) failure = string.Format("0x{0} {1}", m.Groups[1].Value,
+                        new System.ComponentModel.Win32Exception(unchecked((int)uint.Parse(m.Groups[1].Value, NumberStyles.HexNumber))).Message);
+                    // A section that ended in SUCCESS may still hold "!!!" lines: shown only when this INF's pnputil failed.
+                    if (ours && (failure != null || (infName != null && errors.Count > 0)))
+                    {
+                        sb.AppendLine("   setupapi: " + (infName == null ? Path.GetFileName(header.Substring(header.LastIndexOf(" - ", StringComparison.Ordinal) + 3)) + " " : "")
+                                      + (failure ?? "errors logged"));
+                        foreach (var e in errors.Take(6)) sb.AppendLine("     " + e);
+                    }
+                    header = null;
+                }
+            }
+            return sb.ToString();
         }
 
         // The exit code to report: 3010 (reboot needed) over 0, the first real failure over both.
@@ -815,10 +881,12 @@ namespace DrvInstaller
         {
             if (!Directory.Exists(folder))
                 throw new DirectoryNotFoundException("folder not found: " + folder);
+            long logFrom = SetupLogLength();
             int rc = Run("pnputil.exe",
                 string.Format("/add-driver \"{0}\\*.inf\" /subdirs /install", folder.TrimEnd('\\')),
                 out output);
             if (rc == 0 || rc == 3010) System.Threading.Interlocked.Increment(ref InstalledInfs);
+            else output += Environment.NewLine + SetupLogErrors(logFrom, null);
             return rc;
         }
 
@@ -1893,6 +1961,17 @@ namespace DrvInstaller
                 { msg = "selftest FAIL: selection file read back " + selSrc + " [" + string.Join(", ", selBack) + "]"; return false; }
                 bool auto = false;
                 int reboot = -1;
+                // setupapi.dev.log: a.inf failed (shown with its code and "!!!" lines), b.inf succeeded
+                // with an error line (left out of the /all summary), the device delete isn't an INF.
+                const string setupLog = ">>>  [Driver Install (DrvSetupInstallDriver) - C:\\d\\x\\a.inf]\r\n     sto: copy\r\n"
+                    + "!!!  sig:      Catalog   is not valid.\r\n!!!  dvs:   Failed to import driver package.\r\n<<<  [Exit status: FAILURE(0x800B0100)]\r\n"
+                    + ">>>  [Driver Install (DrvSetupInstallDriver) - C:\\d\\y\\b.inf]\r\n!!!  idb: Failed to open object. Error = 0x00000005\r\n<<<  [Exit status: SUCCESS]\r\n"
+                    + ">>>  [Delete Device - SWD\\X]\r\n<<<  [Exit status: FAILURE(0x00000103)]\r\n";
+                string oneInf = SetupLogErrors(setupLog, "A.inf"), allInfs = SetupLogErrors(setupLog, null);
+                if (!oneInf.Contains("0x800B0100") || !oneInf.Contains("sig: Catalog is not valid.") || oneInf.Contains("idb:")
+                    || !allInfs.Contains("a.inf 0x800B0100") || allInfs.Contains("b.inf") || allInfs.Contains("SWD")
+                    || SetupLogErrors(setupLog, "b.inf").IndexOf("idb: Failed", StringComparison.Ordinal) < 0)
+                { msg = "selftest FAIL: setupapi log [" + oneInf + "] [" + allInfs + "]"; return false; }
                 bool wasSilent = RebootSilent;
                 RebootSilent = false;
                 var rest = TakeAutoArgs(new[] { "/AUTO", "D:\\src", "/reboot:30", "/reboot:x", "/RebootSilent", "/all" }, ref auto, ref reboot);
