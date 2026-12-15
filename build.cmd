@@ -4,19 +4,22 @@ cd /d "%~dp0"
 set CSC=C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe
 set REFS=/reference:System.dll /reference:System.Core.dll /reference:System.Management.dll ^
   /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll
+rem 7-Zip (x64, LGPL, see third_party\7zip\License.txt) inside the exe, so .7z/.wim work on PCs without 7-Zip.
+set SEVENZIP=/resource:third_party\7zip\7z.exe,7z.exe /resource:third_party\7zip\7z.dll,7z.dll ^
+  /resource:third_party\7zip\License.txt,License.txt
 if not exist bin mkdir bin
 
-"%CSC%" /nologo /codepage:65001 /target:exe /platform:x64 /out:bin\drvinst.exe %REFS% ^
+"%CSC%" /nologo /codepage:65001 /target:exe /platform:x64 /out:bin\drvinst.exe %REFS% %SEVENZIP% ^
   src\DriverService.cs src\DriverPack.cs src\Program.cs
 if errorlevel 1 (echo BUILD FAILED: drvinst.exe & exit /b 1)
 
-"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /out:bin\drvinst-gui.exe %REFS% ^
+"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /out:bin\drvinst-gui.exe %REFS% %SEVENZIP% ^
   /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
   src\DriverService.cs src\DriverPack.cs src\MainForm.cs src\PackForm.cs src\ListsForm.cs src\Theme.cs
 if errorlevel 1 (echo BUILD FAILED: drvinst-gui.exe & exit /b 1)
 
 rem drvsetup.exe: the same install window without the tools menu (MainForm also holds GuiProgram.Main).
-"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /main:DrvInstaller.SetupProgram /win32manifest:src\drvsetup.manifest /out:bin\drvsetup.exe %REFS% ^
+"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /main:DrvInstaller.SetupProgram /win32manifest:src\drvsetup.manifest /out:bin\drvsetup.exe %REFS% %SEVENZIP% ^
   /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
   src\DriverService.cs src\DriverPack.cs src\MainForm.cs src\PackForm.cs src\ListsForm.cs src\Theme.cs src\SetupProgram.cs
 if errorlevel 1 (echo BUILD FAILED: drvsetup.exe & exit /b 1)

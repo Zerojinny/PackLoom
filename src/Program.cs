@@ -52,7 +52,7 @@ namespace DrvInstaller
             Console.WriteLine("      /reboot:N = restart Windows N seconds after a driver was installed (shutdown /a cancels)");
             Console.WriteLine("      default: the best INF per device, only if better than its current driver");
             Console.WriteLine("      /all = add every INF in the source (whole archive) and let Windows pick");
-            Console.WriteLine("      .wim:N = use WIM image N (default 1); .7z/.wim need 7-Zip to pick files");
+            Console.WriteLine("      .wim:N = use WIM image N (default 1); 7-Zip is built in (an installed one is used first)");
             Console.WriteLine("  a folder also takes every .zip/.7z/.wim inside it (subfolders too, WIM image 1)");
             Console.WriteLine("  drvinst index <folder|.zip|.7z|.wim> [<outdir>]   save an INF index per pack (default <source>\\indexes)");
             Console.WriteLine("      only missing or outdated indexes are rebuilt; SDIO's indexes\\*.bin are reused");

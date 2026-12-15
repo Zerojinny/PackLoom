@@ -993,13 +993,16 @@ namespace DrvInstaller
                     }
                     return records;
                 }
-            if (sevenZip == null)
+            if (sevenZip == null && ext != ".7z")
                 throw new NotSupportedException("reading a " + ext + " needs 7-Zip (7z.exe); install with /all instead");
             string tmp = NewTempDir("drvinst_inf_");
             try
             {   // just the .inf and .cat files (small), under the image's folder
-                RunOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -r \"*.inf\" \"*.cat\" -y", file, tmp));
-                string root = Path.Combine(tmp, ImagePrefix(sevenZip, file, image));
+                if (sevenZip == null)   // in-box tar.exe (libarchive) reads .7z, as Extract7z does; its patterns are case-sensitive
+                    RunOrThrow("tar.exe", string.Format("-xf \"{0}\" -C \"{1}\" \"*.[iI][nN][fF]\" \"*.[cC][aA][tT]\"", file, tmp));
+                else
+                    RunOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -r \"*.inf\" \"*.cat\" -y", file, tmp));
+                string root = sevenZip == null ? tmp : Path.Combine(tmp, ImagePrefix(sevenZip, file, image));
                 return Directory.Exists(root) ? RecordsFromFolder(root) : new List<InfRecord>();
             }
             finally
@@ -1623,7 +1626,39 @@ namespace DrvInstaller
                 try { string c = Path.Combine(dir.Trim(), "7z.exe"); if (File.Exists(c)) return c; }
                 catch { /* skip malformed PATH entry */ }
             }
-            return null;
+            return Embedded7z();
+        }
+
+        // 7z.exe + 7z.dll (+ License.txt) that build.cmd embeds from third_party\7zip, written once per
+        // run to a new temp folder (a fresh one, so a file left there earlier is never run) and
+        // deleted at exit. Null when this exe has none (drvcollect) or the folder can't be written.
+        static readonly object Embedded7zLock = new object();
+        static string _embedded7z;
+        static bool _embedded7zDone;
+        static string Embedded7z()
+        {
+            lock (Embedded7zLock)
+            {
+                if (_embedded7zDone) return _embedded7z;
+                _embedded7zDone = true;
+                var asm = typeof(DriverService).Assembly;
+                if (asm.GetManifestResourceInfo("7z.exe") == null) return null;
+                string dir = NewTempDir("drvinst_7z_");
+                try
+                {
+                    foreach (var name in new[] { "7z.exe", "7z.dll", "License.txt" })
+                        using (var s = asm.GetManifestResourceStream(name))
+                        using (var f = File.Create(Path.Combine(dir, name)))
+                            s.CopyTo(f);
+                    AppDomain.CurrentDomain.ProcessExit += (o, e) => { try { Directory.Delete(dir, true); } catch { } };
+                    return _embedded7z = Path.Combine(dir, "7z.exe");
+                }
+                catch (Exception)
+                {
+                    try { Directory.Delete(dir, true); } catch { }
+                    return null;   // callers fall back to tar.exe or say 7-Zip is needed
+                }
+            }
         }
 
         static int Run(string exe, string args, out string output)
