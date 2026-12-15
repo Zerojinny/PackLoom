@@ -526,7 +526,7 @@ namespace DrvInstaller
                         }
                         finally
                         {
-                            try { Directory.Delete(x, true); } catch { }
+                            DeleteTree(x);
                         }
                         say(string.Format(CultureInfo.InvariantCulture, "{0}: INF {1}개 ({2:0.0}초)",
                                           g.Key.Length > 0 ? g.Key : Path.GetFileName(source), g.Count(), sw.Elapsed.TotalSeconds));
@@ -541,7 +541,7 @@ namespace DrvInstaller
             }
             finally
             {
-                try { Directory.Delete(stage, true); } catch { }
+                DeleteTree(stage);
             }
         }
 
@@ -628,14 +628,14 @@ namespace DrvInstaller
                     }
                     finally
                     {
-                        if (!folder) try { Directory.Delete(x, true); } catch { }
+                        if (!folder) DeleteTree(x);
                     }
                 }
                 PackFolder(stage, outFile, log);
             }
             finally
             {
-                try { Directory.Delete(stage, true); } catch { }
+                DeleteTree(stage);
             }
         }
 

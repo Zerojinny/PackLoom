@@ -242,14 +242,71 @@ wstring ErrText(DWORD code)
     return n ? Fmt(L"0x%08X %s", code, buf) : Fmt(L"0x%08X", code);
 }
 
-static wstring NewTempDir(const wchar_t* prefix)
+static wstring GuidName(const wchar_t* prefix)
 {
-    wchar_t tmp[MAX_PATH + 1];
-    GetTempPathW(MAX_PATH, tmp);
     GUID g;
     CoCreateGuid(&g);
-    wstring d = Join(tmp, Fmt(L"%s%08lx%04x%04x%02x%02x%02x%02x%02x%02x%02x%02x", prefix, g.Data1, g.Data2, g.Data3,
-                              g.Data4[0], g.Data4[1], g.Data4[2], g.Data4[3], g.Data4[4], g.Data4[5], g.Data4[6], g.Data4[7]));
+    return Fmt(L"%s%08lx%04x%04x%02x%02x%02x%02x%02x%02x%02x%02x", prefix, g.Data1, g.Data2, g.Data3,
+               g.Data4[0], g.Data4[1], g.Data4[2], g.Data4[3], g.Data4[4], g.Data4[5], g.Data4[6], g.Data4[7]);
+}
+
+// Temp folders of runs that are gone: run (and drvinst_7z_*) folders without an inuse file, and the job
+// folders older versions put straight in %TEMP%, once a day old (an old version may still be running).
+// shortcut: a run started in the same instant can lose its brand-new folder before its inuse file exists;
+// its next temp folder then fails. Make the folder and the file in one step if that ever shows up.
+static void DeleteStaleTempDirs(const wstring& tmp)
+{
+    FILETIME now;
+    GetSystemTimeAsFileTime(&now);
+    ULONGLONG dayAgo = (((ULONGLONG)now.dwHighDateTime << 32) | now.dwLowDateTime) - 864000000000ULL;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(Join(tmp, L"drvinst_*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+        wstring name = fd.cFileName, d = Join(tmp, name);
+        size_t end = name.find(L'_', 8);
+        wstring kind = end == wstring::npos ? wstring() : name.substr(8, end - 8);
+        ULONGLONG created = ((ULONGLONG)fd.ftCreationTime.dwHighDateTime << 32) | fd.ftCreationTime.dwLowDateTime;
+        bool stale = kind == L"run" || kind == L"7z" ? !IsFile(Join(d, L"inuse"))
+                   : (kind == L"inf" || kind == L"idx" || kind == L"pack" || kind == L"x" || kind == L"merge") && created < dayAgo;
+        if (stale) DeleteTree(d);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+// Every temp folder of a run lives in one %TEMP%\drvinst_run_* folder that the run deletes at exit. The run
+// keeps its "inuse" file open (no sharing, delete on close); Windows closes it even when the process is
+// killed, so a run folder without one belongs to a run that is gone, and the next run deletes it.
+static wstring g_runTemp;
+static HANDLE g_runTempInUse = INVALID_HANDLE_VALUE;
+static void DeleteRunTemp()
+{
+    if (g_runTempInUse != INVALID_HANDLE_VALUE) CloseHandle(g_runTempInUse);
+    g_runTempInUse = INVALID_HANDLE_VALUE;
+    if (!g_runTemp.empty()) DeleteTree(g_runTemp);
+}
+
+static wstring RunTempDir()
+{
+    static const wstring dir = [] {
+        wchar_t tmp[MAX_PATH + 1] = L"";
+        GetTempPathW(MAX_PATH, tmp);
+        DeleteStaleTempDirs(tmp);
+        wstring d = Join(tmp, GuidName(L"drvinst_run_"));
+        MakeDirs(d);
+        g_runTempInUse = CreateFileW(Join(d, L"inuse").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                     FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+        g_runTemp = d;
+        atexit(DeleteRunTemp);
+        return d;
+    }();
+    return dir;
+}
+
+static wstring NewTempDir(const wchar_t* prefix)
+{
+    wstring d = Join(RunTempDir(), GuidName(prefix));
     MakeDirs(d);
     return d;
 }
@@ -968,47 +1025,13 @@ static vector<wstring> PackFiles(const wstring& folder)
 }
 
 // 7z.exe + 7z.dll + License.txt that build.cmd embeds (RCDATA 701-703), written once per run to a new
-// %TEMP%\drvinst_7z_* folder and deleted at exit. Empty when built without them or when %TEMP% can't be written.
-// A run keeps its folder's "inuse" file open (no sharing, delete on close) until it exits, so the file
-// exists only while the run is alive: Windows closes it even when the process is killed.
-static wstring g_embedded7zDir;
-static HANDLE g_embedded7zInUse = INVALID_HANDLE_VALUE;
-static void DeleteEmbedded7z()
-{
-    if (g_embedded7zInUse != INVALID_HANDLE_VALUE) CloseHandle(g_embedded7zInUse);
-    g_embedded7zInUse = INVALID_HANDLE_VALUE;
-    if (!g_embedded7zDir.empty()) DeleteTree(g_embedded7zDir);
-}
-
-// Folders left by runs that were killed (atexit never ran): no "inuse" file means no live owner.
-// shortcut: a run started in the same instant can lose its brand-new folder before its inuse file exists;
-// it then reports that 7-Zip is needed. Make the folder and the file in one step if that ever shows up.
-static void DeleteStale7zDirs()
-{
-    wchar_t tmp[MAX_PATH + 1];
-    if (!GetTempPathW(MAX_PATH, tmp)) return;
-    WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW(Join(tmp, L"drvinst_7z_*").c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return;
-    do {
-        wstring d = Join(tmp, fd.cFileName);
-        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !IsFile(Join(d, L"inuse"))) DeleteTree(d);
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
-}
-
+// drvinst_7z_* folder in the run's temp folder. Empty when built without them or when %TEMP% can't be written.
 static wstring Embedded7z()
 {
     static const wstring exe = [] {
         const LPCWSTR rcdata = MAKEINTRESOURCEW(10);  // RT_RCDATA, spelled out because UNICODE is not defined
         if (!FindResourceW(nullptr, MAKEINTRESOURCEW(701), rcdata)) return wstring();
-        DeleteStale7zDirs();
         wstring dir = NewTempDir(L"drvinst_7z_");
-        g_embedded7zDir = dir;
-        atexit(DeleteEmbedded7z);
-        g_embedded7zInUse = CreateFileW(Join(dir, L"inuse").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                                        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-        if (g_embedded7zInUse == INVALID_HANDLE_VALUE) { DeleteEmbedded7z(); g_embedded7zDir.clear(); return wstring(); }
         const wchar_t* names[] = { L"7z.exe", L"7z.dll", L"License.txt" };
         for (int i = 0; i < 3; i++) {
             HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(701 + i), rcdata);
@@ -1019,7 +1042,7 @@ static wstring Embedded7z()
                             : INVALID_HANDLE_VALUE;
             bool ok = f != INVALID_HANDLE_VALUE && WriteFile(f, data, size, &written, nullptr) && written == size;
             if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
-            if (!ok) { DeleteEmbedded7z(); g_embedded7zDir.clear(); return wstring(); }
+            if (!ok) { DeleteTree(dir); return wstring(); }
         }
         return Join(dir, L"7z.exe");
     }();

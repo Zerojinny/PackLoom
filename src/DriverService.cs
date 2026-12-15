@@ -1075,7 +1075,7 @@ namespace DrvInstaller
             }
             finally
             {
-                try { Directory.Delete(tmp, true); } catch { }
+                DeleteTree(tmp);
             }
         }
 
@@ -1232,7 +1232,7 @@ namespace DrvInstaller
         static void DoneWith(string dir)
         {
             if (!DeleteExtracted) { lock (KeptDirs) KeptDirs.Add(dir); return; }
-            try { Directory.Delete(dir, true); } catch { /* cleanup is best-effort */ }
+            DeleteTree(dir);
         }
 
         // drvinst.exe and drvsetup.exe only: install without questions on start (setting "AutoInstall"),
@@ -1473,7 +1473,7 @@ namespace DrvInstaller
             }
             finally
             {
-                try { Directory.Delete(tmp, true); } catch { }
+                DeleteTree(tmp);
             }
         }
 
@@ -1599,7 +1599,7 @@ namespace DrvInstaller
             }
             finally
             {
-                try { Directory.Delete(tmp, true); } catch { }
+                DeleteTree(tmp);
             }
         }
 
@@ -1635,11 +1635,79 @@ namespace DrvInstaller
             RunOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -y {2}", archive, dest, string.Join(" ", includes)));
         }
 
+        // Every temp folder of a run lives in one %TEMP%\drvinst_run_* folder that the run deletes at exit. The run
+        // keeps its "inuse" file open (no sharing, delete on close); Windows closes it even when the process is
+        // killed, so a run folder without one belongs to a run that is gone, and the next run deletes it.
+        static readonly object RunTempLock = new object();
+        static string _runTemp;
+        static FileStream _runTempInUse;
+        static string RunTempDir()
+        {
+            lock (RunTempLock)
+            {
+                if (_runTemp != null) return _runTemp;
+                DeleteStaleTempDirs();
+                string d = Path.Combine(Path.GetTempPath(), "drvinst_run_" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(d);
+                _runTempInUse = new FileStream(Path.Combine(d, "inuse"), FileMode.CreateNew, FileAccess.Write,
+                                               FileShare.None, 1, FileOptions.DeleteOnClose);
+                AppDomain.CurrentDomain.ProcessExit += (o, e) =>
+                {
+                    _runTempInUse.Dispose();
+                    DeleteTree(d);
+                };
+                return _runTemp = d;
+            }
+        }
+
+        // Best-effort delete of a folder tree. Directory.Delete fails on read-only files and folders, which packs
+        // carry and 7-Zip restores, so the read-only bit is cleared first (links are removed, not followed).
+        static void DeleteTree(string dir)
+        {
+            try
+            {
+                var d = new DirectoryInfo(dir);
+                if (!d.Exists) return;
+                ClearReadOnly(d);
+                d.Delete(true);
+            }
+            catch { }
+        }
+
+        static void ClearReadOnly(DirectoryInfo d)
+        {
+            if ((d.Attributes & FileAttributes.ReadOnly) != 0) d.Attributes &= ~FileAttributes.ReadOnly;
+            foreach (var f in d.GetFiles())
+                if ((f.Attributes & FileAttributes.ReadOnly) != 0) f.Attributes &= ~FileAttributes.ReadOnly;
+            foreach (var sub in d.GetDirectories())
+                if ((sub.Attributes & FileAttributes.ReparsePoint) == 0) ClearReadOnly(sub);
+        }
+
         static string NewTempDir(string prefix)
         {
-            string d = Path.Combine(Path.GetTempPath(), prefix + Guid.NewGuid().ToString("N"));
+            string d = Path.Combine(RunTempDir(), prefix + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(d);
             return d;
+        }
+
+        // Temp folders of runs that are gone: run (and drvinst_7z_*) folders without an inuse file, and the job
+        // folders older versions put straight in %TEMP%, once a day old (an old version may still be running).
+        // shortcut: a run started in the same instant can lose its brand-new folder before its inuse file exists;
+        // its next temp folder then fails. Make the folder and the file in one step if that ever shows up.
+        static void DeleteStaleTempDirs()
+        {
+            try
+            {
+                foreach (var d in Directory.GetDirectories(Path.GetTempPath(), "drvinst_*"))
+                {
+                    string kind = Path.GetFileName(d).Split('_')[1];
+                    bool stale = kind == "run" || kind == "7z" ? !File.Exists(Path.Combine(d, "inuse"))
+                               : new[] { "inf", "idx", "pack", "x", "merge" }.Contains(kind)
+                                 && Directory.GetCreationTimeUtc(d) < DateTime.UtcNow.AddDays(-1);
+                    if (stale) DeleteTree(d);
+                }
+            }
+            catch { }
         }
 
         // Directory part of a zip entry path (forward slashes), "" for a root entry.
@@ -1702,14 +1770,11 @@ namespace DrvInstaller
         }
 
         // 7z.exe + 7z.dll (+ License.txt) that build.cmd embeds from third_party\7zip, written once per
-        // run to a new temp folder (a fresh one, so a file left there earlier is never run) and
-        // deleted at exit. Null when this exe has none (drvcollect) or the folder can't be written.
-        // A run keeps its folder's "inuse" file open (no sharing, delete on close) until it exits, so the file
-        // exists only while the run is alive: Windows closes it even when the process is killed.
+        // run to a new temp folder (a fresh one, so a file left there earlier is never run) inside the
+        // run's temp folder. Null when this exe has none (drvcollect) or the folder can't be written.
         static readonly object Embedded7zLock = new object();
         static string _embedded7z;
         static bool _embedded7zDone;
-        static FileStream _embedded7zInUse;
         static string Embedded7z()
         {
             lock (Embedded7zLock)
@@ -1718,44 +1783,22 @@ namespace DrvInstaller
                 _embedded7zDone = true;
                 var asm = typeof(DriverService).Assembly;
                 if (asm.GetManifestResourceInfo("7z.exe") == null) return null;
-                DeleteStale7zDirs();
-                string dir = NewTempDir("drvinst_7z_");
+                string dir = null;
                 try
                 {
-                    _embedded7zInUse = new FileStream(Path.Combine(dir, "inuse"), FileMode.CreateNew, FileAccess.Write,
-                                                      FileShare.None, 1, FileOptions.DeleteOnClose);
+                    dir = NewTempDir("drvinst_7z_");
                     foreach (var name in new[] { "7z.exe", "7z.dll", "License.txt" })
                         using (var s = asm.GetManifestResourceStream(name))
                         using (var f = File.Create(Path.Combine(dir, name)))
                             s.CopyTo(f);
-                    AppDomain.CurrentDomain.ProcessExit += (o, e) =>
-                    {
-                        _embedded7zInUse.Dispose();
-                        try { Directory.Delete(dir, true); } catch { }
-                    };
                     return _embedded7z = Path.Combine(dir, "7z.exe");
                 }
                 catch (Exception)
                 {
-                    if (_embedded7zInUse != null) _embedded7zInUse.Dispose();
-                    try { Directory.Delete(dir, true); } catch { }
+                    if (dir != null) DeleteTree(dir);
                     return null;   // callers fall back to tar.exe or say 7-Zip is needed
                 }
             }
-        }
-
-        // Folders left by runs that were killed (ProcessExit never ran): no "inuse" file means no live owner.
-        // shortcut: a run started in the same instant can lose its brand-new folder before its inuse file exists;
-        // it then falls back to tar.exe. Make the folder and the file in one step if that ever shows up.
-        static void DeleteStale7zDirs()
-        {
-            try
-            {
-                foreach (var d in Directory.GetDirectories(Path.GetTempPath(), "drvinst_7z_*"))
-                    if (!File.Exists(Path.Combine(d, "inuse")))
-                        try { Directory.Delete(d, true); } catch { }
-            }
-            catch { }
         }
 
         static int Run(string exe, string args, out string output)
@@ -2111,6 +2154,14 @@ namespace DrvInstaller
                     { msg = "selftest FAIL: own index from SDIO's read as [" + string.Join(", ", ix2) + "]; " + string.Join("; ", log); return false; }
                     wimNote += " + SDIO index";
                 }
+                // Temp cleanup survives read-only files and folders (packs carry them; 7-Zip restores the bit).
+                string ro = Path.Combine(root, "ro"), roFile = Path.Combine(ro, "sub", "a.inf");
+                Directory.CreateDirectory(Path.GetDirectoryName(roFile));
+                File.WriteAllText(roFile, "x");
+                File.SetAttributes(roFile, FileAttributes.ReadOnly);
+                new DirectoryInfo(Path.GetDirectoryName(roFile)).Attributes |= FileAttributes.ReadOnly;
+                DeleteTree(ro);
+                if (Directory.Exists(ro)) { msg = "selftest FAIL: a folder with read-only files was not deleted"; return false; }
                 msg = "selftest OK: matcher + one driver per device (SDIO rules) + wim:N parse + preview with catalog (folder, zip, folder of packs) + driver pack + own index + zip selective extract" + wimNote;
                 return true;
             }
@@ -2119,7 +2170,7 @@ namespace DrvInstaller
                 IndexDirs.Clear();
                 SdioPlace = SdioIndexPlace.Auto; SdioIndexFolder = "";
                 IndexCacheDir = userCache;
-                try { Directory.Delete(root, true); } catch { }
+                DeleteTree(root);
             }
         }
     }
