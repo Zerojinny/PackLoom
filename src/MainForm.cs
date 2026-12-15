@@ -443,13 +443,15 @@ namespace DrvInstaller
             Rescan(); // show which problem devices got fixed
         }
 
-        // Windows' restart countdown after an install; the box can cancel it. False = it didn't start.
+        // Windows' restart countdown after an install; the box can cancel it (no box, and the window
+        // closes, with RebootSilent). False = it didn't start.
         bool ScheduleReboot(string result)
         {
             string o;
             int rc = DriverService.Reboot(_rebootAfter, out o);
             if (rc != 0) { Log("재부팅을 예약하지 못했습니다: " + o.Trim()); return false; }
             Log(string.Format("  → {0}초 뒤 재부팅합니다.", _rebootAfter));
+            if (DriverService.RebootSilent) { Close(); return true; }   // ini RebootSilent=1: no box, Windows' countdown goes on
             if (Dark.Message(this, string.Format("설치 결과: {0}\n\n{1}초 뒤 재부팅합니다. 재부팅하지 않으려면 '취소'를 누르세요.", result, _rebootAfter),
                              "드라이버 설치", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) == DialogResult.Cancel)
             {

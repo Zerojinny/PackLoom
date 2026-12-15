@@ -67,12 +67,14 @@ RebootAfter=60
 |---|---|
 | `drvsetup.exe` (위 ini) | 장치 검색 → 미리보기 → 체크된 장치 설치 → 60초 뒤 재부팅. 결과 창의 **취소**로 재부팅을 멈춥니다. |
 | `drvsetup.exe /auto /reboot:30 D:\SDIO\drivers` | ini 없이 같은 동작. 명령줄이 ini보다 우선합니다. |
+| `drvsetup.exe /auto /reboot:30 /rebootsilent D:\SDIO\drivers` | 위와 같고, 재부팅을 예약한 뒤 결과 창 없이 닫힙니다(`RebootSilent=1`과 같음). |
 | `drvinst.exe` (인자 없이, 위 ini) | `drvinst install <Source>`와 같고, 끝나면 60초 뒤 재부팅합니다. |
 | `drvinst install /reboot:60 D:\SDIO\drivers` | 설치 후 60초 뒤 재부팅합니다. |
 
 - 재부팅은 Windows 카운트다운으로 진행되고, 로그인한 사용자에게 알림이 뜹니다. 명령창에서 `shutdown /a`를 실행하면 취소됩니다.
 - `RebootAfter=0`은 바로 재부팅, `-1`은 재부팅하지 않음(기본)입니다.
-- drvinst-gui.exe는 이 두 설정을 쓰지 않습니다.
+- `RebootSilent=1`(명령줄 `/rebootsilent`)을 더하면 drvsetup.exe가 재부팅을 예약한 뒤 결과 창(취소 버튼) 없이 바로 닫힙니다. 재부팅을 멈추려면 `shutdown /a`를 쓰세요. 기본은 `0`(결과 창을 띄움)입니다.
+- drvinst-gui.exe는 이 설정들을 쓰지 않습니다.
 
 ## 6. 여러 PC용 드라이버팩 만들기
 
@@ -170,6 +172,7 @@ exe 옆의 `drvinst.ini` 또는 `drvsetup.ini`를 읽습니다. drvsetup.exe는 
 | `DeleteExtracted` | 0 / 1 | 설치 후 풀어 둔 드라이버 삭제 |
 | `AutoInstall` | 0 / 1 | 무인 설치 (drvsetup.exe, drvinst.exe) |
 | `RebootAfter` | 초 (-1 = 안 함) | 설치 후 재부팅까지 시간 (drvsetup.exe, drvinst.exe) |
+| `RebootSilent` | 0 / 1 | 1이면 재부팅을 예약한 뒤 결과 창 없이 닫힘 (drvsetup.exe) |
 | `SdioIndex` | Auto / Same / Folder / Off | SDIO 색인 찾는 곳 |
 | `SdioIndexFolder` | 폴더 | `SdioIndex=Folder`일 때의 위치 |
 | `LastListFolder` | 폴더 | 장치 목록 창이 열리는 폴더 |

@@ -1127,6 +1127,7 @@ namespace DrvInstaller
                 if (key.Equals("AutoInstall", StringComparison.OrdinalIgnoreCase)) AutoInstall = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
                 int sec;
                 if (key.Equals("RebootAfter", StringComparison.OrdinalIgnoreCase)) RebootAfter = int.TryParse(value, out sec) ? sec : -1;
+                if (key.Equals("RebootSilent", StringComparison.OrdinalIgnoreCase)) RebootSilent = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
                 if (key.Equals("LastListFolder", StringComparison.OrdinalIgnoreCase)) LastListFolder = FromIni("LastListFolder", value, dir);
                 if (key.Equals("ExtractFolder", StringComparison.OrdinalIgnoreCase)) ExtractFolder = FromIni("ExtractFolder", value, dir);
                 if (key.Equals("DeleteExtracted", StringComparison.OrdinalIgnoreCase)) DeleteExtracted = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
@@ -1139,7 +1140,7 @@ namespace DrvInstaller
             File.WriteAllLines(file, new[] { "SdioIndex=" + SdioPlace, "SdioIndexFolder=" + ToIni("SdioIndexFolder", SdioIndexFolder, dir),
                                        "LastSource=" + ToIni("LastSource", LastSource, dir), "LastListFolder=" + ToIni("LastListFolder", LastListFolder, dir),
                                        "ExtractFolder=" + ToIni("ExtractFolder", ExtractFolder, dir), "DeleteExtracted=" + (DeleteExtracted ? "1" : "0"),
-                                       "AutoInstall=" + (AutoInstall ? "1" : "0"), "RebootAfter=" + RebootAfter },
+                                       "AutoInstall=" + (AutoInstall ? "1" : "0"), "RebootAfter=" + RebootAfter, "RebootSilent=" + (RebootSilent ? "1" : "0") },
                                new UTF8Encoding(false));
         }
 
@@ -1170,9 +1171,10 @@ namespace DrvInstaller
         // and restart Windows RebootAfter seconds after an install that added a driver; -1 = never.
         public static bool AutoInstall;
         public static int RebootAfter = -1;
+        public static bool RebootSilent;   // drvsetup.exe: when a restart is scheduled, close without the OK/Cancel box
         public static int InstalledInfs;   // pnputil adds that worked (exit 0 or 3010); callers reset it
 
-        // "/auto" and "/reboot:N" out of the arguments (they beat the ini); the rest is returned.
+        // "/auto", "/reboot:N" and "/rebootsilent" (sets RebootSilent) out of the arguments (they beat the ini); the rest is returned.
         public static string[] TakeAutoArgs(string[] args, ref bool auto, ref int rebootAfter)
         {
             var rest = new List<string>();
@@ -1180,6 +1182,7 @@ namespace DrvInstaller
             foreach (var a in args)
                 if (a.Equals("/auto", StringComparison.OrdinalIgnoreCase)) auto = true;
                 else if (a.StartsWith("/reboot:", StringComparison.OrdinalIgnoreCase) && int.TryParse(a.Substring(8), out n)) rebootAfter = n;
+                else if (a.Equals("/rebootsilent", StringComparison.OrdinalIgnoreCase)) RebootSilent = true;
                 else rest.Add(a);
             return rest.ToArray();
         }
@@ -1890,8 +1893,12 @@ namespace DrvInstaller
                 { msg = "selftest FAIL: selection file read back " + selSrc + " [" + string.Join(", ", selBack) + "]"; return false; }
                 bool auto = false;
                 int reboot = -1;
-                var rest = TakeAutoArgs(new[] { "/AUTO", "D:\\src", "/reboot:30", "/reboot:x", "/all" }, ref auto, ref reboot);
-                if (!auto || reboot != 30 || !rest.SequenceEqual(new[] { "D:\\src", "/reboot:x", "/all" }))
+                bool wasSilent = RebootSilent;
+                RebootSilent = false;
+                var rest = TakeAutoArgs(new[] { "/AUTO", "D:\\src", "/reboot:30", "/reboot:x", "/RebootSilent", "/all" }, ref auto, ref reboot);
+                bool silent = RebootSilent;
+                RebootSilent = wasSilent;
+                if (!auto || reboot != 30 || !silent || !rest.SequenceEqual(new[] { "D:\\src", "/reboot:x", "/all" }))
                 { msg = "selftest FAIL: /auto /reboot:N args " + auto + " " + reboot + " [" + string.Join(", ", rest) + "]"; return false; }
                 string sel2 = Path.Combine(root, "sel", "b" + SelectionExt);
                 SaveSelection(sel2, @"d:\X Y", new[] { "A/B.inf", "c/d.inf" });

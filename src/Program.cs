@@ -61,6 +61,7 @@ namespace DrvInstaller
             Console.WriteLine("      ExtractFolder=<dir> where packs are extracted to install (default C:\\drivers), DeleteExtracted=0|1");
             Console.WriteLine("      AutoInstall=1 + Source=<folder|pack>: drvinst with no arguments installs from Source");
             Console.WriteLine("      RebootAfter=N: as /reboot:N for every install (-1 = never)");
+            Console.WriteLine("      RebootSilent=1 (drvsetup.exe /rebootsilent): drvsetup.exe closes without its OK/Cancel box once a restart is scheduled");
             Console.WriteLine("      where SDIO's indexes\\<pack>.bin is looked for: Auto = pack folder, then its parent; Same = pack folder only");
         }
 
