@@ -99,8 +99,8 @@ static void Usage()
     Out(L"  drvsetupxp install [/reboot:N] <source>   install them (administrator)");
     Out(L"  drvsetupxp selftest");
     Out(L"  <source> = a folder (loose INFs and every .zip/.7z/.wim in it) or one pack (.wim:N = image N)");
-    Out(L"  packs are read from indexes\\<pack>.drvidx when fresh (drvinst index), else with 7z.exe");
-    Out(L"  (beside this exe, installed, or on PATH; on XP use a 7-Zip version that runs there)");
+    Out(L"  packs are read from indexes\\<pack>.drvidx when fresh (drvinst index), else with 7-Zip:");
+    Out(L"  7z.exe beside this exe, installed, on PATH, or else the one built in (written to %TEMP% while running)");
     Out(L"  /index:<dir> also looks for indexes there. Window options: /auto /reboot:N /rebootsilent");
     Out(L"  ini keys: Source, ExtractFolder (default C:\\drivers), DeleteExtracted, AutoInstall, RebootAfter, RebootSilent");
 }
@@ -424,7 +424,6 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         wstring os = TargetOs::Current().Str();
         AppendLog(L"drvsetupxp " APP_VERSION L" · " + os + (IsAdmin() ? L"" : L" · 관리자 아님: 설치할 수 없습니다"));
         if (IsWow64()) AppendLog(L"주의: 64비트 Windows에서는 x64 빌드로 설치하세요 (32비트 빌드는 미리보기만 됩니다).");
-        if (Find7z().empty()) AppendLog(L"7z.exe가 없습니다: 색인(.drvidx)이 없는 .7z/.zip/.wim 팩은 읽지 못합니다. exe 옆에 7z.exe와 7z.dll을 두세요.");
         if (!g.settings.source.empty()) PostMessageW(wnd, WM_COMMAND, IDC_PREVIEW, 0);
         return 0;
     }

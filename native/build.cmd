@@ -49,10 +49,18 @@ echo WARNING: XP toolset not installed - this build needs Windows 7 or later.
 :build
 set OUT=%~dp0bin\%ARCH%
 if not exist "%OUT%" mkdir "%OUT%"
+rem 7-Zip inside the exe (RCDATA 701-703, written out by Embedded7z when no other 7-Zip is found):
+rem the x86 7-Zip from third_party\7zip-x86, the x64 one the C# tools also use from third_party\7zip. LGPL, see License.txt.
+set "Z7=%~dp0..\third_party\7zip"
+if /i "%ARCH%"=="x86" set "Z7=%~dp0..\third_party\7zip-x86"
+for %%d in ("%Z7%") do set "Z7=%%~fd"
+set "Z7=%Z7:\=/%"
+(echo 701 RCDATA "%Z7%/7z.exe"& echo 702 RCDATA "%Z7%/7z.dll"& echo 703 RCDATA "%Z7%/License.txt") > "%OUT%\7z.rc"
+rc /fo "%OUT%\7z.res" "%OUT%\7z.rc" >nul || exit /b 1
 rem _WIN32_WINNT=0x0501: a Vista-only API is a compile error (they are loaded at run time instead).
 cl /nologo /O2 /MT /EHsc /W4 /utf-8 /std:c++14 /D_CRT_SECURE_NO_WARNINGS /D_WIN32_WINNT=0x0501 /DWINVER=0x0501 %XPDEF% ^
-   "%~dp0src\engine.cpp" "%~dp0src\app.cpp" /Fo"%OUT%\\" /Fe"%OUT%\drvsetupxp.exe" ^
+   "%~dp0src\engine.cpp" "%~dp0src\app.cpp" "%OUT%\7z.res" /Fo"%OUT%\\" /Fe"%OUT%\drvsetupxp.exe" ^
    /link %SUBSYS% /MANIFEST:EMBED /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /OPT:REF /OPT:ICF || exit /b 1
-del "%OUT%\*.obj" 2>nul
+del "%OUT%\*.obj" "%OUT%\7z.rc" "%OUT%\7z.res" 2>nul
 echo Built %OUT%\drvsetupxp.exe
 exit /b 0

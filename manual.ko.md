@@ -11,12 +11,14 @@ drvinst는 드라이버 폴더나 드라이버 팩(.zip/.7z/.wim)에서 **이 PC
 | `drvinst-gui.exe` | 전체 기능 창: 설치, 색인, 드라이버팩 만들기, 장치 목록 관리 | 설치할 때만 필요 |
 | `drvinst.exe` | 명령줄 도구. 스크립트, 원격 배포, 무인 설치용 | 설치할 때만 필요 |
 | `drvcollect.exe` | 각 PC의 장치 목록을 모아 FTP나 공유 폴더에 올림 | 필요 없음 |
+| `drvsetupxp.exe` | Windows XP·7용 C++ 설치 프로그램. 설치 기능만 있음 (12장) | 시작할 때 요청 (Vista 이상) |
 
 각 exe는 혼자 동작합니다. 서로를 부르지 않으므로 필요한 것만 복사하면 됩니다.
 
 ## 2. 준비
 
 - Windows 10 또는 11. 필요한 .NET Framework 4.8은 Windows에 이미 들어 있습니다.
+  XP나 Windows 7에서는 `drvsetupxp.exe`를 쓰세요(12장).
 - 7-Zip은 설치하지 않아도 됩니다. `drvinst.exe`, `drvinst-gui.exe`, `drvsetup.exe` 안에 7-Zip(7z.exe, 7z.dll)이 들어 있어, `.7z`와 `.wim` 팩도 바로 읽습니다. 설치된 7-Zip이 있으면 그것을 먼저 씁니다.
 - 드라이버(SDIO 팩, 제조사 드라이버 폴더 등)는 직접 준비합니다. 이 도구에는 드라이버가 들어 있지 않습니다.
 
@@ -196,7 +198,55 @@ exe 옆의 `drvinst.ini` 또는 `drvsetup.ini`를 읽습니다. drvsetup.exe는 
   `drvinst.exe`를 같은 폴더에 복사하고 `drvinst list .\drivers > list.txt 2>&1`을 실행해 보세요(설치는 하지 않음).
   장치마다 고른 드라이버와 건너뛴 이유가 나오고, 읽지 못한 팩은 `skipped:` 줄로 나옵니다.
 
-## 12. 바뀐 내용
+## 12. XP·Windows 7용 C++ 판 (drvsetupxp.exe)
+
+.NET 없이 Windows XP부터 11까지 실행되는 설치 프로그램입니다. 설치 기능만 있고, 드라이버팩 만들기·병합·장치 목록·색인 만들기는
+C# 도구에서 합니다. 드라이버를 고르는 기준(SDIO 규칙)은 C# 판과 같아서 같은 소스면 같은 드라이버를 고릅니다.
+
+**어느 파일을 쓰나**
+
+| 파일 | 쓰는 곳 |
+|---|---|
+| `native\bin\x86\drvsetupxp.exe` | 32비트 Windows (XP, 7 등) |
+| `native\bin\x64\drvsetupxp.exe` | 64비트 Windows (XP x64, 7 이후). 64비트 Windows에서 x86 판은 미리보기만 되고 설치는 Windows가 막습니다. |
+
+**쓰는 법**
+
+- 인수 없이 실행: 설치 창이 뜹니다. 소스 칸(**폴더...**, **팩 파일...**), **미리보기**, 체크 목록, 로그, **설치** 버튼이 있습니다.
+- `drvsetupxp.exe <소스>`: 소스를 채운 채로 창을 엽니다.
+- 명령줄:
+
+  ```
+  drvsetupxp list <소스>                     설치하지 않고 장치마다 고른 드라이버를 보여줌 (drvinst list와 같은 출력)
+  drvsetupxp install [/reboot:N] <소스>      고른 드라이버를 설치
+  drvsetupxp scan                            이 PC 장치 목록
+  drvsetupxp selftest                        자체 시험
+  ```
+- 창 옵션: `/auto`(자동 설치), `/reboot:N`, `/rebootsilent`. 5장과 같습니다.
+- 설정: exe 옆의 `drvsetup.ini` 또는 `drvinst.ini`(10장). 쓰는 키는 `Source`, `ExtractFolder`, `DeleteExtracted`, `AutoInstall`,
+  `RebootAfter`, `RebootSilent`입니다. ini를 읽기만 하고 저장하지는 않습니다.
+
+**C# 판과 다른 점**
+
+- **7-Zip이 들어 있습니다**(C# 판과 같음). x86 판에는 32비트 7-Zip 26.06, x64 판에는 64비트 7-Zip이 들어 있고 둘 다 XP에서 돕니다.
+  exe 옆의 `7z.exe`, 설치된 7-Zip, PATH의 7-Zip 순서로 먼저 찾고, 없으면 내장 7-Zip을 처음 필요할 때 임시 폴더(%TEMP%)에 풀어 쓰고
+  끝날 때 지웁니다. 임시 폴더에 쓸 수 없으면 색인이 없는 팩은 `skipped: ... needs 7-Zip`으로 건너뜁니다.
+- SDIO의 `indexes\*.bin` 색인은 읽지 않습니다. `drvinst index`로 색인을 만들거나 7-Zip이 팩을 직접 읽게 하세요.
+- 설치 방법: Vista 이후는 `pnputil /add-driver /install`과 같은 방식이고, XP는 INF를 드라이버 저장소에 복사한 뒤 고른 장치마다 드라이버를 업데이트합니다.
+- 설치 실패 원인(`setupapi:` 줄)은 Vista 이후에만 나옵니다. XP의 `setupapi.log`는 읽지 않습니다.
+
+**직접 빌드하기**
+
+`native\build.cmd`를 실행하면 `native\bin\x86`과 `native\bin\x64`에 만들어집니다. XP에서 도는 exe를 만들려면
+**Visual Studio 2022 Build Tools**에 XP 도구를 추가해야 합니다(VS 2026에는 이 구성 요소가 없음).
+
+```
+vs_BuildTools.exe --add Microsoft.VisualStudio.Component.VC.v141.x86.x64 --add Microsoft.VisualStudio.Component.WinXP
+```
+
+빌드할 때 `Toolset: v141_xp ...`가 나오면 XP용입니다. `WARNING: XP toolset not installed`가 나오면 Windows 7 이상에서만 도는 exe입니다.
+
+## 13. 바뀐 내용
 
 ### 2026-12-15
 
@@ -206,3 +256,6 @@ exe 옆의 `drvinst.ini` 또는 `drvsetup.ini`를 읽습니다. drvsetup.exe는 
 - **색인은 팩 크기만 봄**: 팩과 `indexes` 폴더를 다른 PC나 USB로 복사해 수정 시각이 바뀌어도 색인을 그대로 씁니다(8장).
   팩 크기가 바뀐 경우에만 색인을 다시 만듭니다.
 - **재부팅 예약 후 창 없이 닫기**: `RebootSilent=1` 또는 `drvsetup.exe /rebootsilent`. 결과 창(취소 버튼) 없이 닫히고 재부팅은 그대로 진행됩니다(5장).
+- **설치 실패 원인 표시**: 설치가 실패하면 `setupapi.dev.log`의 실패 코드와 오류 줄을 로그에 붙입니다(11장).
+- **XP·Windows 7용 C++ 판 `drvsetupxp.exe`**: .NET 없이 XP부터 도는 설치 프로그램을 추가했습니다(12장).
+  7-Zip도 내장해 7-Zip이 없는 XP·7 PC에서도 `.7z`/`.wim` 팩을 읽습니다.

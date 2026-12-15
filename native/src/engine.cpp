@@ -967,7 +967,36 @@ static vector<wstring> PackFiles(const wstring& folder)
     return packs;
 }
 
-// 7z.exe beside this exe (put an XP-capable 7-Zip there for XP), installed, or on PATH.
+// 7z.exe + 7z.dll + License.txt that build.cmd embeds (RCDATA 701-703), written once per run to a new
+// %TEMP%\drvinst_7z_* folder and deleted at exit. Empty when built without them or when %TEMP% can't be written.
+static wstring g_embedded7zDir;
+static void DeleteEmbedded7z() { if (!g_embedded7zDir.empty()) DeleteTree(g_embedded7zDir); }
+static wstring Embedded7z()
+{
+    static const wstring exe = [] {
+        const LPCWSTR rcdata = MAKEINTRESOURCEW(10);  // RT_RCDATA, spelled out because UNICODE is not defined
+        if (!FindResourceW(nullptr, MAKEINTRESOURCEW(701), rcdata)) return wstring();
+        wstring dir = NewTempDir(L"drvinst_7z_");
+        g_embedded7zDir = dir;
+        atexit(DeleteEmbedded7z);
+        const wchar_t* names[] = { L"7z.exe", L"7z.dll", L"License.txt" };
+        for (int i = 0; i < 3; i++) {
+            HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(701 + i), rcdata);
+            HGLOBAL h = r ? LoadResource(nullptr, r) : nullptr;
+            const void* data = h ? LockResource(h) : nullptr;
+            DWORD size = r ? SizeofResource(nullptr, r) : 0, written = 0;
+            HANDLE f = data ? CreateFileW(Join(dir, names[i]).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr)
+                            : INVALID_HANDLE_VALUE;
+            bool ok = f != INVALID_HANDLE_VALUE && WriteFile(f, data, size, &written, nullptr) && written == size;
+            if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+            if (!ok) { DeleteTree(dir); g_embedded7zDir.clear(); return wstring(); }
+        }
+        return Join(dir, L"7z.exe");
+    }();
+    return exe;
+}
+
+// 7z.exe beside this exe, installed, on PATH, or else the one built into this exe.
 wstring Find7z()
 {
     wstring own = Join(ExeDir(), L"7z.exe");
@@ -978,13 +1007,14 @@ wstring Find7z()
             return Join(Join(pf, L"7-Zip"), L"7z.exe");
     wchar_t buf[MAX_PATH * 2];
     DWORD n = SearchPathW(nullptr, L"7z.exe", nullptr, ARRAYSIZE(buf), buf, nullptr);
-    return n && n < ARRAYSIZE(buf) ? wstring(buf) : wstring();
+    if (n && n < ARRAYSIZE(buf)) return wstring(buf);
+    return Embedded7z();
 }
 
 static bool Run7z(const wstring& args, wstring& error)
 {
     wstring exe = Find7z();
-    if (exe.empty()) { error = L"reading a .7z/.zip/.wim needs 7-Zip (7z.exe beside this program, or installed)"; return false; }
+    if (exe.empty()) { error = L"reading a .7z/.zip/.wim needs 7-Zip (the built-in one could not be written to %TEMP%)"; return false; }
     std::string out;
     int rc = RunCapture(Q(exe) + L" " + args, &out);
     if (rc == 0) return true;
