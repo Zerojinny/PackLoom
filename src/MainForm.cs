@@ -52,6 +52,11 @@ namespace DrvInstaller
         readonly CheckBox _all = new CheckBox();
         readonly Button _preview = new Button(), _install = new Button(), _elevate = new Button();
         readonly Button _rescan = new Button();
+        // drvsetup.exe: the source is only shown; it and the other options are changed in 설정, and 고급 shows more columns.
+        readonly Button _settingsBtn = new Button(), _advancedBtn = new Button();
+        readonly Label _sourceShow = new Label { AutoSize = false, AutoEllipsis = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, TextAlign = ContentAlignment.MiddleLeft };
+        bool _advanced;
+        int _grownBy;            // how much 고급 widened the window, given back when it is turned off
         readonly ListBox _nav;
         string _navKey = NeedKey;
         bool _navFilling;
@@ -106,9 +111,21 @@ namespace DrvInstaller
             top.ColumnStyles[2] = new ColumnStyle(SizeType.Percent, 100);
             top.Controls.Add(Dark.Heading(this, "드라이버 설치", 1), 0, 0);
             top.Controls.Add(new Label { Text = "소스", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 1, 0);
-            top.Controls.Add(_source, 2, 0);
-            top.Controls.Add(_browseFolder, 3, 0);
-            top.Controls.Add(_browseFile, 4, 0);
+            if (installOnly)
+            {
+                _sourceShow.Height = _source.PreferredHeight;
+                _source.TextChanged += delegate { ShowSource(); };
+                ShowSource();
+                Setup(_settingsBtn, "설정...", EditSetupSettings);
+                top.Controls.Add(_sourceShow, 2, 0);
+                top.Controls.Add(_settingsBtn, 3, 0);
+            }
+            else
+            {
+                top.Controls.Add(_source, 2, 0);
+                top.Controls.Add(_browseFolder, 3, 0);
+                top.Controls.Add(_browseFile, 4, 0);
+            }
             // Second line: the folder the drivers are extracted to while installing.
             _extract.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             _extract.Text = DriverService.ExtractFolder;
@@ -117,9 +134,12 @@ namespace DrvInstaller
                 var picked = Dark.PickFolder(this, "설치할 드라이버를 풀어놓을 폴더 (설치 후 지움)", DriverService.BrowseStart(_extract.Text));
                 if (picked != null) _extract.Text = picked;
             });
-            top.Controls.Add(new Label { Text = "풀 폴더", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 1, 1);
-            top.Controls.Add(_extract, 2, 1);
-            top.Controls.Add(_extractBtn, 3, 1);
+            if (!installOnly)
+            {
+                top.Controls.Add(new Label { Text = "풀 폴더", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 1, 1);
+                top.Controls.Add(_extract, 2, 1);
+                top.Controls.Add(_extractBtn, 3, 1);
+            }
             _deleteExtracted.Checked = DriverService.DeleteExtracted;
             _deleteExtracted.CheckedChanged += delegate   // saved at once, so the ini shows it without an install
             {
@@ -130,9 +150,12 @@ namespace DrvInstaller
                 Log(msg);
                 _status.Text = msg;   // drvsetup.exe shows no log
             };
-            top.Controls.Add(_deleteExtracted, 4, 1);
-            top.Controls.Add(new Label { Text = "비우면 " + DriverService.DefaultExtractFolder, AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 5, 1);
-            top.Controls.Add(_toolsBtn, 5, 0);
+            if (!installOnly)
+            {
+                top.Controls.Add(_deleteExtracted, 4, 1);
+                top.Controls.Add(new Label { Text = "비우면 " + DriverService.DefaultExtractFolder, AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 5, 1);
+                top.Controls.Add(_toolsBtn, 5, 0);
+            }
             _toolsBtn.Visible = !installOnly;   // drvsetup.exe: scan, preview and install only
             _autoPreview = installOnly;
             if (!installOnly)   // drvsetup.exe lists only the few devices to install
@@ -224,10 +247,17 @@ namespace DrvInstaller
             if (!installOnly) body.Controls.Add(right, 2, 0);
             if (installOnly)
             {
-                int[] widths = { 250, 90, 330, 110, 200 };
+                // 장치, 상태, 판단 only; 고급 adds 고른 드라이버 and 하드웨어 ID (columns 2 and 4).
+                int[] widths = { 300, 110, 0, 170, 0 };
                 for (int i = 0; i < widths.Length; i++) _devices.Columns[i].Width = (int)(widths[i] * k);
-                ClientSize = new Size((int)(880 * k), (int)(560 * k));
-                MinimumSize = new Size((int)(640 * k), (int)(400 * k));
+                _devices.Columns[3].DisplayIndex = 2;
+                _devices.ColumnWidthChanging += (s, e) =>
+                {   // a hidden column can't be dragged open
+                    if (!_advanced && (e.ColumnIndex == 2 || e.ColumnIndex == 4) && e.NewWidth > 0) { e.Cancel = true; e.NewWidth = 0; }
+                };
+                _devices.Resize += delegate { FitLastColumn(); };
+                ClientSize = new Size((int)(700 * k), (int)(520 * k));
+                MinimumSize = new Size((int)(560 * k), (int)(380 * k));
             }
             left.BackColor = right.BackColor = Dark.Panel;
 
@@ -245,11 +275,17 @@ namespace DrvInstaller
             bottom.ColumnStyles[0] = new ColumnStyle(SizeType.Percent, 100);
             bottom.Controls.Add(_status, 0, 0);
             bottom.Controls.Add(_progress, 1, 0);
-            bottom.Controls.Add(_all, 2, 0);
-            bottom.Controls.Add(_preview, 3, 0);
-            bottom.Controls.Add(_install, 4, 0);
-            bottom.Controls.Add(_elevate, 5, 0);
-            _status.MaximumSize = new Size((int)((installOnly ? 380 : 560) * k), 0);
+            if (installOnly)
+            {
+                Setup(_advancedBtn, "고급 ▸", ToggleAdvanced);
+                bottom.Controls.Add(_advancedBtn, 2, 0);
+                _all.Visible = false;   // with 고급
+            }
+            bottom.Controls.Add(_all, 3, 0);
+            bottom.Controls.Add(_preview, 4, 0);
+            bottom.Controls.Add(_install, 5, 0);
+            bottom.Controls.Add(_elevate, 6, 0);
+            _status.MaximumSize = new Size((int)((installOnly ? 300 : 560) * k), 0);
 
             var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(0) };
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -365,7 +401,8 @@ namespace DrvInstaller
                     _autoInstall = false;   // once, at start
                     if (_ticked.Count == 0) { Log("자동 설치: 설치할 드라이버가 없어 끝냅니다."); Close(); }   // unattended: nothing to wait for
                     else if (!_admin) Log("자동 설치: 관리자 권한이 아니어서 설치하지 않았습니다.");
-                    else Install(true);
+                    else if (ConfirmAutoInstall()) Install(true);
+                    else { Log("자동 설치를 취소했습니다."); _status.Text = "자동 설치를 취소했습니다. 체크를 확인하고 '설치'를 누르면 설치합니다."; }
                 }
             }
             catch (Exception ex)
@@ -756,6 +793,209 @@ namespace DrvInstaller
             }
         }
 
+        void ShowSource()
+        {
+            string src = _source.Text.Trim();
+            _sourceShow.Text = src.Length > 0 ? src : "설정에서 드라이버 폴더나 팩 파일을 고르세요";
+            _sourceShow.ForeColor = src.Length > 0 ? Dark.Text : Dark.Muted;
+        }
+
+        // drvsetup.exe: show or hide 고른 드라이버, 하드웨어 ID and 전체 추출; the window grows or shrinks by those columns.
+        void ToggleAdvanced()
+        {
+            float k = DeviceDpi / 96f;
+            _advanced = !_advanced;
+            _advancedBtn.Text = _advanced ? "간단히 ◂" : "고급 ▸";
+            _all.Visible = _advanced;
+            if (!_advanced) _all.Checked = false;   // /all never stays on out of sight
+            _devices.Columns[3].Width = (int)(170 * k);   // 판단 filled the row while it was the last column
+            _devices.Columns[2].Width = _advanced ? (int)(330 * k) : 0;
+            _devices.Columns[4].Width = _advanced ? (int)(200 * k) : 0;
+            if (WindowState != FormWindowState.Normal) { _grownBy = 0; return; }
+            var screen = Screen.FromControl(this).WorkingArea;
+            int before = Width;
+            Width = _advanced ? Math.Min(screen.Width, Width + (int)(530 * k)) : Math.Max(MinimumSize.Width, Width - _grownBy);
+            if (_advanced) _grownBy = Width - before;
+            Left = Math.Max(screen.Left, Math.Min(Left, screen.Right - Width));
+            FitLastColumn();
+        }
+
+        // drvsetup.exe: the last column shown (판단, or 하드웨어 ID with 고급) takes the rest of the row, no more:
+        // the theme only ever widens it, which left a scroll bar once the window settled or 고급 was turned off.
+        void FitLastColumn()
+        {
+            var last = _devices.Columns[_advanced ? 4 : 3];
+            int others = _devices.Columns.Cast<ColumnHeader>().Where(c => c != last).Sum(c => c.Width);
+            last.Width = Math.Max((int)(120 * DeviceDpi / 96f), _devices.ClientSize.Width - others - (_advanced ? 0 : 2));   // hidden columns still take a pixel
+        }
+
+        // drvsetup.exe: the source, the extract folder and the automatic install and restart, saved to the ini.
+        void EditSetupSettings()
+        {
+            float k = DeviceDpi / 96f;
+            using (var dlg = new Form
+            {
+                Text = "설정", Font = Font, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+                StartPosition = FormStartPosition.CenterParent, ClientSize = new Size((int)(620 * k), 100), ShowInTaskbar = false
+            })
+            {
+                var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, Padding = new Padding((int)(12 * k)), AutoSize = true };
+                grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+                grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                Func<string, Label> label = t => new Label { Text = t, AutoSize = true, Anchor = AnchorStyles.Left };
+                Func<string, Label> note = t => new Label { Text = t, AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted };
+                Func<string, TextBox> seconds = t => new TextBox { Text = t, Width = (int)(52 * k), TextAlign = HorizontalAlignment.Right };
+                var source = new TextBox { Text = _source.Text, Anchor = AnchorStyles.Left | AnchorStyles.Right };
+                var extract = new TextBox { Text = _extract.Text, Anchor = AnchorStyles.Left | AnchorStyles.Right };
+                var deleteExtracted = new CheckBox { Text = "설치 후 풀어놓은 드라이버 삭제", AutoSize = true, Checked = _deleteExtracted.Checked };
+                var autoInstall = new CheckBox { Text = "자동 설치: 시작하면 체크된 장치를 묻지 않고 설치", AutoSize = true, Checked = DriverService.AutoInstall };
+                var delay = seconds(DriverService.AutoInstallDelay.ToString());
+                var reboot = new CheckBox { Text = "자동 재부팅: 드라이버를 설치하면", AutoSize = true, Checked = DriverService.RebootAfter >= 0 };
+                var rebootSec = seconds((DriverService.RebootAfter >= 0 ? DriverService.RebootAfter : 60).ToString());
+                var notice = new CheckBox { Text = "재부팅 알림 창 표시 (재부팅을 취소할 수 있음)", AutoSize = true, Checked = !DriverService.RebootSilent };
+                Button folder = new Button(), file = new Button(), extractBtn = new Button(), ok = new Button(), cancel = new Button();
+                Setup(folder, "폴더...", () =>
+                {
+                    var picked = Dark.PickFolder(dlg, "드라이버(.inf)가 들어 있는 폴더를 고르세요", DriverService.BrowseStart(source.Text));
+                    if (picked != null) source.Text = picked;
+                });
+                Setup(file, "파일...", () =>
+                {
+                    using (var pick = new OpenFileDialog
+                    {
+                        Title = "드라이버 팩 파일", Filter = "드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim|모든 파일 (*.*)|*.*",
+                        InitialDirectory = DriverService.BrowseStart(source.Text)
+                    })
+                        if (pick.ShowDialog(dlg) == DialogResult.OK) source.Text = pick.FileName;
+                });
+                Setup(extractBtn, "폴더...", () =>
+                {
+                    var picked = Dark.PickFolder(dlg, "설치할 드라이버를 풀어놓을 폴더", DriverService.BrowseStart(extract.Text));
+                    if (picked != null) extract.Text = picked;
+                });
+                Setup(ok, "확인", () => { });
+                Setup(cancel, "취소", () => { });
+                ok.DialogResult = DialogResult.OK;
+                cancel.DialogResult = DialogResult.Cancel;
+                dlg.AcceptButton = ok;
+                dlg.CancelButton = cancel;
+                Action enable = () => { delay.Enabled = autoInstall.Checked; rebootSec.Enabled = notice.Enabled = reboot.Checked; };
+                autoInstall.CheckedChanged += delegate { enable(); };
+                reboot.CheckedChanged += delegate { enable(); };
+                enable();
+
+                Func<Control[], FlowLayoutPanel> line = cs =>
+                {
+                    var f = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+                    f.Controls.AddRange(cs);
+                    return f;
+                };
+                Action<Control, int> wide = (c, indent) =>
+                {
+                    c.Margin = new Padding((int)(indent * k), c.Margin.Top, c.Margin.Right, c.Margin.Bottom);
+                    grid.Controls.Add(c, 0, grid.RowCount);
+                    grid.SetColumnSpan(c, 4);
+                    grid.RowCount++;
+                };
+                grid.Controls.Add(label("소스"), 0, 0);
+                grid.Controls.Add(source, 1, 0);
+                grid.Controls.Add(folder, 2, 0);
+                grid.Controls.Add(file, 3, 0);
+                grid.Controls.Add(label("풀 폴더"), 0, 1);
+                grid.Controls.Add(extract, 1, 1);
+                grid.Controls.Add(extractBtn, 2, 1);
+                grid.RowCount = 2;
+                wide(note("풀 폴더를 비우면 " + DriverService.DefaultExtractFolder), 0);
+                wide(deleteExtracted, 0);
+                wide(autoInstall, 0);
+                wide(line(new Control[] { label("설치 전"), delay, label("초 동안 취소할 수 있게 기다림 (0 = 바로 설치)") }), 20);
+                wide(line(new Control[] { reboot, rebootSec, label("초 뒤 재부팅") }), 0);
+                wide(notice, 20);
+                wide(note("자동 설치는 다음에 drvsetup을 실행할 때부터 적용됩니다."), 0);
+                var buttons = Dark.ButtonBar(k, ok, cancel);
+                dlg.Controls.Add(grid);
+                dlg.Controls.Add(buttons);
+                Dark.Apply(dlg);
+                dlg.ClientSize = new Size(dlg.ClientSize.Width, grid.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height + buttons.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height);
+
+                while (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    string src = source.Text.Trim().Trim('"'), dir = extract.Text.Trim().Trim('"');
+                    int wait = 0, rebootAfter = -1;
+                    string problem = src.Length > 0 && !DriverService.SourceExists(src) ? "소스가 없습니다: " + src
+                                   : !int.TryParse(delay.Text.Trim(), out wait) || wait < 0 ? "설치 전 기다릴 시간은 0 이상의 초로 적으세요."
+                                   : reboot.Checked && (!int.TryParse(rebootSec.Text.Trim(), out rebootAfter) || rebootAfter < 0) ? "재부팅까지의 시간은 0 이상의 초로 적으세요."
+                                   : null;
+                    if (problem == null && dir.Length > 0)
+                        try { Directory.CreateDirectory(dir); }
+                        catch (Exception ex) { problem = "드라이버를 풀어놓을 폴더를 만들 수 없습니다:\n" + dir + "\n\n" + ex.Message; }
+                    if (problem != null) { Dark.Message(dlg, problem, "설정", MessageBoxButtons.OK, MessageBoxIcon.Information); continue; }
+
+                    bool newSource = !string.Equals(src, _source.Text.Trim().Trim('"'), StringComparison.OrdinalIgnoreCase);
+                    _source.Text = src;
+                    if (src.Length > 0) DriverService.LastSource = src;
+                    _extract.Text = DriverService.ExtractFolder = dir;
+                    DriverService.DeleteExtracted = deleteExtracted.Checked;
+                    _deleteExtracted.Checked = deleteExtracted.Checked;
+                    DriverService.AutoInstall = autoInstall.Checked;
+                    DriverService.AutoInstallDelay = wait;
+                    DriverService.RebootAfter = reboot.Checked ? rebootAfter : -1;
+                    DriverService.RebootSilent = !notice.Checked;
+                    _rebootAfter = DriverService.RebootAfter;   // for this run's install too
+                    string msg;
+                    try { DriverService.SaveSettings(DriverService.SettingsFile); msg = "설정을 저장했습니다 → " + DriverService.SettingsFile; }
+                    catch (Exception ex) { msg = "설정을 저장하지 못했습니다(이번 실행에만 적용): " + ex.Message; }
+                    Log(msg);
+                    _status.Text = msg;   // drvsetup.exe shows no log
+                    if (newSource && src.Length > 0) Preview();
+                    return;
+                }
+            }
+        }
+
+        // drvsetup.exe: AutoInstallDelay seconds to cancel the automatic install (0 = no wait). True = install.
+        bool ConfirmAutoInstall()
+        {
+            int left = DriverService.AutoInstallDelay;
+            if (left <= 0) return true;
+            float k = DeviceDpi / 96f;
+            using (var dlg = new Form
+            {
+                Text = "자동 설치", Font = Font, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+                StartPosition = FormStartPosition.CenterParent, ClientSize = new Size((int)(440 * k), 100), ShowInTaskbar = false
+            })
+            using (var timer = new System.Windows.Forms.Timer { Interval = 1000 })
+            {
+                var text = new Label { AutoSize = true, MaximumSize = new Size((int)(410 * k), 0), Margin = new Padding((int)(14 * k)) };
+                Func<string> say = () => string.Format("체크한 장치 {0}개에 {1}초 뒤 드라이버를 설치합니다.\n설치하지 않으려면 '취소'를 누르세요.", _ticked.Count, left);
+                text.Text = say();
+                Button now = new Button(), cancel = new Button();
+                Setup(now, "지금 설치", () => { });
+                Setup(cancel, "취소", () => { });
+                now.DialogResult = DialogResult.OK;
+                cancel.DialogResult = DialogResult.Cancel;
+                dlg.AcceptButton = now;
+                dlg.CancelButton = cancel;
+                timer.Tick += delegate
+                {
+                    if (--left > 0) { text.Text = say(); return; }
+                    timer.Stop();
+                    dlg.DialogResult = DialogResult.OK;
+                };
+                var body = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+                body.Controls.Add(text);
+                var buttons = Dark.ButtonBar(k, now, cancel);
+                dlg.Controls.Add(body);
+                dlg.Controls.Add(buttons);
+                Dark.Apply(dlg);
+                dlg.ClientSize = new Size(dlg.ClientSize.Width, body.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height + buttons.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height);
+                dlg.Shown += delegate { timer.Start(); };
+                return dlg.ShowDialog(this) == DialogResult.OK;
+            }
+        }
+
         void BrowseFolder()
         {
             var picked = Dark.PickFolder(this, "드라이버(.inf)가 들어 있는 폴더를 고르세요", DriverService.BrowseStart(_source.Text));
@@ -915,7 +1155,7 @@ namespace DrvInstaller
 
         void SetBusy(bool busy, string status)
         {
-            foreach (var c in new Control[] { _source, _browseFolder, _browseFile, _all, _preview, _rescan, _elevate, _toolsBtn, _extract, _extractBtn, _deleteExtracted })
+            foreach (var c in new Control[] { _source, _browseFolder, _browseFile, _all, _preview, _rescan, _elevate, _toolsBtn, _extract, _extractBtn, _deleteExtracted, _settingsBtn })
                 c.Enabled = !busy;
             _install.Enabled = !busy && _admin;
             _progress.Visible = busy;

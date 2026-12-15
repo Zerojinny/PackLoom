@@ -321,8 +321,9 @@ namespace DrvInstaller
             // The native header past the last column stays light whatever the theme: never show it.
             Action fill = () =>
             {
-                if (list.Columns.Count == 0) return;
-                var last = list.Columns[list.Columns.Count - 1];
+                // the last one shown: drvsetup's 고급 hides columns at width 0 and reorders 판단
+                var last = list.Columns.Cast<ColumnHeader>().Where(c => c.Width > 0).OrderBy(c => c.DisplayIndex).LastOrDefault();
+                if (last == null) return;
                 int others = list.Columns.Cast<ColumnHeader>().Where(c => c != last).Sum(c => c.Width);
                 if (others + last.Width < list.ClientSize.Width) last.Width = list.ClientSize.Width - others;
             };
@@ -330,6 +331,7 @@ namespace DrvInstaller
             list.HandleCreated += delegate { fill(); };
             list.DrawColumnHeader += (s, e) =>
             {
+                if (e.Bounds.Width <= 0) return;   // a hidden column
                 using (var back = new SolidBrush(Field)) e.Graphics.FillRectangle(back, e.Bounds);
                 using (var line = new Pen(Border)) e.Graphics.DrawLine(line, e.Bounds.Right - 1, e.Bounds.Top + 4, e.Bounds.Right - 1, e.Bounds.Bottom - 4);
                 using (var line = new Pen(Border)) e.Graphics.DrawLine(line, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);

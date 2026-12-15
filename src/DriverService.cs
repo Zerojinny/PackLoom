@@ -1195,6 +1195,7 @@ namespace DrvInstaller
                 if (key.Equals("AutoInstall", StringComparison.OrdinalIgnoreCase)) AutoInstall = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
                 int sec;
                 if (key.Equals("RebootAfter", StringComparison.OrdinalIgnoreCase)) RebootAfter = int.TryParse(value, out sec) ? sec : -1;
+                if (key.Equals("AutoInstallDelay", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out sec)) AutoInstallDelay = Math.Max(0, sec);
                 if (key.Equals("RebootSilent", StringComparison.OrdinalIgnoreCase)) RebootSilent = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
                 if (key.Equals("LastListFolder", StringComparison.OrdinalIgnoreCase)) LastListFolder = FromIni("LastListFolder", value, dir);
                 if (key.Equals("ExtractFolder", StringComparison.OrdinalIgnoreCase)) ExtractFolder = FromIni("ExtractFolder", value, dir);
@@ -1208,7 +1209,7 @@ namespace DrvInstaller
             File.WriteAllLines(file, new[] { "SdioIndex=" + SdioPlace, "SdioIndexFolder=" + ToIni("SdioIndexFolder", SdioIndexFolder, dir),
                                        "LastSource=" + ToIni("LastSource", LastSource, dir), "LastListFolder=" + ToIni("LastListFolder", LastListFolder, dir),
                                        "ExtractFolder=" + ToIni("ExtractFolder", ExtractFolder, dir), "DeleteExtracted=" + (DeleteExtracted ? "1" : "0"),
-                                       "AutoInstall=" + (AutoInstall ? "1" : "0"), "RebootAfter=" + RebootAfter, "RebootSilent=" + (RebootSilent ? "1" : "0") },
+                                       "AutoInstall=" + (AutoInstall ? "1" : "0"), "AutoInstallDelay=" + AutoInstallDelay, "RebootAfter=" + RebootAfter, "RebootSilent=" + (RebootSilent ? "1" : "0") },
                                new UTF8Encoding(false));
         }
 
@@ -1238,6 +1239,7 @@ namespace DrvInstaller
         // drvinst.exe and drvsetup.exe only: install without questions on start (setting "AutoInstall"),
         // and restart Windows RebootAfter seconds after an install that added a driver; -1 = never.
         public static bool AutoInstall;
+        public static int AutoInstallDelay = 10;   // drvsetup.exe: seconds to cancel an automatic install before it starts; 0 = at once
         public static int RebootAfter = -1;
         public static bool RebootSilent;   // drvsetup.exe: when a restart is scheduled, close without the OK/Cancel box
         public static int InstalledInfs;   // pnputil adds that worked (exit 0 or 3010); callers reset it
