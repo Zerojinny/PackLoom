@@ -26,7 +26,7 @@ Pack building, merging, device lists and indexing stay in the C# tools.
 - 7-Zip is built in, as in the C# tools: x86 7-Zip 26.06 (`third_party\7zip-x86`) in the x86 build, and the C# tools'
   x64 7-Zip (`third_party\7zip`) in the x64 build. Both run on XP. 7-Zip is searched in this order: `7z.exe` beside the exe,
   an installed 7-Zip, PATH, then the built-in one. The built-in one is written to a new `%TEMP%\drvinst_7z_*` folder
-  when it is first needed and deleted at exit.
+  when it is first needed and deleted at exit. A folder left by a killed run (no open `inuse` file) is deleted by the next run.
 - A 32-bit build on 64-bit Windows can preview but not install (Windows refuses it). Use the x64 build there.
 
 ## Build

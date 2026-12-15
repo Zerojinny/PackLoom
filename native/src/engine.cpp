@@ -969,16 +969,46 @@ static vector<wstring> PackFiles(const wstring& folder)
 
 // 7z.exe + 7z.dll + License.txt that build.cmd embeds (RCDATA 701-703), written once per run to a new
 // %TEMP%\drvinst_7z_* folder and deleted at exit. Empty when built without them or when %TEMP% can't be written.
+// A run keeps its folder's "inuse" file open (no sharing, delete on close) until it exits, so the file
+// exists only while the run is alive: Windows closes it even when the process is killed.
 static wstring g_embedded7zDir;
-static void DeleteEmbedded7z() { if (!g_embedded7zDir.empty()) DeleteTree(g_embedded7zDir); }
+static HANDLE g_embedded7zInUse = INVALID_HANDLE_VALUE;
+static void DeleteEmbedded7z()
+{
+    if (g_embedded7zInUse != INVALID_HANDLE_VALUE) CloseHandle(g_embedded7zInUse);
+    g_embedded7zInUse = INVALID_HANDLE_VALUE;
+    if (!g_embedded7zDir.empty()) DeleteTree(g_embedded7zDir);
+}
+
+// Folders left by runs that were killed (atexit never ran): no "inuse" file means no live owner.
+// shortcut: a run started in the same instant can lose its brand-new folder before its inuse file exists;
+// it then reports that 7-Zip is needed. Make the folder and the file in one step if that ever shows up.
+static void DeleteStale7zDirs()
+{
+    wchar_t tmp[MAX_PATH + 1];
+    if (!GetTempPathW(MAX_PATH, tmp)) return;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(Join(tmp, L"drvinst_7z_*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        wstring d = Join(tmp, fd.cFileName);
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !IsFile(Join(d, L"inuse"))) DeleteTree(d);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
 static wstring Embedded7z()
 {
     static const wstring exe = [] {
         const LPCWSTR rcdata = MAKEINTRESOURCEW(10);  // RT_RCDATA, spelled out because UNICODE is not defined
         if (!FindResourceW(nullptr, MAKEINTRESOURCEW(701), rcdata)) return wstring();
+        DeleteStale7zDirs();
         wstring dir = NewTempDir(L"drvinst_7z_");
         g_embedded7zDir = dir;
         atexit(DeleteEmbedded7z);
+        g_embedded7zInUse = CreateFileW(Join(dir, L"inuse").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+        if (g_embedded7zInUse == INVALID_HANDLE_VALUE) { DeleteEmbedded7z(); g_embedded7zDir.clear(); return wstring(); }
         const wchar_t* names[] = { L"7z.exe", L"7z.dll", L"License.txt" };
         for (int i = 0; i < 3; i++) {
             HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(701 + i), rcdata);
@@ -989,7 +1019,7 @@ static wstring Embedded7z()
                             : INVALID_HANDLE_VALUE;
             bool ok = f != INVALID_HANDLE_VALUE && WriteFile(f, data, size, &written, nullptr) && written == size;
             if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
-            if (!ok) { DeleteTree(dir); g_embedded7zDir.clear(); return wstring(); }
+            if (!ok) { DeleteEmbedded7z(); g_embedded7zDir.clear(); return wstring(); }
         }
         return Join(dir, L"7z.exe");
     }();

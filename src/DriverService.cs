@@ -1704,9 +1704,12 @@ namespace DrvInstaller
         // 7z.exe + 7z.dll (+ License.txt) that build.cmd embeds from third_party\7zip, written once per
         // run to a new temp folder (a fresh one, so a file left there earlier is never run) and
         // deleted at exit. Null when this exe has none (drvcollect) or the folder can't be written.
+        // A run keeps its folder's "inuse" file open (no sharing, delete on close) until it exits, so the file
+        // exists only while the run is alive: Windows closes it even when the process is killed.
         static readonly object Embedded7zLock = new object();
         static string _embedded7z;
         static bool _embedded7zDone;
+        static FileStream _embedded7zInUse;
         static string Embedded7z()
         {
             lock (Embedded7zLock)
@@ -1715,22 +1718,44 @@ namespace DrvInstaller
                 _embedded7zDone = true;
                 var asm = typeof(DriverService).Assembly;
                 if (asm.GetManifestResourceInfo("7z.exe") == null) return null;
+                DeleteStale7zDirs();
                 string dir = NewTempDir("drvinst_7z_");
                 try
                 {
+                    _embedded7zInUse = new FileStream(Path.Combine(dir, "inuse"), FileMode.CreateNew, FileAccess.Write,
+                                                      FileShare.None, 1, FileOptions.DeleteOnClose);
                     foreach (var name in new[] { "7z.exe", "7z.dll", "License.txt" })
                         using (var s = asm.GetManifestResourceStream(name))
                         using (var f = File.Create(Path.Combine(dir, name)))
                             s.CopyTo(f);
-                    AppDomain.CurrentDomain.ProcessExit += (o, e) => { try { Directory.Delete(dir, true); } catch { } };
+                    AppDomain.CurrentDomain.ProcessExit += (o, e) =>
+                    {
+                        _embedded7zInUse.Dispose();
+                        try { Directory.Delete(dir, true); } catch { }
+                    };
                     return _embedded7z = Path.Combine(dir, "7z.exe");
                 }
                 catch (Exception)
                 {
+                    if (_embedded7zInUse != null) _embedded7zInUse.Dispose();
                     try { Directory.Delete(dir, true); } catch { }
                     return null;   // callers fall back to tar.exe or say 7-Zip is needed
                 }
             }
+        }
+
+        // Folders left by runs that were killed (ProcessExit never ran): no "inuse" file means no live owner.
+        // shortcut: a run started in the same instant can lose its brand-new folder before its inuse file exists;
+        // it then falls back to tar.exe. Make the folder and the file in one step if that ever shows up.
+        static void DeleteStale7zDirs()
+        {
+            try
+            {
+                foreach (var d in Directory.GetDirectories(Path.GetTempPath(), "drvinst_7z_*"))
+                    if (!File.Exists(Path.Combine(d, "inuse")))
+                        try { Directory.Delete(d, true); } catch { }
+            }
+            catch { }
         }
 
         static int Run(string exe, string args, out string output)
