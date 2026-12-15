@@ -1,0 +1,1656 @@
+// drvsetupxp engine. Ported from src\DriverService.cs (install path only); comments there
+// explain the rules, the ones here say where the port differs.
+#include "engine.h"
+#include <setupapi.h>
+#include <cfgmgr32.h>
+#include <shlobj.h>
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
+#include <cwchar>
+
+#pragma comment(lib, "setupapi.lib")
+#pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "ole32.lib")
+
+vector<wstring> g_indexDirs;
+
+// ------------------------------------------------------------------ helpers ---
+
+wstring Fmt(const wchar_t* fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int n = _vscwprintf(fmt, ap);
+    va_end(ap);
+    if (n <= 0) return wstring();
+    wstring s((size_t)n + 1, L'\0');
+    va_start(ap, fmt);
+    vswprintf(&s[0], s.size(), fmt, ap);
+    va_end(ap);
+    s.resize((size_t)n);
+    return s;
+}
+
+wstring Upper(wstring s)
+{
+    if (!s.empty()) CharUpperBuffW(&s[0], (DWORD)s.size());
+    return s;
+}
+
+static wstring Lower(wstring s)
+{
+    if (!s.empty()) CharLowerBuffW(&s[0], (DWORD)s.size());
+    return s;
+}
+
+bool IEq(const wstring& a, const wstring& b)
+{
+    return a.size() == b.size() && CompareStringW(LOCALE_INVARIANT, NORM_IGNORECASE, a.c_str(), (int)a.size(), b.c_str(), (int)b.size()) == CSTR_EQUAL;
+}
+
+static bool IStarts(const wstring& s, const wchar_t* prefix)
+{
+    size_t n = wcslen(prefix);
+    return s.size() >= n && IEq(s.substr(0, n), prefix);
+}
+
+static bool IEnds(const wstring& s, const wstring& suffix)
+{
+    return s.size() >= suffix.size() && IEq(s.substr(s.size() - suffix.size()), suffix);
+}
+
+static wstring Trim(const wstring& s, const wchar_t* chars = L" \t\r\n")
+{
+    size_t a = s.find_first_not_of(chars);
+    if (a == wstring::npos) return wstring();
+    size_t b = s.find_last_not_of(chars);
+    return s.substr(a, b - a + 1);
+}
+
+wstring Join(const wstring& a, const wstring& b)
+{
+    if (a.empty()) return b;
+    if (b.empty()) return a;
+    return (a.back() == L'\\' || a.back() == L'/') ? a + b : a + L'\\' + b;
+}
+
+wstring DirOf(const wstring& p)
+{
+    size_t i = p.find_last_of(L"\\/");
+    return i == wstring::npos ? L"" : p.substr(0, i);
+}
+
+wstring NameOf(const wstring& p)
+{
+    size_t i = p.find_last_of(L"\\/");
+    return i == wstring::npos ? p : p.substr(i + 1);
+}
+
+wstring ExtOf(const wstring& p)
+{
+    wstring n = NameOf(p);
+    size_t i = n.rfind(L'.');
+    return i == wstring::npos ? L"" : Upper(n.substr(i));
+}
+
+static wstring BaseOf(const wstring& p)
+{
+    wstring n = NameOf(p);
+    size_t i = n.rfind(L'.');
+    return i == wstring::npos ? n : n.substr(0, i);
+}
+
+// "\\?\" form for long paths (deep folders in extracted packs).
+static wstring LongPath(const wstring& p)
+{
+    if (p.size() < 240 || !p.compare(0, 4, L"\\\\?\\")) return p;
+    if (p.size() > 2 && p[1] == L':' && p[2] == L'\\') return L"\\\\?\\" + p;
+    if (!p.compare(0, 2, L"\\\\")) return L"\\\\?\\UNC\\" + p.substr(2);
+    return p;
+}
+
+bool IsFile(const wstring& p)
+{
+    DWORD a = GetFileAttributesW(LongPath(p).c_str());
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+bool IsDir(const wstring& p)
+{
+    DWORD a = GetFileAttributesW(LongPath(p).c_str());
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+wstring FullPath(const wstring& p)
+{
+    wchar_t buf[MAX_PATH * 4];
+    DWORD n = GetFullPathNameW(p.c_str(), ARRAYSIZE(buf), buf, nullptr);
+    if (!n || n >= ARRAYSIZE(buf)) return p;
+    wstring r = buf;
+    while (r.size() > 3 && r.back() == L'\\') r.pop_back();
+    return r;
+}
+
+bool MakeDirs(const wstring& p)
+{
+    if (IsDir(p)) return true;
+    wstring parent = DirOf(p);
+    if (parent.size() > 2 && !IsDir(parent)) MakeDirs(parent);
+    return CreateDirectoryW(LongPath(p).c_str(), nullptr) || GetLastError() == ERROR_ALREADY_EXISTS;
+}
+
+// Never descends into junctions.
+void DeleteTree(const wstring& dir)
+{
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(LongPath(Join(dir, L"*")).c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+            wstring p = Join(dir, fd.cFileName);
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_READONLY)
+                SetFileAttributesW(LongPath(p).c_str(), fd.dwFileAttributes & ~FILE_ATTRIBUTE_READONLY);
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) RemoveDirectoryW(LongPath(p).c_str());
+                else DeleteTree(p);
+            } else {
+                DeleteFileW(LongPath(p).c_str());
+            }
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    RemoveDirectoryW(LongPath(dir).c_str());
+}
+
+static ULONGLONG FileSize(const wstring& p)
+{
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    if (!GetFileAttributesExW(LongPath(p).c_str(), GetFileExInfoStandard, &d)) return 0;
+    return ((ULONGLONG)d.nFileSizeHigh << 32) | d.nFileSizeLow;
+}
+
+bool ReadWholeFile(const wstring& p, std::string& data)
+{
+    data.clear();
+    HANDLE h = CreateFileW(LongPath(p).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER size = {};
+    bool ok = GetFileSizeEx(h, &size) && size.QuadPart < (256 << 20);
+    if (ok && size.QuadPart) {
+        data.resize((size_t)size.QuadPart);
+        DWORD got = 0;
+        ok = ReadFile(h, &data[0], (DWORD)data.size(), &got, nullptr) && got == data.size();
+    }
+    CloseHandle(h);
+    return ok;
+}
+
+wstring FromUtf8(const std::string& s)
+{
+    if (s.empty()) return wstring();
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
+    wstring w((size_t)n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), &w[0], n);
+    return w;
+}
+
+std::string ToUtf8(const wstring& s)
+{
+    if (s.empty()) return std::string();
+    int n = WideCharToMultiByte(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0, nullptr, nullptr);
+    std::string u((size_t)n, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, s.data(), (int)s.size(), &u[0], n, nullptr, nullptr);
+    return u;
+}
+
+// INFs are UTF-16 with a BOM, or 8-bit. .NET reads BOM-less files as UTF-8 (the C# version);
+// Windows reads them as ANSI: UTF-8 when it is valid, else the ANSI code page.
+wstring DecodeText(const std::string& b)
+{
+    if (b.size() >= 2 && (unsigned char)b[0] == 0xFF && (unsigned char)b[1] == 0xFE)
+        return wstring((const wchar_t*)(b.data() + 2), (b.size() - 2) / 2);
+    if (b.size() >= 2 && (unsigned char)b[0] == 0xFE && (unsigned char)b[1] == 0xFF) {
+        wstring w((b.size() - 2) / 2, L'\0');
+        for (size_t i = 0; i < w.size(); i++) w[i] = (wchar_t)(((unsigned char)b[2 + 2 * i] << 8) | (unsigned char)b[3 + 2 * i]);
+        return w;
+    }
+    size_t start = (b.size() >= 3 && (unsigned char)b[0] == 0xEF && (unsigned char)b[1] == 0xBB && (unsigned char)b[2] == 0xBF) ? 3 : 0;
+    if (b.size() == start) return wstring();
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, b.data() + start, (int)(b.size() - start), nullptr, 0);
+    if (n > 0) return FromUtf8(b.substr(start));
+    n = MultiByteToWideChar(CP_ACP, 0, b.data(), (int)b.size(), nullptr, 0);
+    wstring w((size_t)n, L'\0');
+    MultiByteToWideChar(CP_ACP, 0, b.data(), (int)b.size(), &w[0], n);
+    return w;
+}
+
+wstring ExeDir()
+{
+    wchar_t buf[MAX_PATH * 2];
+    GetModuleFileNameW(nullptr, buf, ARRAYSIZE(buf));
+    return DirOf(buf);
+}
+
+wstring ErrText(DWORD code)
+{
+    wchar_t buf[512] = L"";
+    DWORD n = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, code, 0, buf, 512, nullptr);
+    while (n && (buf[n - 1] == L'\r' || buf[n - 1] == L'\n' || buf[n - 1] == L' ')) buf[--n] = 0;
+    return n ? Fmt(L"0x%08X %s", code, buf) : Fmt(L"0x%08X", code);
+}
+
+static wstring NewTempDir(const wchar_t* prefix)
+{
+    wchar_t tmp[MAX_PATH + 1];
+    GetTempPathW(MAX_PATH, tmp);
+    GUID g;
+    CoCreateGuid(&g);
+    wstring d = Join(tmp, Fmt(L"%s%08lx%04x%04x%02x%02x%02x%02x%02x%02x%02x%02x", prefix, g.Data1, g.Data2, g.Data3,
+                              g.Data4[0], g.Data4[1], g.Data4[2], g.Data4[3], g.Data4[4], g.Data4[5], g.Data4[6], g.Data4[7]));
+    MakeDirs(d);
+    return d;
+}
+
+// Quoting that survives trailing backslashes ("C:\").
+static wstring Q(const wstring& s)
+{
+    wstring r = L"\"";
+    size_t bs = 0;
+    for (wchar_t c : s) {
+        if (c == L'\\') { bs++; r += c; continue; }
+        if (c == L'"') r.append(bs + 1, L'\\');
+        bs = 0;
+        r += c;
+    }
+    r.append(bs, L'\\');
+    return r + L'"';
+}
+
+// Runs a hidden child; stdout+stderr into output (when given). -1 = can't start, -2 = timed out.
+int RunCapture(const wstring& cmdline, std::string* output, DWORD timeoutMs)
+{
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), nullptr, TRUE };
+    HANDLE rd = nullptr, wr = nullptr;
+    if (!CreatePipe(&rd, &wr, &sa, 0)) return -1;
+    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOW si = { sizeof(si) };
+    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    si.hStdOutput = wr;
+    si.hStdError = wr;
+    PROCESS_INFORMATION pi = {};
+    wstring cmd = cmdline;
+    BOOL ok = CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+    CloseHandle(wr);
+    if (!ok) { CloseHandle(rd); return -1; }
+    char buf[4096];
+    DWORD got;
+    while (ReadFile(rd, buf, sizeof(buf), &got, nullptr) && got)
+        if (output) output->append(buf, got);
+    CloseHandle(rd);
+    int rc;
+    if (WaitForSingleObject(pi.hProcess, timeoutMs) == WAIT_TIMEOUT) {
+        TerminateProcess(pi.hProcess, (UINT)-2);
+        rc = -2;
+    } else {
+        DWORD code = (DWORD)-1;
+        GetExitCodeProcess(pi.hProcess, &code);
+        rc = (int)code;
+    }
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    return rc;
+}
+
+// --------------------------------------------------------------- versions ---
+
+wstring Ver::Str() const
+{
+    wstring s = Fmt(L"%d.%d", p[0], p[1]);
+    for (int i = 2; i < 4 && p[i] >= 0; i++) s += Fmt(L".%d", p[i]);
+    return s;
+}
+
+static bool AllDigits(const wstring& s)
+{
+    if (s.empty()) return false;
+    for (wchar_t c : s) if (c < L'0' || c > L'9') return false;
+    return true;
+}
+
+// Version.TryParse: 2-4 non-negative integers.
+static bool ParseVersion(const wstring& text, Ver& v)
+{
+    wstring s = Trim(text);
+    vector<wstring> parts;
+    size_t a = 0;
+    for (;;) {
+        size_t dot = s.find(L'.', a);
+        parts.push_back(Trim(s.substr(a, dot == wstring::npos ? wstring::npos : dot - a)));
+        if (dot == wstring::npos) break;
+        a = dot + 1;
+    }
+    if (parts.size() < 2 || parts.size() > 4) return false;
+    Ver r;
+    for (size_t i = 0; i < parts.size(); i++) {
+        if (!AllDigits(parts[i]) || parts[i].size() > 9) return false;
+        r.p[i] = _wtoi(parts[i].c_str());
+    }
+    v = r;
+    return true;
+}
+
+// "M/d/yyyy" or "M-d-yyyy" -> yyyymmdd, 0 when not a date.
+static int ParseDate(const wstring& text)
+{
+    wstring s = Trim(text);
+    wchar_t sep = s.find(L'/') != wstring::npos ? L'/' : L'-';
+    size_t a = s.find(sep), b = a == wstring::npos ? a : s.find(sep, a + 1);
+    if (b == wstring::npos || s.find(sep, b + 1) != wstring::npos) return 0;
+    wstring m = s.substr(0, a), d = s.substr(a + 1, b - a - 1), y = s.substr(b + 1);
+    if (!AllDigits(m) || !AllDigits(d) || !AllDigits(y) || m.size() > 2 || d.size() > 2 || y.size() != 4) return 0;
+    int mm = _wtoi(m.c_str()), dd = _wtoi(d.c_str()), yy = _wtoi(y.c_str());
+    static const int days[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    if (yy < 1 || mm < 1 || mm > 12 || dd < 1) return 0;
+    bool leap = (yy % 4 == 0 && yy % 100 != 0) || yy % 400 == 0;
+    if (dd > days[mm - 1] + (mm == 2 && leap ? 1 : 0)) return 0;
+    return yy * 10000 + mm * 100 + dd;
+}
+
+// ---------------------------------------------------------------------- INF ---
+
+static wstring StripComment(const wstring& s)
+{
+    bool quoted = false;
+    for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] == L'"') quoted = !quoted;
+        else if (s[i] == L';' && !quoted) return s.substr(0, i);
+    }
+    return s;
+}
+
+typedef std::map<wstring, vector<wstring>> Sections;   // upper-case name -> lines
+
+static Sections ReadSections(const wstring& text)
+{
+    Sections sections;
+    vector<wstring>* current = nullptr;
+    wstring pending;
+    size_t a = 0;
+    while (a <= text.size()) {
+        size_t nl = text.find(L'\n', a);
+        wstring raw = text.substr(a, nl == wstring::npos ? wstring::npos : nl - a);
+        a = nl == wstring::npos ? text.size() + 1 : nl + 1;
+        wstring line = Trim(pending + StripComment(raw));
+        pending.clear();
+        if (!line.empty() && line.back() == L'\\') { pending = line.substr(0, line.size() - 1); continue; }
+        if (line.empty()) continue;
+        if (line[0] == L'[') {
+            size_t end = line.find(L']');
+            wstring name = Trim(end != wstring::npos && end > 0 ? line.substr(1, end - 1) : line.substr(1));
+            current = &sections[Upper(name)];
+            continue;
+        }
+        if (current) current->push_back(line);
+    }
+    return sections;
+}
+
+static wstring Value(const wstring& line)
+{
+    size_t eq = line.find(L'=');
+    return eq == wstring::npos ? line : line.substr(eq + 1);
+}
+
+static wstring KeyOf(const wstring& line)
+{
+    size_t eq = line.find(L'=');
+    return eq != wstring::npos && eq > 0 ? Trim(line.substr(0, eq)) : wstring();
+}
+
+static vector<wstring> Fields(const wstring& value)
+{
+    vector<wstring> f;
+    size_t a = 0;
+    for (;;) {
+        size_t c = value.find(L',', a);
+        f.push_back(Trim(Trim(Trim(value.substr(a, c == wstring::npos ? wstring::npos : c - a)), L"\"")));
+        if (c == wstring::npos) break;
+        a = c + 1;
+    }
+    return f;
+}
+
+static const wchar_t* kVersionKeys[] = { L"CATALOGFILE", L"CATALOGFILE.NT", L"CATALOGFILE.NTX86", L"CATALOGFILE.NTIA64",
+                                         L"CATALOGFILE.NTAMD64", L"CATALOGFILE.NTARM64", L"DRIVERVER", L"CLASS", L"CLASSGUID", L"PROVIDER" };
+
+wstring InfRecord::VersionValue(const wchar_t* key) const
+{
+    auto it = ver.find(Upper(key));
+    return it == ver.end() ? wstring() : it->second;
+}
+
+vector<wstring> InfRecord::CatalogFiles() const
+{
+    vector<wstring> r;
+    for (int i = 0; i < 6; i++) {
+        wstring v = VersionValue(kVersionKeys[i]);
+        if (v.empty()) continue;
+        bool seen = false;
+        for (auto& x : r) seen = seen || IEq(x, v);
+        if (!seen) r.push_back(v);
+    }
+    return r;
+}
+
+static std::map<wstring, wstring> StringsOf(const Sections& sections)
+{
+    std::map<wstring, wstring> d;
+    vector<wstring> names = { L"STRINGS" };
+    for (auto& kv : sections) if (!kv.first.compare(0, 8, L"STRINGS.")) names.push_back(kv.first);
+    for (auto& name : names) {
+        auto it = sections.find(name);
+        if (it == sections.end()) continue;
+        for (auto& line : it->second) {
+            wstring key = Upper(KeyOf(line));
+            if (!key.empty() && !d.count(key)) d[key] = Trim(Trim(Value(line)), L"\"");
+        }
+    }
+    return d;
+}
+
+static wstring Resolve(const std::map<wstring, wstring>& strings, const wstring& value)
+{
+    if (value.size() < 3 || value[0] != L'%' || value.back() != L'%') return value;
+    auto it = strings.find(Upper(value.substr(1, value.size() - 2)));
+    return it == strings.end() ? value : it->second;
+}
+
+static int FeatureScore(const Sections& sections, const wstring& install)
+{
+    int feature = 0xFF;
+    auto it = sections.find(Upper(install));
+    if (it == sections.end()) return feature;
+    for (auto& line : it->second) {
+        if (!IEq(KeyOf(line), L"FeatureScore")) continue;
+        wstring v = Trim(Value(line));
+        if (IStarts(v, L"0x")) v = v.substr(2);
+        if (v.empty() || v.size() > 8 || v.find_first_not_of(L"0123456789abcdefABCDEF") != wstring::npos) continue;
+        feature = (int)wcstoul(v.c_str(), nullptr, 16);
+    }
+    return feature;
+}
+
+InfRecord InfRecord::Parse(const wstring& path, const wstring& text)
+{
+    Sections sections = ReadSections(text);
+    auto strings = StringsOf(sections);
+    InfRecord r;
+    r.path = path;
+    auto vs = sections.find(L"VERSION");
+    if (vs != sections.end())
+        for (auto& line : vs->second) {
+            wstring key = Upper(KeyOf(line));
+            for (auto k : kVersionKeys)
+                if (key == k) r.ver[key] = Resolve(strings, Trim(Trim(Value(line)), L"\""));
+        }
+    auto ms = sections.find(L"MANUFACTURER");
+    if (ms == sections.end()) return r;
+    for (auto& entry : ms->second) {
+        vector<wstring> f = Fields(Value(entry));
+        if (f.empty() || f[0].empty()) continue;
+        InfManufacturer man;
+        man.decorations.assign(f.begin() + 1, f.end());
+        for (size_t pos = 0; pos <= man.decorations.size(); pos++) {
+            auto sec = sections.find(Upper(pos == 0 ? f[0] : f[0] + L"." + man.decorations[pos - 1]));
+            if (sec == sections.end()) continue;
+            vector<InfModel> list;
+            for (auto& line : sec->second) {
+                if (line.find(L'=') == wstring::npos) continue;
+                InfModel m;
+                m.fields = Fields(Value(line));
+                m.picked = sections.count(Upper(m.fields[0] + L".nt")) ? m.fields[0] + L".nt" : m.fields[0];
+                m.feature = FeatureScore(sections, m.picked);
+                list.push_back(m);
+            }
+            man.sections[(int)pos] = list;
+        }
+        r.manufacturers.push_back(man);
+    }
+    return r;
+}
+
+wstring InfCandidate::Str() const
+{
+    int y = date / 10000, m = date / 100 % 100, d = date % 100;
+    if (!date) y = m = d = 1;
+    return Fmt(L"%s (%04d-%02d-%02d, %s)", path.c_str(), y, m, d, version.Str().c_str());
+}
+
+// ---------------------------------------------------------------- target OS ---
+
+typedef LONG(WINAPI* RtlGetVersionFn)(OSVERSIONINFOEXW*);
+
+TargetOs TargetOs::Current()
+{
+    TargetOs t;
+    OSVERSIONINFOEXW v = { sizeof(v) };
+    auto fn = (RtlGetVersionFn)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion");
+#pragma warning(suppress : 4996)
+    if (!fn || fn(&v) != 0) GetVersionExW((OSVERSIONINFOW*)&v);
+    t.major = (int)v.dwMajorVersion; t.minor = (int)v.dwMinorVersion; t.build = (int)v.dwBuildNumber;
+    t.productType = v.wProductType ? v.wProductType : 1;
+    // The native architecture (a 32-bit build on 64-bit Windows, x64 emulated on ARM64).
+    wchar_t arch[32] = L"AMD64";
+    HKEY key;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", 0, KEY_READ, &key) == ERROR_SUCCESS) {
+        DWORD size = sizeof(arch) - sizeof(wchar_t), type = 0;
+        if (RegQueryValueExW(key, L"PROCESSOR_ARCHITECTURE", nullptr, &type, (BYTE*)arch, &size) != ERROR_SUCCESS || type != REG_SZ)
+            wcscpy_s(arch, L"AMD64");
+        arch[size / sizeof(wchar_t)] = 0;
+        RegCloseKey(key);
+    }
+    t.arch = Lower(arch);
+    return t;
+}
+
+wstring TargetOs::Str() const
+{
+    return Fmt(L"%s %d.%d.%d %s", arch.c_str(), major, minor, build, productType == 1 ? L"workstation" : L"server");
+}
+
+static int DecField(const vector<wstring>& p, size_t i)
+{
+    if (p.size() <= i) return 0;
+    wstring s = Trim(p[i]);
+    if (IStarts(s, L"0x")) {
+        s = s.substr(2);
+        if (s.empty() || s.size() > 7 || s.find_first_not_of(L"0123456789abcdefABCDEF") != wstring::npos) return 0;
+        return (int)wcstoul(s.c_str(), nullptr, 16);
+    }
+    return AllDigits(s) && s.size() <= 9 ? _wtoi(s.c_str()) : 0;
+}
+
+long long TargetOs::Rank(const wstring& decoration) const
+{
+    vector<wstring> p;
+    size_t a = 0;
+    for (;;) {
+        size_t dot = decoration.find(L'.', a);
+        p.push_back(decoration.substr(a, dot == wstring::npos ? wstring::npos : dot - a));
+        if (dot == wstring::npos) break;
+        a = dot + 1;
+    }
+    wstring head = Lower(Trim(p[0]));
+    if (head.compare(0, 2, L"nt")) return -1;
+    wstring a2 = head.substr(2);
+    if (a2.empty() ? arch != L"x86" : a2 != arch) return -1;
+    int maj = DecField(p, 1), min = DecField(p, 2), pt = DecField(p, 3), bld = DecField(p, 5);
+    if (maj > major || (maj == major && min > minor)) return -1;
+    if (bld > build) return -1;
+    if (pt != 0 && pt != productType) return -1;
+    return ((long long)maj << 44) | ((long long)min << 36) | ((long long)bld << 4) | (a2.empty() ? 0 : 2) | (pt ? 1 : 0);
+}
+
+int TargetOs::BestDecoration(const vector<wstring>& decorations) const
+{
+    int best = -1;
+    long long bestKey = -1;
+    for (size_t i = 0; i < decorations.size(); i++) {
+        long long k = Rank(decorations[i]);
+        if (k > bestKey) { best = (int)i; bestKey = k; }
+    }
+    return best;
+}
+
+// ------------------------------------------------------------------ matching ---
+
+void HwidSet::Build(vector<DeviceInfo>& devs, const TargetOs& t)
+{
+    devices = &devs;
+    os = t;
+    ids.clear();
+    for (auto& d : devs) {
+        for (auto& id : d.hardwareIds) if (!id.empty()) ids.insert(Upper(id));
+        for (auto& id : d.compatibleIds) if (!id.empty()) ids.insert(Upper(id));
+    }
+}
+
+static long long RankOf(bool isSigned, const wstring& picked, int feature)
+{
+    int sig = isSigned ? 0 : Lower(picked).find(L".nt") != wstring::npos ? 0x8000 : 0xC000;
+    return (long long)(sig + feature) << 16;
+}
+
+wstring HwidSet::PickCatalog(const InfRecord& r, bool& isSigned) const
+{
+    const wchar_t* own = os.arch == L"amd64" ? L"CatalogFile.NTamd64" : os.arch == L"arm64" ? L"CatalogFile.NTarm64" : L"CatalogFile.NTx86";
+    isSigned = !r.VersionValue(L"CatalogFile").empty() || !r.VersionValue(L"CatalogFile.NT").empty() || !r.VersionValue(own).empty()
+               || (os.arch == L"amd64" && !r.VersionValue(L"CatalogFile.NTia64").empty());
+    wstring c = r.VersionValue(own);
+    if (c.empty() && os.arch == L"amd64") c = r.VersionValue(L"CatalogFile.NTx86");
+    if (c.empty()) c = r.VersionValue(L"CatalogFile.NT");
+    if (c.empty()) c = r.VersionValue(L"CatalogFile");
+    return c;
+}
+
+void HwidSet::SetOsAttr(InfCandidate& c, const wstring& osAttr) const
+{
+    c.catOsAttr = osAttr;
+    c.catalogOk = !osAttr.empty() && osAttr.find(Fmt(L"2:%d.%d", os.major == 11 ? 10 : os.major, os.minor)) != wstring::npos;
+}
+
+bool HwidSet::Match(const InfRecord& r, InfCandidate& c) const
+{
+    c = InfCandidate();
+    c.path = r.path;
+    bool isSigned;
+    c.catalog = PickCatalog(r, isSigned);
+    for (auto& man : r.manufacturers) {
+        int best = os.BestDecoration(man.decorations);
+        int pos = best >= 0 ? 1 + best : os.arch == L"x86" ? 0 : -1;
+        auto sec = pos < 0 ? man.sections.end() : man.sections.find(pos);
+        if (sec == man.sections.end()) continue;
+        for (auto& m : sec->second) {
+            bool present = false;
+            for (size_t i = 1; i < m.fields.size() && !present; i++) present = ids.count(Upper(m.fields[i])) > 0;
+            if (!present) continue;
+            c.models.push_back(m.fields);
+            c.modelRanks.push_back(RankOf(isSigned, m.picked, m.feature));
+        }
+    }
+    if (c.models.empty()) return false;
+    if (!c.catalog.empty()) {
+        auto it = r.cats.find(Upper(c.catalog));
+        if (it != r.cats.end()) SetOsAttr(c, it->second);
+    }
+    wstring dv = r.VersionValue(L"DriverVer");
+    if (!dv.empty()) {
+        vector<wstring> f = Fields(dv);   // "mm/dd/yyyy, w.x.y.z"
+        c.date = ParseDate(f[0]);
+        if (f.size() > 1) ParseVersion(f[1], c.version);
+    }
+    return true;
+}
+
+// A .cat's OSAttr, as SDIO's findosattr: the longest "2:x.y,..." after the UTF-16 "OSAtt".
+static wstring OsAttrOf(const std::string& b)
+{
+    static const char kOsAtt[] = { 'O', 0, 'S', 0, 'A', 0, 't', 0, 't', 0 };
+    wstring best;
+    for (size_t p = 0; p + sizeof(kOsAtt) <= b.size(); p++) {
+        if (memcmp(b.data() + p, kOsAtt, sizeof(kOsAtt))) continue;
+        for (size_t off = 0; off < 2; off++) {
+            if (p + off >= b.size()) continue;
+            size_t len = std::min<size_t>(800, b.size() - p - off) & ~(size_t)1;
+            wstring s((const wchar_t*)(b.data() + p + off), len / 2);
+            // leftmost match of \d:\d+\.\d+(,\d:\d+\.\d+)*
+            auto digit = [](wchar_t c) { return c >= L'0' && c <= L'9'; };
+            auto one = [&](size_t i) -> size_t {   // length of \d:\d+\.\d+ at i, 0 = none
+                size_t k = i;
+                if (k >= s.size() || !digit(s[k++])) return 0;
+                if (k >= s.size() || s[k++] != L':') return 0;
+                size_t d = k;
+                while (k < s.size() && digit(s[k])) k++;
+                if (k == d || k >= s.size() || s[k++] != L'.') return 0;
+                d = k;
+                while (k < s.size() && digit(s[k])) k++;
+                return k == d ? 0 : k - i;
+            };
+            for (size_t i = 0; i < s.size(); i++) {
+                size_t n = one(i);
+                if (!n) continue;
+                size_t end = i + n;
+                while (end < s.size() && s[end] == L',') {
+                    size_t m = one(end + 1);
+                    if (!m) break;
+                    end += 1 + m;
+                }
+                if (end - i > best.size()) best = s.substr(i, end - i);
+                break;
+            }
+        }
+    }
+    return best;
+}
+
+static int IdIndex(const vector<wstring>& ids, const wstring& id)
+{
+    for (size_t i = 0; i < ids.size(); i++) if (IEq(ids[i], id)) return (int)i;
+    return -1;
+}
+
+long long Score(const DeviceInfo& d, const InfCandidate& c, const wstring* onlyId, wstring& matched)
+{
+    long long best = LLONG_MAX;
+    matched.clear();
+    for (size_t m = 0; m < c.models.size(); m++) {
+        auto& f = c.models[m];
+        for (size_t k = 1; k < f.size(); k++) {
+            if (onlyId && !IEq(f[k], *onlyId)) continue;
+            int i = IdIndex(d.hardwareIds, f[k]), j = IdIndex(d.compatibleIds, f[k]);
+            long long s = i >= 0 ? (k == 1 ? i : 0x1000 + i + 0x100 * (long long)(k - 1))
+                        : j >= 0 ? (k == 1 ? 0x2000 + j : 0x3000 + j + 0x100 * (long long)(k - 1)) : -1;
+            if (s < 0) continue;
+            s += c.modelRanks[m];
+            if (s < best) { best = s; matched = f[k]; }
+        }
+    }
+    return best;
+}
+
+static bool Better(const InfCandidate& a, long long sa, const InfCandidate& b, long long sb)
+{
+    if (a.catalogOk != b.catalogOk) return a.catalogOk;
+    if (sa != sb) return sa < sb;
+    if (a.date != b.date) return a.date > b.date;
+    return b.version < a.version;
+}
+
+static bool ShouldInstall(const DeviceInfo& d, const DriverChoice& ch, wstring& reason)
+{
+    if (d.HasProblem() && d.errorCode != 22) { reason = Fmt(L"device has a problem (code %u)", d.errorCode); return true; }
+    if (!d.hasMatchingId) { reason = L"no driver installed"; return true; }
+    if (IEq(d.matchingId, L"PCI\\CC_0300")) { reason = L"basic display driver only"; return true; }
+    if (d.currentRank == LLONG_MAX) { reason = L"current driver's rank unknown"; return false; }
+    if (ch.score >= d.currentRank) {
+        reason = Fmt(L"current driver ranks same or better (%08llX vs %08llX)", d.currentRank, ch.score);
+        return false;
+    }
+    if (!ch.inf->catalogOk) {
+        reason = L"better rank, but catalog not signed for this Windows (OSAttr " + (ch.inf->catOsAttr.empty() ? wstring(L"none") : ch.inf->catOsAttr) + L")";
+        return false;
+    }
+    reason = Fmt(L"better rank than current driver (%08llX < %08llX)", ch.score, d.currentRank);
+    return true;
+}
+
+vector<DriverChoice> ChooseDrivers(vector<DeviceInfo>& devices, const vector<InfCandidate>& cands)
+{
+    vector<DriverChoice> result;
+    for (auto& d : devices) {
+        DriverChoice best;
+        bool have = false;
+        for (auto& c : cands) {
+            wstring matched;
+            long long s = Score(d, c, nullptr, matched);
+            if (s == LLONG_MAX) continue;
+            if (!have || Better(c, s, *best.inf, best.score)) {
+                best.device = &d; best.inf = &c; best.score = s; best.matchedId = matched;
+                have = true;
+            }
+        }
+        if (!have) continue;
+        best.install = ShouldInstall(d, best, best.reason);
+        best.reason += Fmt(L" [matched %s; current %s]", best.matchedId.c_str(), d.hasMatchingId ? d.matchingId.c_str() : L"none");
+        result.push_back(best);
+    }
+    return result;
+}
+
+vector<InfCandidate> MatchAll(const vector<InfRecord>& records, const HwidSet& present)
+{
+    vector<InfCandidate> out;
+    for (auto& r : records) {
+        InfCandidate c;
+        if (present.Match(r, c)) out.push_back(c);
+    }
+    return out;
+}
+
+// ------------------------------------------------------------------- devices ---
+
+static bool GetMultiSz(HDEVINFO set, SP_DEVINFO_DATA& dev, DWORD prop, vector<wstring>& out)
+{
+    DWORD type = 0, need = 0;
+    SetupDiGetDeviceRegistryPropertyW(set, &dev, prop, &type, nullptr, 0, &need);
+    if (!need) return false;
+    vector<BYTE> buf(need + 4, 0);
+    if (!SetupDiGetDeviceRegistryPropertyW(set, &dev, prop, &type, buf.data(), need, nullptr)) return false;
+    const wchar_t* p = (const wchar_t*)buf.data();
+    if (type == REG_SZ) { if (*p) out.push_back(p); return !out.empty(); }
+    for (; *p; p += wcslen(p) + 1) out.push_back(p);
+    return !out.empty();
+}
+
+static wstring RegString(HKEY key, const wchar_t* name)
+{
+    wchar_t buf[1024];
+    DWORD size = sizeof(buf) - sizeof(wchar_t), type = 0;
+    if (RegQueryValueExW(key, name, nullptr, &type, (BYTE*)buf, &size) != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ)) return wstring();
+    buf[size / sizeof(wchar_t)] = 0;
+    return buf;
+}
+
+// SDIO calc_score_h: score the current driver's own INF on its MatchingDeviceId.
+static void RankCurrentDriver(DeviceInfo& d, const TargetOs& os, std::map<wstring, InfRecord*>& infs, vector<InfRecord>& store)
+{
+    if (!d.hasMatchingId) return;
+    if (!d.driverInf.empty()) {
+        wstring key = Upper(d.driverInf);
+        auto it = infs.find(key);
+        if (it == infs.end()) {
+            wchar_t win[MAX_PATH] = L"";
+            GetWindowsDirectoryW(win, MAX_PATH);
+            std::string bytes;
+            InfRecord* rec = nullptr;
+            if (ReadWholeFile(Join(Join(win, L"INF"), d.driverInf), bytes)) {
+                store.push_back(InfRecord::Parse(d.driverInf, DecodeText(bytes)));
+                rec = &store.back();
+            }
+            it = infs.insert({ key, rec }).first;
+        }
+        if (it->second) {
+            vector<DeviceInfo> one(1, d);
+            HwidSet h;
+            h.Build(one, os);
+            InfCandidate cur;
+            wstring matched;
+            if (h.Match(*it->second, cur)) d.currentRank = Score(d, cur, &d.matchingId, matched);
+            if (d.currentRank != LLONG_MAX) return;
+        }
+    }
+    int i = IdIndex(d.hardwareIds, d.matchingId), j = IdIndex(d.compatibleIds, d.matchingId);
+    if (i >= 0 || j >= 0) d.currentRank = (0xFFLL << 16) + (i >= 0 ? i : 0x2000 + j);
+}
+
+vector<DeviceInfo> Scan(const TargetOs& os)
+{
+    vector<DeviceInfo> list;
+    HDEVINFO set = SetupDiGetClassDevsW(nullptr, nullptr, nullptr, DIGCF_ALLCLASSES | DIGCF_PRESENT);
+    if (set == INVALID_HANDLE_VALUE) return list;
+    SP_DEVINFO_DATA dev = { sizeof(dev) };
+    for (DWORD i = 0; SetupDiEnumDeviceInfo(set, i, &dev); i++) {
+        DeviceInfo d;
+        GetMultiSz(set, dev, SPDRP_HARDWAREID, d.hardwareIds);
+        GetMultiSz(set, dev, SPDRP_COMPATIBLEIDS, d.compatibleIds);
+        vector<wstring> name;
+        if (!GetMultiSz(set, dev, SPDRP_FRIENDLYNAME, name)) GetMultiSz(set, dev, SPDRP_DEVICEDESC, name);
+        d.name = name.empty() ? L"(unknown)" : name[0];
+        wchar_t inst[MAX_DEVICE_ID_LEN + 1];
+        if (SetupDiGetDeviceInstanceIdW(set, &dev, inst, ARRAYSIZE(inst), nullptr)) d.deviceId = inst;
+        ULONG status = 0, problem = 0;
+        if (CM_Get_DevNode_Status(&status, &problem, dev.DevInst, 0) == CR_SUCCESS && (status & DN_HAS_PROBLEM)) d.errorCode = problem;
+        // The driver key (Control\Class\{guid}\NNNN) records the ID the driver matched on.
+        vector<wstring> drv;
+        if (GetMultiSz(set, dev, SPDRP_DRIVER, drv)) {
+            HKEY key;
+            if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, (L"SYSTEM\\CurrentControlSet\\Control\\Class\\" + drv[0]).c_str(), 0, KEY_READ, &key) == ERROR_SUCCESS) {
+                d.matchingId = RegString(key, L"MatchingDeviceId");
+                d.hasMatchingId = !d.matchingId.empty();
+                d.driverInf = RegString(key, L"InfPath");
+                RegCloseKey(key);
+            }
+        }
+        list.push_back(d);
+    }
+    SetupDiDestroyDeviceInfoList(set);
+    std::map<wstring, InfRecord*> infs;
+    vector<InfRecord> store;
+    store.reserve(list.size());   // pointers into it stay valid
+    for (auto& d : list) RankCurrentDriver(d, os, infs, store);
+    return list;
+}
+
+// ------------------------------------------------------------------- sources ---
+
+wstring SplitImageIndex(const wstring& path, int& image)
+{
+    image = 1;
+    size_t c = path.rfind(L':');
+    if (c != wstring::npos && c > 1 && IEnds(path.substr(0, c), L".wim") && AllDigits(path.substr(c + 1))) {
+        int n = _wtoi(path.substr(c + 1).c_str());
+        if (n >= 1) { image = n; return path.substr(0, c); }
+    }
+    return path;
+}
+
+bool SourceExists(const wstring& path)
+{
+    int image;
+    return IsDir(path) || IsFile(SplitImageIndex(path, image));
+}
+
+static bool IsPackExt(const wstring& ext) { return ext == L".ZIP" || ext == L".7Z" || ext == L".WIM"; }
+
+// .NET's EnumerateFiles(AllDirectories) order: a folder's files, then each subfolder in turn.
+static void WalkFiles(const wstring& dir, bool (*want)(const wstring&), vector<wstring>& out)
+{
+    vector<wstring> subdirs;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(LongPath(Join(dir, L"*")).c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+        wstring p = Join(dir, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) subdirs.push_back(p); }
+        else if (want(p)) out.push_back(p);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    for (auto& s : subdirs) WalkFiles(s, want, out);
+}
+
+static wstring RelSlash(const wstring& root, const wstring& p)
+{
+    wstring r = p.substr(root.size() + (root.back() == L'\\' ? 0 : 1));
+    std::replace(r.begin(), r.end(), L'\\', L'/');
+    return r;
+}
+
+static vector<InfRecord> RecordsFromFolder(const wstring& folder)
+{
+    wstring root = FullPath(folder);
+    vector<wstring> files;
+    WalkFiles(root, [](const wstring& p) { return ExtOf(p) == L".INF"; }, files);
+    vector<InfRecord> records;
+    for (auto& inf : files) {
+        std::string bytes;
+        if (!ReadWholeFile(inf, bytes)) continue;
+        InfRecord rec = InfRecord::Parse(RelSlash(root, inf), DecodeText(bytes));
+        for (auto& cat : rec.CatalogFiles()) {
+            std::string cb;
+            if (ReadWholeFile(Join(DirOf(inf), cat), cb)) rec.cats[Upper(cat)] = OsAttrOf(cb);
+        }
+        records.push_back(rec);
+    }
+    return records;
+}
+
+static vector<wstring> PackFiles(const wstring& folder)
+{
+    vector<wstring> packs;
+    WalkFiles(folder, [](const wstring& p) { return IsPackExt(ExtOf(p)); }, packs);
+    std::sort(packs.begin(), packs.end(), [](const wstring& a, const wstring& b) { return Upper(a) < Upper(b); });
+    return packs;
+}
+
+// 7z.exe beside this exe (put an XP-capable 7-Zip there for XP), installed, or on PATH.
+wstring Find7z()
+{
+    wstring own = Join(ExeDir(), L"7z.exe");
+    if (IsFile(own)) return own;
+    wchar_t pf[MAX_PATH] = L"";
+    for (auto var : { L"ProgramFiles", L"ProgramW6432", L"ProgramFiles(x86)" })
+        if (GetEnvironmentVariableW(var, pf, MAX_PATH) && IsFile(Join(Join(pf, L"7-Zip"), L"7z.exe")))
+            return Join(Join(pf, L"7-Zip"), L"7z.exe");
+    wchar_t buf[MAX_PATH * 2];
+    DWORD n = SearchPathW(nullptr, L"7z.exe", nullptr, ARRAYSIZE(buf), buf, nullptr);
+    return n && n < ARRAYSIZE(buf) ? wstring(buf) : wstring();
+}
+
+static bool Run7z(const wstring& args, wstring& error)
+{
+    wstring exe = Find7z();
+    if (exe.empty()) { error = L"reading a .7z/.zip/.wim needs 7-Zip (7z.exe beside this program, or installed)"; return false; }
+    std::string out;
+    int rc = RunCapture(Q(exe) + L" " + args, &out);
+    if (rc == 0) return true;
+    error = Fmt(L"7-Zip exit %d: ", rc) + Trim(DecodeText(out));
+    return false;
+}
+
+// 7-Zip shows a multi-image WIM's images as folders "1\", "2\"...; one image sits at the root.
+static bool ImagePrefix(const wstring& archive, int image, wstring& prefix, wstring& error)
+{
+    prefix.clear();
+    if (ExtOf(archive) != L".WIM") return true;
+    std::string out;
+    if (RunCapture(Q(Find7z()) + L" l -slt " + Q(archive) + L" \"-x!*\"", &out) != 0) { error = L"7-Zip can't read " + archive; return false; }
+    size_t at = out.find("\nImages = ");
+    int images = at == std::string::npos ? 1 : atoi(out.c_str() + at + 10);
+    if (image > images) { error = Fmt(L"%s has %d image(s); there is no image %d", NameOf(archive).c_str(), images, image); return false; }
+    if (images > 1) prefix = Fmt(L"%d\\", image);
+    return true;
+}
+
+// Our index (.drvidx: gzip'd UTF-8 tab-separated lines), fresh when the pack size matches.
+static bool LoadIndex(const wstring& file, ULONGLONG packSize, vector<InfRecord>& records)
+{
+    std::string gz, raw;
+    if (!ReadWholeFile(file, gz) || !Inflate(gz, raw)) return false;
+    records.clear();
+    InfRecord* rec = nullptr;
+    InfManufacturer* man = nullptr;
+    vector<InfModel>* sec = nullptr;
+    size_t a = 0;
+    bool first = true;
+    while (a < raw.size()) {
+        size_t nl = raw.find('\n', a);
+        std::string line = raw.substr(a, nl == std::string::npos ? std::string::npos : nl - a);
+        a = nl == std::string::npos ? raw.size() : nl + 1;
+        vector<wstring> f;
+        size_t b = 0;
+        for (;;) {
+            size_t t = line.find('\t', b);
+            f.push_back(FromUtf8(line.substr(b, t == std::string::npos ? std::string::npos : t - b)));
+            if (t == std::string::npos) break;
+            b = t + 1;
+        }
+        if (first) {
+            if (f.size() != 4 || f[0] != L"drvidx" || f[1] != L"3" || f[2] != Fmt(L"%llu", packSize)) return false;
+            first = false;
+            continue;
+        }
+        const wstring& k = f[0];
+        if (k == L"inf" && f.size() >= 2) { records.push_back(InfRecord()); rec = &records.back(); rec->path = f[1]; man = nullptr; sec = nullptr; }
+        else if (k == L"v" && rec && f.size() >= 3) rec->ver[Upper(f[1])] = f[2];
+        else if (k == L"c" && rec && f.size() >= 3) rec->cats[Upper(f[1])] = f[2];
+        else if (k == L"m" && rec) { rec->manufacturers.push_back(InfManufacturer()); man = &rec->manufacturers.back(); man->decorations.assign(f.begin() + 1, f.end()); sec = nullptr; }
+        else if (k == L"s" && man && f.size() >= 2) sec = &man->sections[_wtoi(f[1].c_str())];
+        else if (k == L"d" && sec && f.size() >= 4) {
+            InfModel m;
+            m.picked = f[1];
+            m.feature = _wtoi(f[2].c_str());
+            m.fields.assign(f.begin() + 4, f.end());
+            if (m.fields.empty()) m.fields.push_back(L"");
+            sec->push_back(m);
+        }
+        else if (k == L"end") return true;
+        else return false;
+    }
+    return false;   // cut off: no "end"
+}
+
+static wstring LocalAppData()
+{
+    wchar_t buf[MAX_PATH] = L"";
+    return SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, buf)) ? wstring(buf) : wstring();
+}
+
+// /index: dirs, indexes\ beside or above the pack, then the C# version's automatic cache.
+static vector<wstring> IndexCandidates(const wstring& pack)
+{
+    wstring name = BaseOf(pack) + L".drvidx";
+    vector<wstring> dirs = g_indexDirs, out;
+    for (wstring d = DirOf(pack); !d.empty(); ) {
+        dirs.push_back(Join(d, L"indexes"));
+        wstring up = DirOf(d);
+        if (up == d || up.empty()) break;
+        d = up;
+    }
+    for (auto& d : dirs) if (IsFile(Join(d, name))) out.push_back(FullPath(Join(d, name)));
+    wstring lad = LocalAppData();
+    if (!lad.empty()) {
+        unsigned h = 2166136261u;   // FNV-1a over the lower-case full path, as CacheIndexFile
+        for (wchar_t c : Lower(FullPath(pack))) { h ^= c; h *= 16777619u; }
+        wstring cache = Join(Join(Join(lad, L"drvinst"), L"indexes"), BaseOf(pack) + Fmt(L"_%08x", h) + L".drvidx");
+        if (IsFile(cache)) out.push_back(cache);
+    }
+    return out;
+}
+
+// A pack's INFs: a fresh index, else its .inf/.cat files through 7-Zip.
+// shortcut: SDIO's indexes\*.bin are not read here (the C# version uses them); index the packs with drvinst index.
+static bool PackRecords(const wstring& path, vector<InfRecord>& records, wstring& error)
+{
+    int image;
+    wstring file = SplitImageIndex(path, image);
+    if (!IsFile(file)) { error = L"path not found: " + path; return false; }
+    if (!IsPackExt(ExtOf(file))) { error = L"unsupported source type: " + ExtOf(file); return false; }
+    if (image == 1)
+        for (auto& idx : IndexCandidates(file))
+            if (LoadIndex(idx, FileSize(file), records)) return true;
+    wstring tmp = NewTempDir(L"drvinst_inf_");
+    bool ok = Run7z(L"x " + Q(file) + L" -o" + Q(tmp) + L" -r \"*.inf\" \"*.cat\" -y", error);
+    wstring prefix;
+    if (ok) ok = ImagePrefix(file, image, prefix, error);
+    if (ok) {
+        wstring root = Join(tmp, prefix);
+        records = IsDir(root) ? RecordsFromFolder(root) : vector<InfRecord>();
+    }
+    DeleteTree(tmp);
+    return ok;
+}
+
+vector<InfRecord> ListRecords(const wstring& source, vector<wstring>& errors)
+{
+    if (!IsDir(source)) {
+        vector<InfRecord> r;
+        wstring e;
+        if (!PackRecords(source, r, e)) errors.push_back(e);
+        return r;
+    }
+    wstring root = FullPath(source);
+    vector<InfRecord> records = RecordsFromFolder(root);
+    for (auto& pack : PackFiles(root)) {
+        wstring rel = RelSlash(root, pack), e;
+        vector<InfRecord> part;
+        if (!PackRecords(pack, part, e)) { errors.push_back(rel + L": " + e); continue; }
+        for (auto& r : part) { r.path = rel + L"|" + r.path; records.push_back(r); }
+    }
+    return records;
+}
+
+// ------------------------------------------------------------------- install ---
+
+bool IsAdmin()
+{
+    SID_IDENTIFIER_AUTHORITY nt = SECURITY_NT_AUTHORITY;
+    PSID admins = nullptr;
+    BOOL member = FALSE;
+    if (AllocateAndInitializeSid(&nt, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS, 0, 0, 0, 0, 0, 0, &admins)) {
+        if (!CheckTokenMembership(nullptr, admins, &member)) member = FALSE;
+        FreeSid(admins);
+    }
+    return member != FALSE;
+}
+
+typedef BOOL(WINAPI* IsWow64ProcessFn)(HANDLE, PBOOL);
+
+bool IsWow64()
+{
+    auto fn = (IsWow64ProcessFn)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "IsWow64Process");
+    BOOL wow = FALSE;
+    return fn && fn(GetCurrentProcess(), &wow) && wow;
+}
+
+static wstring SetupLogPath(bool& vista)
+{
+    wchar_t win[MAX_PATH] = L"";
+    GetWindowsDirectoryW(win, MAX_PATH);
+    wstring dev = Join(Join(win, L"INF"), L"setupapi.dev.log");
+    vista = IsFile(dev);
+    return vista ? dev : Join(win, L"setupapi.log");
+}
+
+// The failed ">>>  [... - <path>\x.inf]" sections of setupapi.dev.log: FAILURE code and "!!!" lines.
+// infName null = every failed INF section (shown only for its FAILURE); else that INF's, "!!!" lines too.
+wstring SetupLogErrors(const std::string& text, const wstring* infName)
+{
+    wstring out, header, failure;
+    vector<wstring> errors;
+    bool inSection = false;
+    size_t a = 0;
+    while (a < text.size()) {
+        size_t nl = text.find('\n', a);
+        std::string raw = text.substr(a, nl == std::string::npos ? std::string::npos : nl - a);
+        a = nl == std::string::npos ? text.size() : nl + 1;
+        while (!raw.empty() && (raw.back() == '\r' || raw.back() == ' ')) raw.pop_back();
+        int n = MultiByteToWideChar(CP_ACP, 0, raw.data(), (int)raw.size(), nullptr, 0);
+        wstring line((size_t)n, L'\0');
+        if (n) MultiByteToWideChar(CP_ACP, 0, raw.data(), (int)raw.size(), &line[0], n);
+        if (!line.compare(0, 6, L">>>  [")) {
+            header = line.substr(6);
+            while (!header.empty() && header.back() == L']') header.pop_back();
+            inSection = true; failure.clear(); errors.clear();
+        }
+        else if (!inSection) continue;
+        else if (!line.compare(0, 3, L"!!!")) {
+            wstring e, s = Trim(line.substr(3));
+            bool space = false;
+            for (wchar_t c : s) { bool sp = c == L' ' || c == L'\t'; if (sp && space) continue; e += sp ? L' ' : c; space = sp; }
+            errors.push_back(e);
+        }
+        else if (!line.compare(0, 19, L"<<<  [Exit status: ")) {
+            bool ours = infName ? IEnds(header, L"\\" + *infName) : IEnds(header, L".inf");
+            size_t f = line.find(L"FAILURE(0x");
+            if (f != wstring::npos) {
+                DWORD code = wcstoul(line.c_str() + f + 10, nullptr, 16);
+                failure = ErrText(code);
+            }
+            if (ours && (!failure.empty() || (infName && !errors.empty()))) {
+                out += L"   setupapi: " + (infName ? wstring() : NameOf(header.substr(header.rfind(L" - ") + 3)) + L" ")
+                     + (failure.empty() ? wstring(L"errors logged") : failure) + L"\r\n";
+                for (size_t i = 0; i < errors.size() && i < 6; i++) out += L"     " + errors[i] + L"\r\n";
+            }
+            inSection = false;
+        }
+    }
+    return out;
+}
+
+static std::string ReadLogFrom(const wstring& path, ULONGLONG from)
+{
+    std::string text;
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return text;
+    LARGE_INTEGER size = {}, pos;
+    GetFileSizeEx(h, &size);
+    if (from > (ULONGLONG)size.QuadPart) from = 0;
+    if ((ULONGLONG)size.QuadPart - from > (8 << 20)) from = (ULONGLONG)size.QuadPart - (8 << 20);
+    pos.QuadPart = (LONGLONG)from;
+    SetFilePointerEx(h, pos, nullptr, FILE_BEGIN);
+    text.resize((size_t)((ULONGLONG)size.QuadPart - from));
+    DWORD got = 0;
+    if (!text.empty() && !ReadFile(h, &text[0], (DWORD)text.size(), &got, nullptr)) got = 0;
+    text.resize(got);
+    CloseHandle(h);
+    return text;
+}
+
+typedef BOOL(WINAPI* DiInstallDriverFn)(HWND, PCWSTR, DWORD, PBOOL);
+typedef BOOL(WINAPI* UpdateDriverFn)(HWND, LPCWSTR, LPCWSTR, DWORD, PBOOL);
+
+// One INF: DiInstallDriver on Vista+ (driver store + install where it is the best match, as
+// pnputil /add-driver /install); on XP SetupCopyOEMInf and UpdateDriverForPlugAndPlayDevices per
+// hardware ID it was chosen for. Returns 0, 3010 (restart needed) or a Win32 error.
+static int InstallInf(const wstring& inf, const vector<wstring>& ids)
+{
+    HMODULE newdev = LoadLibraryW(L"newdev.dll");
+    if (!newdev) return (int)GetLastError();
+    auto di = (DiInstallDriverFn)GetProcAddress(newdev, "DiInstallDriverW");
+    auto upd = (UpdateDriverFn)GetProcAddress(newdev, "UpdateDriverForPlugAndPlayDevicesW");
+    BOOL reboot = FALSE;
+    int rc = 0;
+    if (di) {
+        if (!di(nullptr, inf.c_str(), 0, &reboot)) rc = (int)GetLastError();
+    } else if (upd) {
+        if (!SetupCopyOEMInfW(inf.c_str(), nullptr, SPOST_PATH, 0, nullptr, 0, nullptr, nullptr)) rc = (int)GetLastError();
+        for (size_t i = 0; rc == 0 && i < ids.size(); i++) {
+            BOOL r = FALSE;
+            if (!upd(nullptr, ids[i].c_str(), inf.c_str(), 0, &r)) rc = (int)GetLastError();
+            reboot = reboot || r;
+        }
+    } else {
+        rc = ERROR_PROC_NOT_FOUND;
+    }
+    FreeLibrary(newdev);
+    return rc == 0 && reboot ? 3010 : rc;
+}
+
+static int Worse(int worst, int rc)
+{
+    if (rc == 3010) return worst == 0 ? rc : worst;
+    return rc != 0 && (worst == 0 || worst == 3010) ? rc : worst;
+}
+
+static wstring NewInstallDir(const wstring& extractFolder)
+{
+    wstring root = extractFolder.empty() ? L"C:\\drivers" : extractFolder;
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    wstring name = Fmt(L"drvinst_%04d%02d%02d_%02d%02d%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond), d = Join(root, name);
+    for (int n = 2; IsDir(d); n++) d = Join(root, name + Fmt(L"_%d", n));
+    MakeDirs(d);
+    return d;
+}
+
+int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, const InstallSettings& s,
+                    void (*log)(void*, const wstring&), void* ctx, int& installed)
+{
+    installed = 0;
+    if (IsWow64()) { log(ctx, L"ERROR: this is the 32-bit build on 64-bit Windows; use the x64 build to install drivers."); return ERROR_IN_WOW64; }
+    // INF path -> hardware IDs it was chosen for (XP installs per ID); grouped by pack, in order.
+    std::map<wstring, vector<wstring>> idsOf;
+    vector<wstring> infs;
+    for (auto& c : chosen) {
+        if (!c.install) continue;
+        auto& ids = idsOf[c.inf->path];
+        if (ids.empty()) infs.push_back(c.inf->path);
+        if (IdIndex(ids, c.matchedId) < 0) ids.push_back(c.matchedId);
+    }
+    int worst = 0;
+    bool dirSource = IsDir(source);
+    std::map<wstring, vector<wstring>> byPack;   // "" = loose INFs of a folder source (or the source pack itself)
+    vector<wstring> packOrder;
+    for (auto& p : infs) {
+        size_t bar = p.find(L'|');
+        wstring pack = bar == wstring::npos ? L"" : p.substr(0, bar);
+        if (!byPack.count(pack)) packOrder.push_back(pack);
+        byPack[pack].push_back(p);
+    }
+    for (auto& pack : packOrder) {
+        // Where the INFs are on disk: the folder itself, or the needed folders of the pack extracted.
+        wstring archive = dirSource ? (pack.empty() ? L"" : Join(FullPath(source), pack)) : source, root, temp, err;
+        if (archive.empty()) root = FullPath(source);
+        else {
+            int image;
+            wstring file = SplitImageIndex(archive, image), prefix;
+            temp = NewInstallDir(s.extractFolder);
+            wstring includes;
+            std::set<wstring> dirs;
+            for (auto& p : byPack[pack]) {
+                wstring in = p.substr(pack.empty() ? 0 : pack.size() + 1);
+                wstring d = DirOf(in);
+                std::replace(d.begin(), d.end(), L'/', L'\\');
+                dirs.insert(d);
+            }
+            bool ok = ImagePrefix(file, image, prefix, err);
+            for (auto& d : dirs) {
+                wstring p = prefix + d;
+                while (!p.empty() && p.back() == L'\\') p.pop_back();
+                if (p.empty()) { includes.clear(); break; }   // a root INF: everything
+                includes += L" " + Q(L"-ir!" + p + L"\\*");
+            }
+            if (ok) ok = Run7z(L"x " + Q(file) + L" -o" + Q(temp) + L" -y" + includes, err);
+            if (!ok) {
+                log(ctx, L"== pack " + (pack.empty() ? NameOf(source) : pack) + L": " + err);
+                worst = Worse(worst, ERROR_FILE_NOT_FOUND);
+                DeleteTree(temp);
+                continue;
+            }
+            root = Join(temp, prefix);
+            if (!pack.empty()) log(ctx, L"== pack " + pack);
+        }
+        for (auto& p : byPack[pack]) {
+            wstring in = p.substr(pack.empty() ? 0 : pack.size() + 1);
+            std::replace(in.begin(), in.end(), L'/', L'\\');
+            wstring inf = Join(root, in);
+            bool vista;
+            wstring logPath = SetupLogPath(vista);
+            ULONGLONG from = FileSize(logPath);
+            int rc = InstallInf(inf, idsOf[p]);
+            wstring msg = Fmt(L"== %s (exit %d)", in.c_str(), rc);
+            if (rc == 0) msg += L"\r\n   installed";
+            else if (rc == 3010) msg += L"\r\n   installed, restart needed";
+            else {
+                msg += L"\r\n   " + ErrText((DWORD)rc);
+                // shortcut: XP's setupapi.log has another format; only Vista+'s setupapi.dev.log is read.
+                if (vista) { wstring name = NameOf(inf); msg += L"\r\n" + SetupLogErrors(ReadLogFrom(logPath, from), &name); }
+            }
+            log(ctx, msg);
+            if (rc == 0 || rc == 3010) installed++;
+            worst = Worse(worst, rc);
+        }
+        if (!temp.empty()) {
+            if (s.deleteExtracted) DeleteTree(temp);
+            else log(ctx, L"   extracted drivers kept in " + temp);
+        }
+    }
+    return worst;
+}
+
+static bool EnableShutdownPrivilege()
+{
+    HANDLE token;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) return false;
+    TOKEN_PRIVILEGES tp = {};
+    tp.PrivilegeCount = 1;
+    tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+    bool ok = LookupPrivilegeValueW(nullptr, SE_SHUTDOWN_NAME, &tp.Privileges[0].Luid)
+              && AdjustTokenPrivileges(token, FALSE, &tp, 0, nullptr, nullptr) && GetLastError() == ERROR_SUCCESS;
+    CloseHandle(token);
+    return ok;
+}
+
+// Windows' own restart countdown (warns the signed-in user; "shutdown /a" or CancelReboot stops it).
+bool Reboot(int seconds, const wstring& message, wstring& error)
+{
+    EnableShutdownPrivilege();
+    wstring m = message;
+    if (!InitiateSystemShutdownExW(nullptr, &m[0], (DWORD)std::max(0, seconds), TRUE, TRUE,
+                                   SHTDN_REASON_MAJOR_SOFTWARE | SHTDN_REASON_MINOR_INSTALLATION | SHTDN_REASON_FLAG_PLANNED)) {
+        error = ErrText(GetLastError());
+        return false;
+    }
+    return true;
+}
+
+bool CancelReboot()
+{
+    EnableShutdownPrivilege();
+    return AbortSystemShutdownW(nullptr) != FALSE;
+}
+
+// ------------------------------------------------------------------- inflate ---
+// RFC 1951 decoder (after zlib's puff.c): enough for the .drvidx gzip files.
+
+namespace {
+struct Bits {
+    const unsigned char* in; size_t len, pos = 0; unsigned buf = 0, cnt = 0; bool bad = false;
+    int Need(unsigned n) {
+        unsigned v = buf;
+        while (cnt < n) {
+            if (pos >= len) { bad = true; return 0; }
+            v |= (unsigned)in[pos++] << cnt;
+            cnt += 8;
+        }
+        buf = v >> n; cnt -= n;
+        return (int)(v & ((1u << n) - 1));
+    }
+};
+struct Huff { short count[16]; short symbol[288]; };
+
+int Decode(Bits& s, const Huff& h)
+{
+    int code = 0, first = 0, index = 0;
+    for (int len = 1; len < 16; len++) {
+        code |= s.Need(1);
+        int count = h.count[len];
+        if (code - count < first) return h.symbol[index + (code - first)];
+        index += count; first += count; first <<= 1; code <<= 1;
+        if (s.bad) return -1;
+    }
+    return -1;
+}
+
+int Construct(Huff& h, const short* length, int n)
+{
+    memset(h.count, 0, sizeof(h.count));
+    for (int s = 0; s < n; s++) h.count[length[s]]++;
+    if (h.count[0] == n) return 0;
+    int left = 1;
+    for (int len = 1; len < 16; len++) { left <<= 1; left -= h.count[len]; if (left < 0) return left; }
+    short offs[16];
+    offs[1] = 0;
+    for (int len = 1; len < 15; len++) offs[len + 1] = offs[len] + h.count[len];
+    for (int s = 0; s < n; s++) if (length[s]) h.symbol[offs[length[s]]++] = (short)s;
+    return left;
+}
+
+bool Codes(Bits& s, std::string& out, const Huff& lencode, const Huff& distcode)
+{
+    static const short lbase[29] = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 };
+    static const short lext[29] = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0 };
+    static const short dbase[30] = { 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577 };
+    static const short dext[30] = { 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13 };
+    for (;;) {
+        int sym = Decode(s, lencode);
+        if (sym < 0 || s.bad) return false;
+        if (sym < 256) { out += (char)sym; continue; }
+        if (sym == 256) return true;
+        sym -= 257;
+        if (sym >= 29) return false;
+        int len = lbase[sym] + s.Need(lext[sym]);
+        int ds = Decode(s, distcode);
+        if (ds < 0 || ds >= 30) return false;
+        size_t dist = (size_t)(dbase[ds] + s.Need(dext[ds]));
+        if (s.bad || dist > out.size()) return false;
+        size_t from = out.size() - dist;
+        for (int i = 0; i < len; i++) out += out[from + i];
+    }
+}
+}
+
+bool Inflate(const std::string& gz, std::string& out)
+{
+    const unsigned char* b = (const unsigned char*)gz.data();
+    size_t n = gz.size(), p = 10;
+    if (n < 18 || b[0] != 0x1f || b[1] != 0x8b || b[2] != 8) return false;
+    int flags = b[3];
+    if (flags & 4) { if (p + 2 > n) return false; p += 2 + (b[p] | (b[p + 1] << 8)); }
+    if (flags & 8) { while (p < n && b[p]) p++; p++; }
+    if (flags & 16) { while (p < n && b[p]) p++; p++; }
+    if (flags & 2) p += 2;
+    if (p >= n) return false;
+    Bits s;
+    s.in = b + p; s.len = n - p;
+    out.clear();
+    int last;
+    do {
+        last = s.Need(1);
+        int type = s.Need(2);
+        if (s.bad) return false;
+        if (type == 0) {
+            s.buf = 0; s.cnt = 0;
+            if (s.pos + 4 > s.len) return false;
+            unsigned len = s.in[s.pos] | (s.in[s.pos + 1] << 8);
+            s.pos += 4;
+            if (s.pos + len > s.len) return false;
+            out.append((const char*)s.in + s.pos, len);
+            s.pos += len;
+        } else if (type == 1) {
+            static Huff lencode, distcode;
+            static bool built = false;
+            if (!built) {
+                short lengths[288];
+                int i = 0;
+                for (; i < 144; i++) lengths[i] = 8;
+                for (; i < 256; i++) lengths[i] = 9;
+                for (; i < 280; i++) lengths[i] = 7;
+                for (; i < 288; i++) lengths[i] = 8;
+                Construct(lencode, lengths, 288);
+                for (i = 0; i < 30; i++) lengths[i] = 5;
+                Construct(distcode, lengths, 30);
+                built = true;
+            }
+            if (!Codes(s, out, lencode, distcode)) return false;
+        } else if (type == 2) {
+            static const short order[19] = { 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 };
+            int nlen = s.Need(5) + 257, ndist = s.Need(5) + 1, ncode = s.Need(4) + 4;
+            if (s.bad || nlen > 286 || ndist > 30) return false;
+            short lengths[320] = {};
+            for (int i = 0; i < ncode; i++) lengths[order[i]] = (short)s.Need(3);
+            Huff lencode, distcode;
+            if (Construct(lencode, lengths, 19) != 0) return false;
+            int index = 0;
+            memset(lengths, 0, sizeof(lengths));
+            while (index < nlen + ndist) {
+                int sym = Decode(s, lencode);
+                if (sym < 0 || s.bad) return false;
+                if (sym < 16) { lengths[index++] = (short)sym; continue; }
+                int len = 0, rep;
+                if (sym == 16) { if (index == 0) return false; len = lengths[index - 1]; rep = 3 + s.Need(2); }
+                else if (sym == 17) rep = 3 + s.Need(3);
+                else rep = 11 + s.Need(7);
+                if (index + rep > nlen + ndist) return false;
+                while (rep--) lengths[index++] = (short)len;
+            }
+            if (lengths[256] == 0) return false;
+            int err = Construct(lencode, lengths, nlen);
+            if (err < 0 || (err > 0 && nlen - lencode.count[0] != 1)) return false;
+            err = Construct(distcode, lengths + nlen, ndist);
+            if (err < 0 || (err > 0 && ndist - distcode.count[0] != 1)) return false;
+            if (!Codes(s, out, lencode, distcode)) return false;
+        } else {
+            return false;
+        }
+    } while (!last);
+    return true;
+}
+
+// ------------------------------------------------------------------ selftest ---
+// The C# SelfTest's matcher and choice cases, plus this port's own parsers.
+
+static wstring TestInf(const wstring& decorations, std::initializer_list<wstring> sections)
+{
+    wstring s = L"[Version]\r\nSignature=\"$WINDOWS NT$\"\r\n[Manufacturer]\r\n%Mfg%=Dev" + decorations + L"\r\n";
+    bool first = true;
+    for (auto& x : sections) { if (!first) s += L"\r\n"; s += x; first = false; }
+    return s + L"\r\n";
+}
+
+static DeviceInfo TestDevice(const wchar_t* matchingId, unsigned error = 0)
+{
+    DeviceInfo d;
+    d.name = L"test"; d.deviceId = L"TEST\\1"; d.errorCode = error;
+    d.hardwareIds = { L"PCI\\VEN_1234&DEV_5678&SUBSYS_1", L"PCI\\VEN_1234&DEV_5678" };
+    d.compatibleIds = { L"*PNP0C0A", L"PCI\\CC_0604" };
+    if (matchingId) { d.matchingId = matchingId; d.hasMatchingId = true; }
+    return d;
+}
+
+static const unsigned char kGzSample[] = { 0x1f,0x8b,0x08,0x00,0x00,0x00,0x00,0x00,0x04,0x00,0x85,0xd4,0x31,0x0e,0x83,0x40,0x10,0x43,0xd1,0x1a,0xce,0x12,0xc1,0xda,0x06,0x92,0xf4,0x39,0x43,0x4e,0x10,0x90,0x68,0x28,0x28,0x50,0x8e,0x9f,0x2a,0x5a,0x57,0xeb,0xfe,0x57,0xf3,0xe4,0xd9,0x8f,0xad,0xfb,0x9c,0xd7,0xf8,0xc5,0xb0,0x1f,0x5b,0x7f,0x75,0xaf,0x73,0xbf,0xd6,0xf3,0xbd,0x9e,0x5d,0xc1,0x58,0x38,0xb2,0xb0,0xdc,0x30,0xa0,0xdf,0xff,0x25,0xdb,0x25,0x6b,0xa9,0x76,0xa9,0x5a,0x4e,0xed,0x72,0xaa,0xe5,0xdc,0x2e,0xe7,0x5a,0x2e,0xed,0x72,0xa9,0xe5,0xbd,0x5d,0xde,0x6b,0xf9,0x68,0x97,0x8f,0x5a,0x3e,0xdb,0xe5,0xb3,0x96,0x28,0xe1,0xf4,0xc5,0xda,0xc4,0x64,0x4e,0x08,0x50,0x30,0x29,0x04,0x2a,0x98,0x15,0x02,0x16,0x4c,0x0b,0x81,0x0b,0xe6,0x85,0x00,0x06,0x13,0x43,0x20,0x83,0x99,0x21,0xa0,0xc1,0xd4,0x10,0xd8,0x60,0x6e,0x0c,0x6e,0x34,0x37,0x06,0x37,0xfa,0xbe,0xd2,0xc0,0xcc,0x8d,0xc1,0x8d,0xe6,0xc6,0xe0,0x46,0x73,0x63,0x70,0xa3,0xb9,0x31,0xb8,0xd1,0xdc,0x18,0xdc,0x68,0x6e,0x0c,0x6e,0x34,0x37,0x06,0x37,0x9a,0x9b,0x82,0x9b,0xcc,0x4d,0xc1,0x4d,0xe6,0xa6,0xe0,0x26,0xff,0x8c,0xe9,0x35,0x9a,0x9b,0x82,0x9b,0xcc,0x4d,0xc1,0x4d,0xe6,0xa6,0xe0,0x26,0x73,0x53,0x70,0x93,0xb9,0x29,0xb8,0xc9,0xdc,0x14,0xdc,0x64,0x6e,0x53,0x70,0x9b,0x4a,0xff,0x03,0xab,0x60,0x85,0xab,0xce,0x06,0x00,0x00 };
+
+bool SelfTest(wstring& msg)
+{
+    const wstring Id = L"PCI\\VEN_1234&DEV_5678";
+    TargetOs os;
+    os.arch = L"amd64"; os.major = 10; os.minor = 0; os.build = 19045; os.productType = 1;
+    vector<DeviceInfo> devs(1, TestDevice(nullptr));
+    HwidSet present;
+    present.Build(devs, os);
+    auto matches = [&](const wstring& text) { InfCandidate c; return present.Match(InfRecord::Parse(L"", text), c); };
+    struct { const wchar_t* name; wstring inf; bool want; } cases[] = {
+        { L"present ID, NTamd64", TestInf(L",NTamd64", { L"[Dev.NTamd64]", L"%D%=Inst, " + Id }), true },
+        { L"absent ID", TestInf(L",NTamd64", { L"[Dev.NTamd64]", L"%D%=Inst, PCI\\VEN_AAAA&DEV_BBBB" }), false },
+        { L"ID without backslash", TestInf(L",NTamd64", { L"[Dev.NTamd64]", L"%D%=Inst,*PNP0C0A" }), true },
+        { L"x86-only section", TestInf(L",NTx86", { L"[Dev.NTx86]", L"%D%=Inst, " + Id }), false },
+        { L"undecorated section on amd64", TestInf(L"", { L"[Dev]", L"%D%=Inst, " + Id }), false },
+        { L"section for a newer build", TestInf(L",NTamd64.10.0...99999", { L"[Dev.NTamd64.10.0...99999]", L"%D%=Inst, " + Id }), false },
+        { L"server-only section", TestInf(L",NTamd64.10.0.3", { L"[Dev.NTamd64.10.0.3]", L"%D%=Inst, " + Id }), false },
+        { L"best decoration only", TestInf(L",NTamd64,NTamd64.10.0", { L"[Dev.NTamd64]", L"%D%=Inst, " + Id, L"[Dev.NTamd64.10.0]", L"%D%=Inst, PCI\\VEN_AAAA&DEV_BBBB" }), false },
+        { L"too-new decoration falls back", TestInf(L",NTamd64,NTamd64.10.0...99999", { L"[Dev.NTamd64]", L"%D%=Inst, " + Id, L"[Dev.NTamd64.10.0...99999]", L"%D%=Inst, PCI\\VEN_AAAA&DEV_BBBB" }), true },
+        { L"comment and continuation", TestInf(L",NTamd64 ; c", { L"[Dev.NTamd64]", L"%D%=Inst, \\\r\n  " + Id + L" ; c" }), true },
+    };
+    for (auto& c : cases)
+        if (matches(c.inf) != c.want) { msg = wstring(L"selftest FAIL: matcher case '") + c.name + L"'"; return false; }
+
+    auto cand = [&](const wchar_t* name, const wstring& id, const wchar_t* date, bool isSigned, bool catOk, const wstring& install) {
+        InfCandidate c;
+        present.Match(InfRecord::Parse(name, TestInf(L",NTamd64", { L"[Dev.NTamd64]", L"%D%=Inst, " + id, install, L"[Version]",
+                                                     wstring(L"DriverVer=") + date + L",1.0" + (isSigned ? L"\r\nCatalogFile=x.cat" : L"") })), c);
+        c.catalogOk = catOk;
+        return c;
+    };
+    const wstring Specific = Id + L"&SUBSYS_1";
+    InfCandidate A = cand(L"A", Id, L"01/01/2020", true, true, L""), B = cand(L"B", Specific, L"01/01/2019", true, true, L""),
+                 C = cand(L"C", Id, L"01/01/2021", true, true, L""), X = cand(L"X", Specific, L"01/01/2025", true, false, L""),
+                 U = cand(L"U", Specific, L"01/01/2025", false, true, L""), F = cand(L"F", Id, L"01/01/2018", true, true, L"[Inst]\r\nFeatureScore=0x00"),
+                 unsignedCur = cand(L"u", Id, L"01/01/2006", false, false, L"");
+    auto running = [&](const InfCandidate& cur, unsigned error) {
+        DeviceInfo d = TestDevice(Id.c_str(), error);
+        wstring m;
+        d.currentRank = Score(d, cur, &Id, m);
+        return d;
+    };
+    struct Pick { const wchar_t* name; DeviceInfo dev; vector<InfCandidate> cands; wstring want; bool install; };
+    vector<Pick> picks = {
+        { L"more specific beats newer", TestDevice(nullptr), { A, B, C }, L"B", true },
+        { L"newer wins at the same score", TestDevice(nullptr), { A, C }, L"C", true },
+        { L"catalog for this Windows first", TestDevice(nullptr), { X, A }, L"A", true },
+        { L"signed beats more specific unsigned", TestDevice(nullptr), { U, A }, L"A", true },
+        { L"lower FeatureScore beats newer", TestDevice(nullptr), { A, F }, L"F", true },
+        { L"newer alone is not enough", running(A, 0), { C }, L"C", false },
+        { L"better rank, signed for this Windows", running(A, 0), { B }, L"B", true },
+        { L"better rank, catalog for older Windows", running(A, 0), { X }, L"X", false },
+        { L"signed replaces unsigned on the same ID", running(unsignedCur, 0), { A }, L"A", true },
+        { L"missing driver takes any match", TestDevice(nullptr, 28), { X }, L"X", true },
+        { L"disabled device is not missing", running(A, 22), { C }, L"C", false },
+    };
+    for (auto& p : picks) {
+        vector<DeviceInfo> one(1, p.dev);
+        auto ch = ChooseDrivers(one, p.cands);
+        if (ch.size() != 1 || ch[0].inf->path != p.want || ch[0].install != p.install) {
+            msg = wstring(L"selftest FAIL: choice case '") + p.name + L"' got " + (ch.empty() ? L"nothing" : ch[0].inf->path + L" " + ch[0].reason);
+            return false;
+        }
+    }
+
+    int img;
+    if (SplitImageIndex(L"D:\\p\\pack.wim:2", img) != L"D:\\p\\pack.wim" || img != 2 || SplitImageIndex(L"C:\\a.zip:2", img) != L"C:\\a.zip:2" || img != 1)
+    { msg = L"selftest FAIL: wim:N parse"; return false; }
+
+    Ver v;
+    if (ParseDate(L"01/21/2021") != 20210121 || ParseDate(L"2-30-2020") != 0 || ParseDate(L"1-2-2020") != 20200102
+        || !ParseVersion(L"16.14.37.861", v) || v.Str() != L"16.14.37.861" || !ParseVersion(L"1.0", v) || v.Str() != L"1.0" || ParseVersion(L"1", v))
+    { msg = L"selftest FAIL: date/version parse"; return false; }
+
+    std::string cat = std::string("xx") + std::string((const char*)L"OSAttr", 12) + std::string(1, '\0') + std::string((const char*)L"2:6.1,2:10.0x", 26);
+    if (OsAttrOf(cat) != L"2:6.1,2:10.0") { msg = L"selftest FAIL: catalog OSAttr [" + OsAttrOf(cat) + L"]"; return false; }
+
+    std::string gz((const char*)kGzSample, sizeof(kGzSample)), raw, want;
+    for (int i = 1; i <= 40; i++) {
+        char line[96];
+        sprintf_s(line, "inf\tdrv/x%d.inf\nv\tDriverVer\t01/02/2020,1.%d\n", i, i);
+        want += line;
+    }
+    if (!Inflate(gz, raw) || raw != want) { msg = L"selftest FAIL: inflate"; return false; }
+
+    const std::string setupLog = ">>>  [Driver Install (DrvSetupInstallDriver) - C:\\d\\x\\a.inf]\r\n     sto: copy\r\n"
+        "!!!  sig:      Catalog   is not valid.\r\n!!!  dvs:   Failed to import driver package.\r\n<<<  [Exit status: FAILURE(0x800B0100)]\r\n"
+        ">>>  [Driver Install (DrvSetupInstallDriver) - C:\\d\\y\\b.inf]\r\n!!!  idb: Failed to open object. Error = 0x00000005\r\n<<<  [Exit status: SUCCESS]\r\n"
+        ">>>  [Delete Device - SWD\\X]\r\n<<<  [Exit status: FAILURE(0x00000103)]\r\n";
+    wstring a = L"A.inf", b = L"b.inf";
+    wstring one = SetupLogErrors(setupLog, &a), all = SetupLogErrors(setupLog, nullptr);
+    if (one.find(L"0x800B0100") == wstring::npos || one.find(L"sig: Catalog is not valid.") == wstring::npos || one.find(L"idb:") != wstring::npos
+        || all.find(L"a.inf 0x800B0100") == wstring::npos || all.find(L"b.inf") != wstring::npos || all.find(L"SWD") != wstring::npos
+        || SetupLogErrors(setupLog, &b).find(L"idb: Failed") == wstring::npos)
+    { msg = L"selftest FAIL: setupapi log [" + one + L"] [" + all + L"]"; return false; }
+
+    msg = L"selftest OK: matcher + one driver per device (SDIO rules) + wim:N parse + date/version + catalog OSAttr + inflate + setupapi log";
+    return true;
+}

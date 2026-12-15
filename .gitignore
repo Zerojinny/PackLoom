@@ -9,3 +9,6 @@
 
 # decrypted ezdrv driver outputs — large, third-party vendor content
 /ezdrv/
+
+# drvsetupxp build output
+/native/bin/
