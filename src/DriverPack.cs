@@ -492,8 +492,10 @@ namespace DrvInstaller
         // takes its whole folder, subfolders included, as install does. A folder source's packs
         // become folders named after them ("sub/DP_LAN.7z|x/a.inf" -> "sub/DP_LAN/x/a.inf");
         // its loose INFs keep their paths.
-        // info (by INF path, optional) adds each INF's version, class and device to the pack's record (drvpack.txt).
-        public static void BuildDriverPack(string source, IEnumerable<string> infList, string outFile, Action<string> log, IDictionary<string, InfSummary> info = null)
+        // info (by INF path, optional) adds each INF's version, class and device to the pack's record (drvpack.txt);
+        // pcs (optional) keeps the PC lists the INFs were picked with in the pack, for a rebuild to pick again.
+        public static void BuildDriverPack(string source, IEnumerable<string> infList, string outFile, Action<string> log,
+                                           IDictionary<string, InfSummary> info = null, PackPcs pcs = null)
         {
             CheckPackFormat(outFile);
             var infs = infList.ToList();
@@ -544,7 +546,7 @@ namespace DrvInstaller
                 try
                 {
                     PackFolder(stage, part, say);
-                    AddManifest(part, ManifestText(source, infs, info), say);
+                    AddManifest(part, ManifestText(source, infs, info, pcs), pcs, say);
                     if (File.Exists(full)) File.Delete(full);
                     File.Move(part, full);
                 }
@@ -632,7 +634,8 @@ namespace DrvInstaller
                         foreach (var f in Directory.EnumerateFiles(x, "*", SearchOption.AllDirectories).ToList())
                         {   // files outside driver folders
                             if (units.Any(u => f.StartsWith(u + "\\", StringComparison.OrdinalIgnoreCase))) continue;
-                            if (string.Equals(f, Path.Combine(x, ManifestName), StringComparison.OrdinalIgnoreCase)) continue;   // a my-pack record: not true of the merged pack
+                            if (string.Equals(f, Path.Combine(x, ManifestName), StringComparison.OrdinalIgnoreCase)
+                                || f.StartsWith(Path.Combine(x, PcListsDir) + "\\", StringComparison.OrdinalIgnoreCase)) continue;   // a my-pack record: not true of the merged pack
                             if (folder && skip.Contains(Path.GetExtension(f).ToLowerInvariant())) continue;
                             string dest = Path.Combine(stage, f.Substring(x.Length + 1));
                             if (File.Exists(dest)) continue;

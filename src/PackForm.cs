@@ -25,7 +25,7 @@ namespace DrvInstaller
         static readonly string[] GroupNames = { "OS", "아키텍처", "제공자" };
         static readonly Func<InfSummary, string[]>[] GroupKeys = { s => s.Os, s => s.Arch, s => new[] { s.Provider } };
         static readonly string[] SplitNames = { "한 파일로", "장치 종류별로 나눠서", "원본 팩별로 나눠서" };
-        static readonly string[] ModeNames = { "장치별 최적 1개", "설치된 버전 (없으면 최적)", "같은 장치용 전부" };   // order = PickMode
+        internal static readonly string[] ModeNames = { "장치별 최적 1개", "설치된 버전 (없으면 최적)", "같은 장치용 전부" };   // order = PickMode
 
         string _source;
         readonly Button _sourceBtn = new Button(), _pcBtn = new Button(), _modeBtn = new Button(), _filterBtn = new Button();
@@ -39,7 +39,8 @@ namespace DrvInstaller
 
         // 내 팩 관리's 다시 만들기: tick the drivers to build the pack from (a driver list, its source read
         // first when it is another), and offer the pack's own name when it is made.
-        internal void Rebuild(string selectionFile, string pack)
+        // pcFiles: the pack's own PC lists (null: none), picked again with its pick mode after the ticks.
+        internal void Rebuild(string selectionFile, string pack, string[] pcFiles, PickMode mode)
         {
             _rebuildTarget = pack;
             string ext = Path.GetExtension(pack).ToLowerInvariant();
@@ -47,7 +48,14 @@ namespace DrvInstaller
             if (f >= 0) _format.SelectedIndex = f;
             _split.SelectedIndex = 0;
             Activate();
+            if (pcFiles != null)
+            {
+                if (_pcs.Count > 0) ClearPcDevices();
+                SetMode(mode);
+            }
             OpenSelection(selectionFile, false);
+            // OpenSelection replaces the ticks and PickForPcs adds to them, so the PC lists go second.
+            if (pcFiles != null) { if (_pendingSel != null) _pendingPcs = pcFiles; else PickForPcs(pcFiles); }
             Log("다시 만들기: 체크를 살펴본 뒤 '만들기...'를 누르면 " + Path.GetFileName(pack) + "로 저장을 권합니다.");
         }
 
@@ -61,6 +69,8 @@ namespace DrvInstaller
         readonly ContextMenuStrip _selMenu = new ContextMenuStrip();
         readonly ToolStripMenuItem _savedMenu = new ToolStripMenuItem("저장한 목록 열기");
         string _pendingSel;   // driver list to tick once the driver list is read
+        readonly HashSet<string> _pcPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // INFs picked for _pcs
+        PickMode _pcMode;     // the mode they were picked with (the last pick's)
         readonly ToolStripDropDown _filterDrop = new ToolStripDropDown { Padding = Padding.Empty };
         readonly TextBox _search = new TextBox();
         PickMode _mode = PickMode.Best;
@@ -506,6 +516,7 @@ namespace DrvInstaller
                 _picks.Clear();
                 _pickPcs.Clear();
                 _changed.Clear();
+                _pcPaths.Clear();
                 _classTotal = rows.Select(r => r.Class).Distinct(StringComparer.OrdinalIgnoreCase).Count();
                 _showInfs.Text = string.Format("모든 INF ({0:N0})", rows.Count);
                 for (int g = 0; g < _groups.Length; g++)
@@ -519,8 +530,8 @@ namespace DrvInstaller
                 SetView(false);
                 Log(string.Format("{0}: INF {1}개", src, rows.Count));
                 SetBusy(false, "");
-                if (_pendingPcs != null) { var p = _pendingPcs; _pendingPcs = null; PickForPcs(p); }
                 if (_pendingSel != null) { var f = _pendingSel; _pendingSel = null; OpenSelection(f, true); }
+                if (_pendingPcs != null) { var p = _pendingPcs; _pendingPcs = null; PickForPcs(p); }
             }
             catch (Exception ex)
             {
@@ -558,7 +569,8 @@ namespace DrvInstaller
                 var picked = await Task.Run(() => DriverService.PickForPcs(records, pcs, mode, lines.Add, report));
                 foreach (var l in lines) Log(l);
                 int added = picked.Count(i => !_ticked[i]);
-                foreach (int i in picked) _ticked[i] = true;
+                foreach (int i in picked) { _ticked[i] = true; _pcPaths.Add(_rows[i].Record.Path); }
+                _pcMode = mode;
                 _pcs.AddRange(pcs);
                 foreach (var r in report) { var key = PickKey(r); _picks.RemoveAll(x => PickKey(x) == key); _picks.Add(r); }
                 CountPickPcs();
@@ -608,6 +620,7 @@ namespace DrvInstaller
             _picks.Clear();
             _pickPcs.Clear();
             _changed.Clear();
+            _pcPaths.Clear();
             _pcClasses.Clear();
             UpdatePcSummary();
             _hideAbsent.Enabled = _clearPcs.Enabled = false;
@@ -1040,6 +1053,8 @@ namespace DrvInstaller
             // Each INF's version, class and device go in the pack's record for 내 팩 관리.
             var info = new Dictionary<string, InfSummary>(StringComparer.OrdinalIgnoreCase);
             foreach (var s in picked) info[s.Record.Path] = s;
+            // The PC lists go in the pack too, so 다시 만들기 picks for them again.
+            var pcs = _pcs.Count == 0 ? null : new PackPcs { Pcs = _pcs.ToList(), Mode = _pcMode, Paths = new HashSet<string>(_pcPaths, StringComparer.OrdinalIgnoreCase) };
             // Output file -> INF paths.
             var jobs = mode == 0 ? new Dictionary<string, List<string>> { { file, picked.Select(s => s.Record.Path).ToList() } }
                 : picked.GroupBy(s => mode == 1 ? s.Class : SourcePack(s.Record.Path), StringComparer.OrdinalIgnoreCase)
@@ -1059,7 +1074,7 @@ namespace DrvInstaller
                 Log(string.Format("{0}: INF {1}개", Path.GetFileName(job.Key), job.Value.Count));
                 try
                 {
-                    await Task.Run(() => DriverService.BuildDriverPack(src, job.Value, job.Key, line => BeginInvoke((Action)(() => Log("  " + line))), info));
+                    await Task.Run(() => DriverService.BuildDriverPack(src, job.Value, job.Key, line => BeginInvoke((Action)(() => Log("  " + line))), info, pcs));
                 }
                 catch (Exception ex)
                 {

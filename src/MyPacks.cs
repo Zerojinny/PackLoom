@@ -16,11 +16,22 @@ namespace DrvInstaller
         public DateTime Created;
         public string Source = "";
         public readonly List<PackEntry> Infs = new List<PackEntry>();
+        public int PcLists;              // device lists it was picked with, kept in the pack (drvpack.pcs\)
+        public PickMode PickMode;
     }
 
     public sealed class PackEntry
     {
         public string SourcePath = "", PackPath = "", DriverVer = "", Class = "", Device = "";
+        public bool FromPcs;             // picked for the PC lists (a rebuild picks again); else ticked by hand
+    }
+
+    // The PC device lists a pack was picked with: kept in it, so a rebuild can pick for them again.
+    public sealed class PackPcs
+    {
+        public List<PcDevices> Pcs;
+        public PickMode Mode;
+        public HashSet<string> Paths;    // the INFs those picks chose
     }
 
     // One INF of a pack against a source: what to build it from now.
@@ -35,7 +46,7 @@ namespace DrvInstaller
 
     public static partial class DriverService
     {
-        public const string ManifestName = "drvpack.txt";
+        public const string ManifestName = "drvpack.txt", PcListsDir = "drvpack.pcs";
         const string ManifestHeader = "# drvinst my pack 1";
 
         // The folder "내 팩 관리" lists (setting "MyPackFolder").
@@ -58,41 +69,67 @@ namespace DrvInstaller
             return (dot > pack.LastIndexOf('/') ? pack.Substring(0, dot) : pack) + "/" + sourcePath.Substring(sep + 1);
         }
 
-        static string ManifestText(string source, IEnumerable<string> infs, IDictionary<string, InfSummary> info)
+        static string ManifestText(string source, IEnumerable<string> infs, IDictionary<string, InfSummary> info, PackPcs pcs)
         {
             var sb = new StringBuilder();
             sb.AppendLine(ManifestHeader);
             sb.AppendLine("created=" + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
             sb.AppendLine("source=" + source);
+            if (pcs != null) { sb.AppendLine("pclists=" + pcs.Pcs.Count); sb.AppendLine("pickmode=" + pcs.Mode); }
             foreach (var p in infs)
             {
                 InfSummary s = null;
                 if (info != null) info.TryGetValue(p, out s);
                 Func<string, string> clean = v => (v ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
-                sb.AppendLine("inf=" + string.Join("\t", p, PackPathOf(p), clean(s == null ? "" : s.DriverVer), clean(s == null ? "" : s.Class), clean(s == null ? "" : s.Device)));
+                sb.AppendLine("inf=" + string.Join("\t", p, PackPathOf(p), clean(s == null ? "" : s.DriverVer), clean(s == null ? "" : s.Class), clean(s == null ? "" : s.Device),
+                                                   pcs != null && pcs.Paths.Contains(p) ? "pc" : ""));
             }
             return sb.ToString();
         }
 
-        // The record goes in after the drivers, as its own entry: in a solid .7z it is a block of its own,
-        // so reading it back does not decompress the drivers. A .wim gets none (rarely used for this).
-        static void AddManifest(string outFile, string text, Action<string> say)
+        // The record (and the PC lists) go in after the drivers, as their own entries: in a solid .7z they are a
+        // block of their own, so reading them back does not decompress the drivers. A .wim gets none (rarely used for this).
+        static void AddManifest(string outFile, string text, PackPcs pcs, Action<string> say)
         {
             string ext = Path.GetExtension(outFile).ToLowerInvariant();
             if (ext == ".wim") { say("(.wim에는 내 팩 기록을 넣지 않습니다: 내 팩 관리에 나오지 않음)"); return; }
             string dir = NewTempDir("drvinst_man_");
             try
             {
-                string file = Path.Combine(dir, ManifestName);
-                File.WriteAllText(file, text, new UTF8Encoding(false));
+                var files = new List<string> { Path.Combine(dir, ManifestName) };
+                File.WriteAllText(files[0], text, new UTF8Encoding(false));
+                if (pcs != null)
+                {
+                    Directory.CreateDirectory(Path.Combine(dir, PcListsDir));
+                    for (int i = 0; i < pcs.Pcs.Count; i++)
+                    {
+                        string f = Path.Combine(dir, PcListsDir, "pc" + (i + 1) + DeviceListExt);
+                        SaveDeviceList(f, pcs.Pcs[i]);
+                        files.Add(f);
+                    }
+                }
                 string sevenZip = Find7z();
                 if (sevenZip != null)
-                    RunOrThrow(sevenZip, string.Format("a -t{0} \"{1}\" \"{2}\"", ext.Substring(1), Path.GetFullPath(outFile), file));
+                    RunOrThrow(sevenZip, string.Format("a -t{0} \"{1}\" \"{2}\"{3}", ext.Substring(1), Path.GetFullPath(outFile), files[0],
+                                                       pcs != null && pcs.Pcs.Count > 0 ? " \"" + Path.Combine(dir, PcListsDir) + "\"" : ""));
                 else
                     using (var za = ZipFile.Open(outFile, ZipArchiveMode.Update))
-                        za.CreateEntryFromFile(file, ManifestName);
+                        foreach (var f in files) za.CreateEntryFromFile(f, f.Substring(dir.Length + 1).Replace('\\', '/'));
             }
             finally { DeleteTree(dir); }
+        }
+
+        // The PC lists a pack keeps, extracted to files in the run's temp folder (none: empty).
+        public static string[] ExtractPcLists(string pack)
+        {
+            string dir = NewTempDir("drvinst_pcs_");
+            if (Path.GetExtension(pack).Equals(".zip", StringComparison.OrdinalIgnoreCase))
+                using (var za = ZipFile.OpenRead(pack))
+                    ExtractAllEntries(za, dir, name => name.StartsWith(PcListsDir + "/", StringComparison.OrdinalIgnoreCase));
+            else
+                RunOrThrow(Find7z(), string.Format("x \"{0}\" -o\"{1}\" -y \"{2}\\*\"", pack, dir, PcListsDir));
+            string sub = Path.Combine(dir, PcListsDir);
+            return Directory.Exists(sub) ? DeviceListFiles(sub).ToArray() : new string[0];
         }
 
         // A pack's record, or null when it has none (not made here, or a .wim).
@@ -133,6 +170,8 @@ namespace DrvInstaller
                 string key = line.Substring(0, eq), value = line.Substring(eq + 1);
                 if (key == "created") DateTime.TryParseExact(value, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out m.Created);
                 else if (key == "source") m.Source = value;
+                else if (key == "pclists") int.TryParse(value, out m.PcLists);
+                else if (key == "pickmode") Enum.TryParse(value, out m.PickMode);
                 else if (key == "inf")
                 {
                     var f = value.Split('\t');
@@ -140,6 +179,7 @@ namespace DrvInstaller
                     {
                         SourcePath = f[0], PackPath = f.Length > 1 ? f[1] : PackPathOf(f[0]),
                         DriverVer = f.Length > 2 ? f[2] : "", Class = f.Length > 3 ? f[3] : "", Device = f.Length > 4 ? f[4] : "",
+                        FromPcs = f.Length > 5 && f[5] == "pc",
                     });
                 }
             }
@@ -354,6 +394,24 @@ namespace DrvInstaller
             string selSource;
             var sel = LoadSelection(RebuildSelection(s2, check(s2)), out selSource);
             if (selSource != s2 || string.Join(",", sel) != "DP_T_2.zip|a/x.inf,DP_T_2.zip|b/y.inf,DP_T_2.zip|lib/l.inf") return "rebuild list: " + string.Join(",", sel);
+
+            // Picked for a PC list: the list goes in the pack, and a rebuild picks for it again.
+            var pc = new PcDevices { Computer = "PC1", Os = new TargetOs("amd64", 10, 0, 19045, 1), Profile = "0123456789abcdef" };
+            pc.Devices.Add(TestDevice("PCI\\VEN_1&DEV_1", "1/1/2020", "1.0"));
+            pc.Devices[0].HardwareIds = new[] { "PCI\\VEN_1&DEV_1" };
+            string withPc = Path.Combine(d, "out2", "pc.zip");
+            BuildDriverPack(s1, new[] { "DP_T_1.zip|a/x.inf", "DP_T_1.zip|lib/l.inf" }, withPc, x => { }, null,
+                            new PackPcs { Pcs = new List<PcDevices> { pc }, Mode = PickMode.All, Paths = new HashSet<string> { "DP_T_1.zip|a/x.inf" } });
+            var mp = ReadManifest(withPc);
+            if (mp == null || mp.PcLists != 1 || mp.PickMode != PickMode.All || mp.Infs.Count != 2 || !mp.Infs[0].FromPcs || mp.Infs[1].FromPcs)
+                return "pc record: " + (mp == null ? "none" : mp.PcLists + " " + mp.PickMode + " " + string.Join(",", mp.Infs.Select(e => e.FromPcs)));
+            if (ListRecords(withPc, null).Any(r => r.Path.StartsWith(PcListsDir, StringComparison.OrdinalIgnoreCase))) return "pc lists read as drivers";
+            var pcFiles = ExtractPcLists(withPc);
+            var pcsBack = LoadDeviceLists(pcFiles, x => { });
+            if (pcsBack.Count != 1 || pcsBack[0].Os.Build != 19045 || pcsBack[0].Devices.Count != 1) return "pc lists back: " + pcFiles.Length;
+            var rec2 = ListRecords(s2, null);
+            var again = PickForPcs(rec2, pcsBack, mp.PickMode, x => { }).Select(i => rec2[i].Path).ToList();
+            if (!again.Contains("DP_T_2.zip|a/x.inf")) return "pick again: " + string.Join(",", again);
             return null;
         }
 

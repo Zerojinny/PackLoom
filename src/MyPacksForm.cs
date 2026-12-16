@@ -218,7 +218,8 @@ namespace DrvInstaller
             _title.Text = m == null ? "팩을 고르세요" : Path.GetFileName(m.File);
             _count.Text = m == null ? "" : string.Format("INF {0}개", m.Infs.Count);
             _inName.Text = m == null ? "" : Path.GetFileName(m.File);
-            _inSub.Text = m == null ? "" : string.Format("{0} · INF {1}개 · {2}", m.Created == DateTime.MinValue ? "만든 날 모름" : m.Created.ToString("yyyy-MM-dd HH:mm"), m.Infs.Count, SizeText(new FileInfo(m.File).Length));
+            _inSub.Text = m == null ? "" : string.Format("{0} · INF {1}개 · {2}{3}", m.Created == DateTime.MinValue ? "만든 날 모름" : m.Created.ToString("yyyy-MM-dd HH:mm"), m.Infs.Count, SizeText(new FileInfo(m.File).Length),
+                                                         m.PcLists > 0 ? string.Format("\nPC 목록 {0}개 · {1}로 고름 (INF {2}개)", m.PcLists, PackForm.ModeNames[(int)m.PickMode], m.Infs.Count(e => e.FromPcs)) : "");
             _inSource.Text = m == null ? "" : m.Source;
             if (newPack && m != null) _source.Text = m.Source;
             _check.Enabled = _rebuild.Enabled = m != null;
@@ -253,14 +254,23 @@ namespace DrvInstaller
             var m = Selected();
             if (m == null) return;
             if (_updates == null || _checkedSource == null) { Dark.Message(this, "먼저 '새 버전 확인'으로 소스와 비교하세요.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
-            int missing = _updates.Count(u => u.Paths.Count == 0);
+            // INFs picked for the pack's PC lists are picked again for them; the update check decides only the rest.
+            bool pcs = m.PcLists > 0;
+            var manual = _updates.Where(u => !pcs || !u.Entry.FromPcs).ToList();
+            int missing = manual.Count(u => u.Paths.Count == 0);
             if (missing > 0 && Dark.Message(this, string.Format("INF {0}개는 이 소스에 없어서 다시 만든 팩에서 빠집니다.\n(빨간 줄, 일부 ID만 없는 것은 남은 ID로 만듭니다)\n\n계속할까요?", missing),
                                             Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
             string sel;
-            try { sel = DriverService.RebuildSelection(_checkedSource, _updates); }
-            catch (Exception ex) { Log("드라이버 목록을 만들지 못했습니다: " + ex.Message); return; }
-            Log(string.Format("다시 만들기: 소스 INF {0}개를 드라이버팩 창에 체크합니다", _updates.SelectMany(u => u.Paths).Distinct(StringComparer.OrdinalIgnoreCase).Count()));
-            _packWindow.Rebuild(sel, m.File);
+            string[] pcFiles = null;
+            try
+            {
+                sel = DriverService.RebuildSelection(_checkedSource, manual);
+                if (pcs) pcFiles = DriverService.ExtractPcLists(m.File);
+            }
+            catch (Exception ex) { Log("다시 만들 목록을 만들지 못했습니다: " + ex.Message); return; }
+            Log(string.Format("다시 만들기: 소스 INF {0}개를 드라이버팩 창에 체크합니다{1}", manual.SelectMany(u => u.Paths).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+                              pcs ? string.Format(", PC 목록 {0}개로 다시 고릅니다", pcFiles.Length) : ""));
+            _packWindow.Rebuild(sel, m.File, pcs ? pcFiles : null, m.PickMode);
         }
     }
 }
