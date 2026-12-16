@@ -354,8 +354,14 @@ namespace DrvInstaller
                 }
                 // A row's own color (a status) wins; else the first column is text, the rest muted.
                 var color = item.ForeColor != list.ForeColor ? item.ForeColor : e.ColumnIndex == 0 ? Text : Muted;
-                TextRenderer.DrawText(e.Graphics, e.SubItem.Text, item.Font ?? list.Font, Rectangle.Inflate(text, -3, 0), color,
-                                      TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping);
+                var flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping;
+                var font = item.Font ?? list.Font;
+                var lines = e.SubItem.Text.Split('\n');   // a second line (the device list's versions) goes under the first, muted
+                text = Rectangle.Inflate(text, -3, 0);
+                if (lines.Length == 1) { TextRenderer.DrawText(e.Graphics, lines[0], font, text, color, flags); return; }
+                int half = text.Height / 2;
+                TextRenderer.DrawText(e.Graphics, lines[0], font, new Rectangle(text.Left, text.Top, text.Width, half), color, flags);
+                TextRenderer.DrawText(e.Graphics, lines[1], font, new Rectangle(text.Left, text.Top + half, text.Width, text.Height - half), Muted, flags);
             };
         }
     

@@ -197,6 +197,7 @@ namespace DrvInstaller
             _devices.Columns.Add("고른 드라이버", (int)(300 * k));
             _devices.Columns.Add("판단", (int)(150 * k));
             _devices.Columns.Add("하드웨어 ID", (int)(360 * k));
+            _devices.SmallImageList = new ImageList { ImageSize = new Size(1, Font.Height * 2 + (int)(6 * k)) };   // two-line rows: the name, then the versions
             _devices.KeyDown += CopySelectedDevices;
             Dark.DrawHeader(_devices);
             _devices.ItemCheck += (s, e) =>
@@ -1078,7 +1079,8 @@ namespace DrvInstaller
                 bool has = _choices.TryGetValue(d, out c);
                 var item = new ListViewItem(new[]
                 {
-                    d.Name.Trim(),
+                    d.Name.Trim() + (has ? "\n" + c.Inf.Path.Substring(c.Inf.Path.LastIndexOfAny(new[] { '/', '\\', '|' }) + 1) + " · "   // "pack.7z|dir/x.inf" -> x.inf
+                                         + (d.DriverInf != null && d.DriverVersion != null ? d.DriverVersion + " → " : "") + c.Inf.Version : ""),
                     Status(d),
                     has ? string.Format("{0} ({1:yyyy-MM-dd}, {2})", c.Inf.Path, c.Inf.Date, c.Inf.Version)
                         : d.HasProblem && _previewedSource != null ? "소스에 맞는 드라이버 없음" : "",
