@@ -27,11 +27,18 @@ namespace DrvInstaller
             Dark.AppMode();
             Application.SetCompatibleTextRenderingDefault(false);
             try { DriverService.LoadSettings(DriverService.SettingsFile); } catch (Exception) { }   // unreadable settings = defaults
-            // drvsetup.exe only (not drvinst-gui.exe): auto install and reboot, from the ini or /auto /reboot:N.
+            // drvsetup.exe only (not driverpack_creator.exe): auto install and reboot, from the ini or /auto /reboot:N.
             bool auto = installOnly && DriverService.AutoInstall;
             int rebootAfter = installOnly ? DriverService.RebootAfter : -1;
             if (installOnly) args = DriverService.TakeAutoArgs(args, ref auto, ref rebootAfter);
-            Application.Run(new MainForm(args.Length > 0 ? args[0] : "", installOnly) { _autoInstall = auto, _rebootAfter = rebootAfter });
+            if (installOnly) { Application.Run(new MainForm(args.Length > 0 ? args[0] : "", true) { _autoInstall = auto, _rebootAfter = rebootAfter }); return; }
+            // driverpack_creator.exe: the driver pack window is the main one, the install window opens from it
+            // (/install: open it at once, as after the install window's 관리자로 다시 실행).
+            bool install = args.Contains("/install", StringComparer.OrdinalIgnoreCase);
+            args = args.Where(a => !a.Equals("/install", StringComparison.OrdinalIgnoreCase)).ToArray();
+            var pack = new PackForm(args.Length > 0 ? args[0] : "") { StartPosition = FormStartPosition.CenterScreen };
+            if (install) pack.Shown += delegate { pack.OpenInstall(); };
+            Application.Run(pack);
         }
     }
 
@@ -97,7 +104,7 @@ namespace DrvInstaller
             Dark.AddMenu(_toolsMenu, "색인 만들기...", BuildIndex);
             Dark.AddMenu(_toolsMenu, "SDIO 색인 위치...", EditSdioIndexPlace);
             _toolsMenu.Items.Add(new ToolStripSeparator());
-            Dark.AddMenu(_toolsMenu, "드라이버팩 만들기...", () => new PackForm(_source.Text.Trim().Trim('"')).Show(this));
+            Dark.AddMenu(_toolsMenu, "드라이버팩 만들기...", () => OpenPack());
             Dark.AddMenu(_toolsMenu, "드라이버팩 병합...", MergePacks);
             Dark.AddMenu(_toolsMenu, "드라이버 폴더 병합...", MergeFolders);
             Dark.AddMenu(_toolsMenu, "이 PC 장치 목록 저장...", SaveDeviceList);
@@ -499,7 +506,7 @@ namespace DrvInstaller
             return true;
         }
 
-        // The extract folder typed above: made if missing, then kept in drvinst.ini for next time.
+        // The extract folder typed above: made if missing, then kept in the ini for next time.
         bool UseExtractFolder()
         {
             string dir = _extract.Text.Trim().Trim('"');
@@ -692,7 +699,7 @@ namespace DrvInstaller
             }
         }
 
-        // Where SDIO's indexes\<pack>.bin is looked for; saved to drvinst.ini (the CLI reads it too).
+        // Where SDIO's indexes\<pack>.bin is looked for; saved to the ini (driverpack_creator.ini here; drvinst.exe keeps its own drvinst.ini).
         void EditSdioIndexPlace()
         {
             float k = DeviceDpi / 96f;
@@ -783,10 +790,10 @@ namespace DrvInstaller
                 {
                     UseShellExecute = true,
                     Verb = "runas",
-                    Arguments = src.Length > 0 ? "\"" + src + "\"" : ""
+                    Arguments = (src.Length > 0 ? "\"" + src + "\"" : "") + (Owner != null ? " /install" : "")   // driverpack_creator: back to this window
                 };
                 Process.Start(psi);
-                Close();
+                if (Owner != null) Owner.Close(); else Close();   // driverpack_creator: the pack window too, the new process has its own
             }
             catch (Win32Exception)
             {

@@ -13,10 +13,10 @@ if not exist bin mkdir bin
   src\DriverService.cs src\DriverPack.cs src\Program.cs
 if errorlevel 1 (echo BUILD FAILED: drvinst.exe & exit /b 1)
 
-"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /out:bin\drvinst-gui.exe %REFS% %SEVENZIP% ^
+"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /out:bin\driverpack_creator.exe %REFS% %SEVENZIP% ^
   /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
   src\DriverService.cs src\DriverPack.cs src\MainForm.cs src\PackForm.cs src\ListsForm.cs src\Theme.cs
-if errorlevel 1 (echo BUILD FAILED: drvinst-gui.exe & exit /b 1)
+if errorlevel 1 (echo BUILD FAILED: driverpack_creator.exe & exit /b 1)
 
 rem drvsetup.exe: the same install window without the tools menu (MainForm also holds GuiProgram.Main).
 "%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /main:DrvInstaller.SetupProgram /win32manifest:src\drvsetup.manifest /out:bin\drvsetup.exe %REFS% %SEVENZIP% ^
@@ -28,4 +28,4 @@ if errorlevel 1 (echo BUILD FAILED: drvsetup.exe & exit /b 1)
   src\DriverService.cs src\DriverPack.cs src\Collect.cs
 if errorlevel 1 (echo BUILD FAILED: drvcollect.exe & exit /b 1)
 
-echo BUILD OK: bin\drvinst.exe, bin\drvinst-gui.exe, bin\drvsetup.exe, bin\drvcollect.exe
+echo BUILD OK: bin\drvinst.exe, bin\driverpack_creator.exe, bin\drvsetup.exe, bin\drvcollect.exe

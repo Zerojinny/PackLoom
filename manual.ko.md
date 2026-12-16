@@ -8,7 +8,7 @@ drvinst는 드라이버 폴더나 드라이버 팩(.zip/.7z/.wim)에서 **이 PC
 | 파일 | 용도 | 관리자 권한 |
 |---|---|---|
 | `drvsetup.exe` | 설치 전용 작은 창. 설치할 PC에 이것만 가져가면 됩니다. | 시작할 때 요청 |
-| `drvinst-gui.exe` | 전체 기능 창: 설치, 색인, 드라이버팩 만들기, 장치 목록 관리 | 설치할 때만 필요 |
+| `driverpack_creator.exe` | 전체 기능 창: 드라이버팩 만들기(첫 창), 설치(**드라이버 설치...** 단추), 색인, 장치 목록 관리 | 설치할 때만 필요 |
 | `drvinst.exe` | 명령줄 도구. 스크립트, 원격 배포, 무인 설치용 | 설치할 때만 필요 |
 | `drvcollect.exe` | 각 PC의 장치 목록을 모아 FTP나 공유 폴더에 올림 | 필요 없음 |
 | `drvsetupxp.exe` | Windows XP·7용 C++ 설치 프로그램. 설치 기능만 있음 (12장) | 시작할 때 요청 (Vista 이상) |
@@ -19,7 +19,7 @@ drvinst는 드라이버 폴더나 드라이버 팩(.zip/.7z/.wim)에서 **이 PC
 
 - Windows 10 또는 11. 필요한 .NET Framework 4.8은 Windows에 이미 들어 있습니다.
   XP나 Windows 7에서는 `drvsetupxp.exe`를 쓰세요(12장).
-- 7-Zip은 설치하지 않아도 됩니다. `drvinst.exe`, `drvinst-gui.exe`, `drvsetup.exe` 안에 7-Zip(7z.exe, 7z.dll)이 들어 있어, `.7z`와 `.wim` 팩도 바로 읽습니다. 설치된 7-Zip이 있으면 그것을 먼저 씁니다.
+- 7-Zip은 설치하지 않아도 됩니다. `drvinst.exe`, `driverpack_creator.exe`, `drvsetup.exe` 안에 7-Zip(7z.exe, 7z.dll)이 들어 있어, `.7z`와 `.wim` 팩도 바로 읽습니다. 설치된 7-Zip이 있으면 그것을 먼저 씁니다.
 - 드라이버(SDIO 팩, 제조사 드라이버 폴더 등)는 직접 준비합니다. 이 도구에는 드라이버가 들어 있지 않습니다.
 
 ## 3. 빠른 시작: 이 PC에 드라이버 설치
@@ -33,7 +33,7 @@ drvinst는 드라이버 폴더나 드라이버 팩(.zip/.7z/.wim)에서 **이 PC
 
 다음부터는 마지막 소스가 자동으로 채워지고, 시작하면 미리보기까지 자동으로 합니다.
 
-## 4. 설치 창 쓰기 (drvsetup.exe, drvinst-gui.exe 공통)
+## 4. 설치 창 쓰기 (drvsetup.exe, driverpack_creator.exe 공통)
 
 - **소스**: 드라이버 폴더나 `.zip` / `.7z` / `.wim` 파일. 창에 끌어다 놓거나 실행 인수로 줘도 됩니다.
   - 폴더를 고르면 폴더 안의 INF와 하위 폴더까지 모든 팩 파일을 함께 씁니다.
@@ -52,8 +52,9 @@ drvinst는 드라이버 폴더나 드라이버 팩(.zip/.7z/.wim)에서 **이 PC
 - 장치 목록은 **장치·상태·판단**만 보입니다. **고급 ▸**을 누르면 **고른 드라이버**, **하드웨어 ID** 열과 **전체 추출**이 나타나고 창이 넓어집니다.
   **간단히 ◂**를 누르면 다시 접힙니다(전체 추출 체크도 풀림).
 
-drvinst-gui.exe에는 왼쪽 장치 종류 목록, 오른쪽 상세·로그, **찾기**, **도구 ▾** 메뉴가 더 있고, 소스와 풀 폴더를 창 위에서 바로 고칩니다.
-관리자 권한이 아니면 미리보기까지만 되고, **관리자로 다시 실행**을 누르면 설치할 수 있습니다.
+driverpack_creator.exe는 드라이버팩 만들기 창으로 시작하고, 위 오른쪽 **드라이버 설치...** 단추로 이 설치 창을 따로 엽니다.
+설치 창에는 왼쪽 장치 종류 목록, 오른쪽 상세·로그, **찾기**, **도구 ▾** 메뉴가 더 있고, 소스와 풀 폴더를 창 위에서 바로 고칩니다.
+관리자 권한이 아니면 미리보기까지만 되고, **관리자로 다시 실행**을 누르면 설치할 수 있습니다(driverpack_creator.exe 전체가 관리자로 다시 열리고 설치 창이 바로 뜹니다).
 
 > 관리자 창에는 일반 탐색기에서 파일을 끌어다 놓을 수 없습니다(Windows 제한).
 > 일반 계정으로 연결한 네트워크 드라이브(Z: 등)가 안 보이면 `\\서버\공유` 경로를 쓰세요.
@@ -85,7 +86,7 @@ RebootAfter=60
 - 재부팅은 Windows 카운트다운으로 진행되고, 로그인한 사용자에게 알림이 뜹니다. 명령창에서 `shutdown /a`를 실행하면 취소됩니다.
 - `RebootAfter=0`은 바로 재부팅, `-1`은 재부팅하지 않음(기본)입니다.
 - `RebootSilent=1`(명령줄 `/rebootsilent`)을 더하면 drvsetup.exe가 재부팅을 예약한 뒤 결과 창(취소 버튼) 없이 바로 닫힙니다. 재부팅을 멈추려면 `shutdown /a`를 쓰세요. 기본은 `0`(결과 창을 띄움)입니다.
-- drvinst-gui.exe는 이 설정들을 쓰지 않습니다.
+- driverpack_creator.exe는 이 설정들을 쓰지 않습니다.
 
 ## 6. 여러 PC용 드라이버팩 만들기
 
@@ -104,7 +105,7 @@ drvinst collect D:\drvlists
 
 > ini의 FTP 암호는 PC에서 누구나 읽을 수 있고, FTP는 암호화되지 않습니다. 그 폴더에만 쓸 수 있는 업로드 전용 계정을 쓰세요.
 
-**② 드라이버 고르기**: drvinst-gui.exe에서 **도구 ▾ → 드라이버팩 만들기...**를 엽니다.
+**② 드라이버 고르기**: driverpack_creator.exe를 엽니다(첫 창이 드라이버팩 만들기입니다).
 
 1. **소스 ▾**에서 큰 소스(예: SDIO `drivers` 폴더)를 고릅니다.
 2. **PC ▾**에서 모은 목록 폴더나 파일을 고릅니다. 각 PC의 Windows 버전으로 맞춰 드라이버를 체크합니다.
@@ -173,8 +174,9 @@ drvinst selftest                                자체 점검 (0 = 통과)
 
 ## 10. 설정 파일
 
-exe 옆의 `drvinst.ini` 또는 `drvsetup.ini`를 읽습니다. drvsetup.exe는 `drvsetup.ini`를 먼저 찾고, 나머지는 `drvinst.ini`를 먼저 찾습니다.
+exe 옆의 `drvinst.ini` 또는 `drvsetup.ini`를 읽습니다. drvsetup.exe는 `drvsetup.ini`를 먼저 찾고, drvinst.exe는 `drvinst.ini`를 먼저 찾습니다.
 둘 다 없으면 처음 설정을 저장할 때 `drvinst.ini`가 생깁니다.
+driverpack_creator.exe는 따로 `driverpack_creator.ini`만 씁니다(키는 같음). 그래서 이 창에서 바꾼 SDIO 색인 위치 등은 drvinst.exe·drvsetup.exe에 옮겨지지 않습니다.
 
 | 키 | 값 | 설명 |
 |---|---|---|
@@ -260,9 +262,15 @@ vs_BuildTools.exe --add Microsoft.VisualStudio.Component.VC.v141.x86.x64 --add M
 
 ## 13. 바뀐 내용
 
+### 2026-12-16
+
+- `drvinst-gui.exe`의 이름을 **`driverpack_creator.exe`**로 바꿨습니다. 설정도 따로 `driverpack_creator.ini`에 둡니다(10장).
+- driverpack_creator.exe는 드라이버팩 만들기 창으로 시작하고, **드라이버 설치...** 단추로 설치 창을 따로 엽니다(4장).
+- 설치 창의 장치 이름 아래에 고른 드라이버의 inf 파일명과 버전(지금 버전 → 팩 버전)을 표시합니다.
+
 ### 2026-12-15
 
-**설치 (drvsetup.exe, drvinst.exe, drvinst-gui.exe)**
+**설치 (drvsetup.exe, drvinst.exe, driverpack_creator.exe)**
 
 - **7-Zip 내장**: 7-Zip이 없는 PC에서도 `.7z`/`.wim` 팩을 읽고 필요한 드라이버만 골라 풉니다.
   설치된 7-Zip이 있으면 그것을 먼저 쓰고, 없을 때만 exe 안의 7-Zip을 처음 필요할 때 임시 폴더에 한 번 풀어 씁니다.

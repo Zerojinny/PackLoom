@@ -32,6 +32,15 @@ namespace DrvInstaller
         readonly ContextMenuStrip _sourceMenu = new ContextMenuStrip(), _pcMenu = new ContextMenuStrip(), _modeMenu = new ContextMenuStrip();
         readonly ToolStripMenuItem _clearPcs;
         readonly Button _selBtn = new Button { Text = "드라이버 목록 ▾" };
+        readonly Button _installBtn = new Button();
+
+        // driverpack_creator.exe's install window: the open one, or a new one on this window's source.
+        internal void OpenInstall()
+        {
+            var f = Application.OpenForms.OfType<MainForm>().FirstOrDefault();
+            if (f == null) { f = new MainForm(Src()); f.Show(this); }
+            f.Activate();
+        }
         readonly ContextMenuStrip _selMenu = new ContextMenuStrip();
         readonly ToolStripMenuItem _savedMenu = new ToolStripMenuItem("저장한 목록 열기");
         string _pendingSel;   // driver list to tick once the driver list is read
@@ -142,8 +151,9 @@ namespace DrvInstaller
             _search.Width = (int)(240 * k);
             _search.Anchor = AnchorStyles.Left;
             _search.TextChanged += delegate { QueueFilter(); };
-            var top = Dark.Row(9);
+            var top = Dark.Row(10);
             top.ColumnStyles[6] = new ColumnStyle(SizeType.Percent, 100);
+            Setup(_installBtn, "드라이버 설치...", OpenInstall);
             top.Controls.Add(new Label { Text = "드라이버팩", AutoSize = true, Anchor = AnchorStyles.Left, Font = new Font(Font.FontFamily, Font.Size + 1, FontStyle.Bold), Margin = new Padding(3, 3, 12, 3) }, 0, 0);
             top.Controls.Add(_sourceBtn, 1, 0);
             top.Controls.Add(_pcBtn, 2, 0);
@@ -152,6 +162,7 @@ namespace DrvInstaller
             top.Controls.Add(_selBtn, 5, 0);
             top.Controls.Add(new Label { Text = "찾기", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 7, 0);
             top.Controls.Add(_search, 8, 0);
+            top.Controls.Add(_installBtn, 9, 0);
 
             // Filter drop-down: values checked in one list are OR'ed, lists are AND'ed (10/11 + x64 =
             // drivers for both); the counts follow the other lists' filters.

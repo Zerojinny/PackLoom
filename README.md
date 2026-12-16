@@ -12,10 +12,12 @@
 ```
 build.cmd
 ```
-→ `bin\drvinst.exe`(CLI), `bin\drvinst-gui.exe`(GUI), `bin\drvsetup.exe`(설치 전용 GUI), `bin\drvcollect.exe`(장치 목록 수집) 생성. PowerShell에서는 `cmd /c .\build.cmd`.
+→ `bin\drvinst.exe`(CLI), `bin\driverpack_creator.exe`(GUI), `bin\drvsetup.exe`(설치 전용 GUI), `bin\drvcollect.exe`(장치 목록 수집) 생성. PowerShell에서는 `cmd /c .\build.cmd`.
 (Git Bash의 `cmd //c build.cmd`는 동작하지 않는다.)
 
-## GUI (`drvinst-gui.exe`)
+## GUI (`driverpack_creator.exe`)
+- 첫 창은 **드라이버팩 만들기**이고, 위 오른쪽 **드라이버 설치...** 단추가 아래의 설치 창을 따로 연다(`/install` 인수면 시작하자마자 연다; 설치 창의 관리자로 다시 실행이 이것을 쓴다).
+- 설정은 exe 옆 `driverpack_creator.ini`에 따로 둔다(키는 drvinst.ini와 같음; drvinst.exe·drvsetup.exe와 공유하지 않음). 아래에서 drvinst.ini라고 한 곳은 이 GUI에서는 driverpack_creator.ini다.
 - **설치 전용 `drvsetup.exe`**: 작은 창에 소스, **설치할 장치** 목록, 상태, 전체 추출·미리보기·설치만 있다. 왼쪽 장치 종류 목록, 오른쪽 상세·로그, 찾기, **도구 ▾**(색인, SDIO 색인 위치, 드라이버팩, 장치 목록)는 없다.
   설치만 할 PC에 이것만 가져가면 된다(7-Zip 내장이라 따로 설치할 것 없음, 설정은 옆의 drvinst.ini를 같이 읽음). 실행 인수로 소스를 줘도 된다.
   시작하면 장치를 검색한 뒤 소스(실행 인수, 없으면 마지막 소스)로 **미리보기를 자동으로** 해서 설치할 드라이버를 체크해 보여 준다(설치는 직접 누름). 소스가 없으면 로그에 안내만 한다.
@@ -82,7 +84,7 @@ drvinst selftest                               INF 매처(섹션 장식 포함) 
 - SDIO 109개 팩 전체 미리보기: 534초 → 102초.
 - 색인과 팩은 이름으로만 맞춘다(SDIO와 같음). 팩을 같은 이름으로 바꿔 넣으면 색인을 지우거나 갱신해야 한다.
 - 찾는 위치는 GUI **도구 ▾ → SDIO 색인 위치...**에서 바꾼다: 자동(팩 폴더의 `indexes\` → 상위 폴더의 `indexes\`, 기본) /
-  팩과 같은 폴더의 `indexes\`만 / 지정한 폴더 / 사용 안 함. exe 옆 `drvinst.ini`(`SdioIndex=Auto|Same|Folder|Off`, `SdioIndexFolder=`)에 저장되고 CLI도 읽는다.
+  팩과 같은 폴더의 `indexes\`만 / 지정한 폴더 / 사용 안 함. exe 옆 `drvinst.ini`(`SdioIndex=Auto|Same|Folder|Off`, `SdioIndexFolder=`)에 저장된다(GUI는 driverpack_creator.ini).
 
 **자체 색인(`.drvidx`)**: `drvinst index <폴더|팩> [<저장 폴더>]` 또는 GUI의 **도구 ▾ → 색인 만들기...**.
 팩마다 `<저장 폴더>\<팩 이름>.drvidx`(gzip, 탭 구분 텍스트)를 만든다. 기본 저장 폴더는 `<소스>\indexes`.

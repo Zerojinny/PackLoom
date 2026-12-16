@@ -1143,13 +1143,16 @@ namespace DrvInstaller
         }
 
         // Settings (key=value) beside the exe: drvinst.ini or drvsetup.ini, whichever exists; drvsetup.exe
-        // looks at drvsetup.ini first, the others at drvinst.ini. Neither = drvinst.ini, made on first save.
+        // looks at drvsetup.ini first, drvinst.exe at drvinst.ini. Neither = drvinst.ini, made on first save.
+        // driverpack_creator.exe keeps its own driverpack_creator.ini, apart from the others.
         public static readonly string SettingsFile = FindSettingsFile();
 
         static string FindSettingsFile()
         {
             string dir = AppDomain.CurrentDomain.BaseDirectory;
-            bool setup = Path.GetFileNameWithoutExtension(Environment.GetCommandLineArgs()[0]).Equals("drvsetup", StringComparison.OrdinalIgnoreCase);
+            string exe = Path.GetFileNameWithoutExtension(Environment.GetCommandLineArgs()[0]);
+            if (exe.Equals("driverpack_creator", StringComparison.OrdinalIgnoreCase)) return Path.Combine(dir, "driverpack_creator.ini");
+            bool setup = exe.Equals("drvsetup", StringComparison.OrdinalIgnoreCase);
             var names = setup ? new[] { "drvsetup.ini", "drvinst.ini" } : new[] { "drvinst.ini", "drvsetup.ini" };
             return names.Select(n => Path.Combine(dir, n)).FirstOrDefault(File.Exists) ?? Path.Combine(dir, "drvinst.ini");
         }

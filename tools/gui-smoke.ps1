@@ -1,4 +1,4 @@
-﻿# GUI smoke test: launch drvinst-gui.exe with a source, click one button, screenshot, close.
+﻿# GUI smoke test: launch driverpack_creator.exe with a source, click one button, screenshot, close.
 #   powershell -ExecutionPolicy Bypass -File tools\gui-smoke.ps1 -Source <folder|pack> -Shot out.png
 #   powershell -ExecutionPolicy Bypass -File tools\gui-smoke.ps1 -Source <pack> -Shot out.png -Button 설치 -Yes
 # Keep this file UTF-8 *with BOM*: Windows PowerShell 5.1 reads BOM-less scripts as ANSI and garbles the Korean names.
@@ -6,7 +6,7 @@
 # buttons as plain panes without an Invoke pattern.
 # -Button 설치 -Yes really installs: use a pack that matches nothing (pnputil is then never called) unless you mean it.
 param(
-  [string]$Exe,   # default: ..\bin\drvinst-gui.exe next to this script
+  [string]$Exe,   # default: ..\bin\driverpack_creator.exe next to this script
   [Parameter(Mandatory = $true)][string]$Source,
   [Parameter(Mandatory = $true)][string]$Shot,
   [string]$Button = "미리보기 (설치 안 함)",
@@ -15,7 +15,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 # $PSScriptRoot is empty inside param defaults on PowerShell 5.1, so resolve here.
-if (-not $Exe) { $Exe = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) '..\bin\drvinst-gui.exe' }
+if (-not $Exe) { $Exe = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) '..\bin\driverpack_creator.exe' }
 $Exe = (Resolve-Path $Exe).Path
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Add-Type @"
