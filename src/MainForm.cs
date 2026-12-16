@@ -36,7 +36,7 @@ namespace DrvInstaller
             // (/install: open it at once, as after the install window's 관리자로 다시 실행).
             bool install = args.Contains("/install", StringComparer.OrdinalIgnoreCase);
             args = args.Where(a => !a.Equals("/install", StringComparison.OrdinalIgnoreCase)).ToArray();
-            var pack = new PackForm(args.Length > 0 ? args[0] : "") { StartPosition = FormStartPosition.CenterScreen };
+            var pack = new PackForm(args.Length > 0 ? args[0] : DriverService.LastSource) { StartPosition = FormStartPosition.CenterScreen };   // last used source
             if (install) pack.Shown += delegate { pack.OpenInstall(); };
             Application.Run(pack);
         }
