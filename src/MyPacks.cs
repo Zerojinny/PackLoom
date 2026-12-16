@@ -1,0 +1,368 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+
+namespace DrvInstaller
+{
+    // A pack made here keeps a record at its root (drvpack.txt): when, from which source, and each INF
+    // with where it came from. My packs are listed from it and checked against a newer source.
+    public sealed class PackManifest
+    {
+        public string File;              // the pack
+        public DateTime Created;
+        public string Source = "";
+        public readonly List<PackEntry> Infs = new List<PackEntry>();
+    }
+
+    public sealed class PackEntry
+    {
+        public string SourcePath = "", PackPath = "", DriverVer = "", Class = "", Device = "";
+    }
+
+    // One INF of a pack against a source: what to build it from now.
+    public sealed class PackUpdate
+    {
+        public PackEntry Entry;
+        public string Status = "";
+        public string NewVer = "";
+        public bool Newer, Missing;      // Missing: some or all of its IDs have nothing in the source
+        public readonly List<string> Paths = new List<string>();   // source INFs that replace it
+    }
+
+    public static partial class DriverService
+    {
+        public const string ManifestName = "drvpack.txt";
+        const string ManifestHeader = "# drvinst my pack 1";
+
+        // The folder "내 팩 관리" lists (setting "MyPackFolder").
+        public static string MyPackFolder = "";
+
+        public static void RememberMyPackFolder(string dir)
+        {
+            if (string.IsNullOrEmpty(dir) || string.Equals(MyPackFolder, dir, StringComparison.OrdinalIgnoreCase)) return;
+            MyPackFolder = dir;
+            try { SaveSettings(SettingsFile); } catch (Exception) { }
+        }
+
+        // Where BuildDriverPack puts a source INF: a folder source's packs become folders named after them.
+        public static string PackPathOf(string sourcePath)
+        {
+            int sep = sourcePath.IndexOf(PackSep);
+            if (sep < 0) return sourcePath;
+            string pack = sourcePath.Substring(0, sep);
+            int dot = pack.LastIndexOf('.');
+            return (dot > pack.LastIndexOf('/') ? pack.Substring(0, dot) : pack) + "/" + sourcePath.Substring(sep + 1);
+        }
+
+        static string ManifestText(string source, IEnumerable<string> infs, IDictionary<string, InfSummary> info)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine(ManifestHeader);
+            sb.AppendLine("created=" + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
+            sb.AppendLine("source=" + source);
+            foreach (var p in infs)
+            {
+                InfSummary s = null;
+                if (info != null) info.TryGetValue(p, out s);
+                Func<string, string> clean = v => (v ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+                sb.AppendLine("inf=" + string.Join("\t", p, PackPathOf(p), clean(s == null ? "" : s.DriverVer), clean(s == null ? "" : s.Class), clean(s == null ? "" : s.Device)));
+            }
+            return sb.ToString();
+        }
+
+        // The record goes in after the drivers, as its own entry: in a solid .7z it is a block of its own,
+        // so reading it back does not decompress the drivers. A .wim gets none (rarely used for this).
+        static void AddManifest(string outFile, string text, Action<string> say)
+        {
+            string ext = Path.GetExtension(outFile).ToLowerInvariant();
+            if (ext == ".wim") { say("(.wim에는 내 팩 기록을 넣지 않습니다: 내 팩 관리에 나오지 않음)"); return; }
+            string dir = NewTempDir("drvinst_man_");
+            try
+            {
+                string file = Path.Combine(dir, ManifestName);
+                File.WriteAllText(file, text, new UTF8Encoding(false));
+                string sevenZip = Find7z();
+                if (sevenZip != null)
+                    RunOrThrow(sevenZip, string.Format("a -t{0} \"{1}\" \"{2}\"", ext.Substring(1), Path.GetFullPath(outFile), file));
+                else
+                    using (var za = ZipFile.Open(outFile, ZipArchiveMode.Update))
+                        za.CreateEntryFromFile(file, ManifestName);
+            }
+            finally { DeleteTree(dir); }
+        }
+
+        // A pack's record, or null when it has none (not made here, or a .wim).
+        public static PackManifest ReadManifest(string pack)
+        {
+            string ext = Path.GetExtension(pack).ToLowerInvariant(), text = null;
+            if (ext == ".zip")
+                using (var za = ZipFile.OpenRead(pack))
+                {
+                    var e = za.GetEntry(ManifestName);
+                    if (e != null) using (var r = new StreamReader(e.Open(), Encoding.UTF8)) text = r.ReadToEnd();
+                }
+            else if (ext == ".7z")
+            {
+                string sevenZip = Find7z();
+                if (sevenZip == null) return null;
+                string dir = NewTempDir("drvinst_man_");
+                try
+                {
+                    RunOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -y \"{2}\"", pack, dir, ManifestName));
+                    string f = Path.Combine(dir, ManifestName);
+                    if (File.Exists(f)) text = File.ReadAllText(f, Encoding.UTF8);
+                }
+                finally { DeleteTree(dir); }
+            }
+            return text == null ? null : ParseManifest(pack, text);
+        }
+
+        static PackManifest ParseManifest(string pack, string text)
+        {
+            var lines = text.Replace("\r\n", "\n").Split('\n');
+            if (lines.Length == 0 || lines[0].Trim() != ManifestHeader) return null;
+            var m = new PackManifest { File = pack };
+            foreach (var line in lines.Skip(1))
+            {
+                int eq = line.IndexOf('=');
+                if (eq < 0) continue;
+                string key = line.Substring(0, eq), value = line.Substring(eq + 1);
+                if (key == "created") DateTime.TryParseExact(value, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out m.Created);
+                else if (key == "source") m.Source = value;
+                else if (key == "inf")
+                {
+                    var f = value.Split('\t');
+                    m.Infs.Add(new PackEntry
+                    {
+                        SourcePath = f[0], PackPath = f.Length > 1 ? f[1] : PackPathOf(f[0]),
+                        DriverVer = f.Length > 2 ? f[2] : "", Class = f.Length > 3 ? f[3] : "", Device = f.Length > 4 ? f[4] : "",
+                    });
+                }
+            }
+            return m;
+        }
+
+        // The packs with a record in a folder (not its subfolders), newest first. Unreadable packs go to errors.
+        public static List<PackManifest> ListMyPacks(string folder, List<string> errors)
+        {
+            var files = Directory.GetFiles(folder).Where(f => f.EndsWith(".7z", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)).ToList();
+            var found = new PackManifest[files.Count];
+            System.Threading.Tasks.Parallel.For(0, files.Count, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Workers }, i =>
+            {
+                try { found[i] = ReadManifest(files[i]); }
+                catch (Exception ex) { lock (errors) errors.Add(Path.GetFileName(files[i]) + ": " + ex.Message); }
+            });
+            return found.Where(m => m != null).OrderByDescending(m => m.Created).ToList();
+        }
+
+        // "mm/dd/yyyy,1.2.3.4" as a comparable pair.
+        static Tuple<DateTime, Version> DriverVerOf(InfRecord r)
+        {
+            var f = (r.VersionValue("DriverVer") ?? "").Split(',');
+            return Tuple.Create(Inf.ParseDate(f[0]), (f.Length > 1 ? Inf.ParseVersion(f[1]) : null) ?? new Version(0, 0));
+        }
+
+        static int CompareVer(Tuple<DateTime, Version> a, Tuple<DateTime, Version> b)
+        {
+            int c = a.Item1.CompareTo(b.Item1);
+            return c != 0 ? c : a.Item2.CompareTo(b.Item2);
+        }
+
+        // An INF's hardware IDs per architecture ("x64|PCI\VEN_8086&DEV_1234"), each with the oldest Windows
+        // its models section is for (NTamd64.10.0...22000 = 10.0 build 22000; none = any): a newer INF must
+        // serve the same ID on the same architecture, on that Windows or older, to stand in for it (a Windows
+        // 11-only driver does not replace a Windows 10 one). Compatible IDs are left out (too broad).
+        static Dictionary<string, long> ArchIds(InfRecord r)
+        {
+            var ids = new Dictionary<string, long>(StringComparer.Ordinal);
+            foreach (var man in r.Manufacturers)
+                foreach (var sec in man.Sections)
+                {
+                    string arch = "x86";
+                    long minOs = 0;
+                    if (sec.Key > 0)
+                    {
+                        string[] p = man.Decorations[sec.Key - 1].Split('.');
+                        string head = p[0].Trim().ToLowerInvariant();
+                        if (!head.StartsWith("nt")) continue;
+                        arch = ArchName(head.Substring(2));
+                        int major, minor, build;
+                        if (p.Length > 2 && int.TryParse(p[1], out major) && int.TryParse(p[2], out minor))
+                            minOs = ((long)major << 40) | ((long)minor << 32) | (p.Length > 5 && int.TryParse(p[5], out build) ? (uint)build : 0u);
+                    }
+                    foreach (var model in sec.Value)
+                    {
+                        if (model.Fields.Length < 2 || model.Fields[1].Length == 0) continue;
+                        string key = arch + "|" + model.Fields[1].ToUpperInvariant();
+                        long have;
+                        if (!ids.TryGetValue(key, out have) || minOs < have) ids[key] = minOs;
+                    }
+                }
+            return ids;
+        }
+
+        // The Windows versions an INF's catalogs are signed for ("7", "10/11"), null when it has none.
+        static string[] CatOs(InfRecord r)
+        {
+            var os = new HashSet<string>();
+            foreach (var attr in r.Cats.Values)
+                foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(attr ?? "", @"2:(\d+)\.(\d+)"))
+                    os.Add(OsName(int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)));
+            return os.Count > 0 ? os.ToArray() : null;
+        }
+
+        // Each INF of the pack against the source: for every hardware ID (per architecture) it serves, the
+        // newest INF in the source that serves it too. Newer ones replace it (several when its IDs went to
+        // different INFs); else the same version is kept, found by its path or, when that changed (SDIO renames
+        // its packs on each release), by the ID. IDs with only older drivers, or none, are Missing: a rebuild
+        // from this source would drop them. Library INFs (no devices) are matched by file name and version.
+        // Windows: the models sections' minimum versions (ArchIds), and when both INFs have signed catalogs,
+        // the newer one must be signed for every Windows the old one is (CatOs).
+        public static List<PackUpdate> CheckPack(PackManifest m, string source, Action<string> log)
+        {
+            string how;
+            var packRecs = PackRecords(m.File, true, out how);   // our index cache: a pack is read once
+            var inPack = new Dictionary<string, InfRecord>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in packRecs) inPack[r.Path] = r;
+            var errors = new List<string>();
+            var src = ListRecords(source, errors);
+            foreach (var e in errors) log("소스를 읽지 못함: " + e);
+            log(string.Format("팩 INF {0}개, 소스 INF {1}개", packRecs.Count, src.Count));
+
+            var oldIds = m.Infs.ToDictionary(e => e, e => { InfRecord r; return inPack.TryGetValue(e.PackPath, out r) ? ArchIds(r) : new Dictionary<string, long>(); });
+            var needed = new HashSet<string>(oldIds.Values.SelectMany(s => s.Keys), StringComparer.Ordinal);
+            var byId = new Dictionary<string, List<KeyValuePair<int, long>>>(StringComparer.Ordinal);   // ID -> (source INF, its oldest Windows)
+            var byPath = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var vers = new Tuple<DateTime, Version>[src.Count];
+            for (int i = 0; i < src.Count; i++)
+            {
+                byPath[src[i].Path] = i;
+                vers[i] = DriverVerOf(src[i]);
+                foreach (var id in ArchIds(src[i]))
+                {
+                    if (!needed.Contains(id.Key)) continue;
+                    List<KeyValuePair<int, long>> l;
+                    if (!byId.TryGetValue(id.Key, out l)) byId[id.Key] = l = new List<KeyValuePair<int, long>>();
+                    l.Add(new KeyValuePair<int, long>(i, id.Value));
+                }
+            }
+            Func<string, string> fileName = p => p.Substring(p.LastIndexOfAny(new[] { '/', '|' }) + 1);
+            var catOs = new Dictionary<int, string[]>();
+            Func<int, string[]> srcOs = i => { string[] o; if (!catOs.TryGetValue(i, out o)) catOs[i] = o = CatOs(src[i]); return o; };
+
+            var result = new List<PackUpdate>();
+            foreach (var e in m.Infs)
+            {
+                var u = new PackUpdate { Entry = e };
+                result.Add(u);
+                InfRecord old;
+                if (!inPack.TryGetValue(e.PackPath, out old)) { u.Status = "팩에서 찾지 못함"; u.Missing = true; continue; }
+                var ov = DriverVerOf(old);
+                var oldOs = CatOs(old);
+                if (e.DriverVer.Length == 0)
+                {   // a record made without them: from the INF in the pack
+                    var s = Summarize(old);
+                    e.DriverVer = s.DriverVer; e.Class = s.Class; e.Device = s.Device;
+                }
+                int samePath;
+                bool pathSame = byPath.TryGetValue(e.SourcePath, out samePath) && CompareVer(vers[samePath], ov) == 0;
+                var newer = new HashSet<int>();
+                var equal = new HashSet<int>();
+                int missingIds = 0;
+                var ids = oldIds[e];
+                if (ids.Count == 0)
+                {   // a library INF: no IDs to follow
+                    if (pathSame) equal.Add(samePath);
+                    else
+                    {
+                        for (int j = 0; j < src.Count && equal.Count == 0; j++)
+                            if (string.Equals(fileName(src[j].Path), fileName(e.SourcePath), StringComparison.OrdinalIgnoreCase) && CompareVer(vers[j], ov) == 0) equal.Add(j);
+                        if (equal.Count == 0) missingIds = 1;
+                    }
+                }
+                foreach (var id in ids)
+                {
+                    List<KeyValuePair<int, long>> all;
+                    var cands = byId.TryGetValue(id.Key, out all)
+                        ? all.Where(c => c.Value <= id.Value && (oldOs == null || srcOs(c.Key) == null || !oldOs.Except(srcOs(c.Key)).Any())).Select(c => c.Key).ToList()
+                        : new List<int>();
+                    if (cands.Count == 0) { missingIds++; continue; }
+                    int best = cands[0];
+                    foreach (int c in cands) if (CompareVer(vers[c], vers[best]) > 0) best = c;
+                    if (CompareVer(vers[best], ov) > 0) { newer.Add(best); continue; }
+                    var same = cands.Where(c => CompareVer(vers[c], ov) == 0).ToList();
+                    if (same.Count == 0) { missingIds++; continue; }
+                    int named = same.FindIndex(c => string.Equals(fileName(src[c].Path), fileName(e.SourcePath), StringComparison.OrdinalIgnoreCase));
+                    equal.Add(pathSame && same.Contains(samePath) ? samePath : named >= 0 ? same[named] : same[0]);
+                }
+                u.Paths.AddRange(newer.Concat(equal).Distinct().Select(i => src[i].Path));
+                u.Newer = newer.Count > 0;
+                u.Missing = missingIds > 0;
+                if (u.Newer)
+                {
+                    var top = newer.OrderByDescending(i => vers[i], Comparer<Tuple<DateTime, Version>>.Create(CompareVer)).First();
+                    u.NewVer = src[top].VersionValue("DriverVer") ?? "";
+                    u.Status = newer.Count == 1 ? "새 버전" : string.Format("새 버전 (INF {0}개로 나뉨)", newer.Count);
+                }
+                else if (equal.Count > 0) u.Status = pathSame ? "같음" : "같음 (소스 경로 바뀜)";
+                else u.Status = "소스에 없음";
+                if (u.Missing && u.Paths.Count > 0) u.Status += string.Format(", ID {0}개는 소스에 없음", missingIds);
+            }
+            return result;
+        }
+
+        // A my-pack's record and its check against the next release of its source.
+        static string TestMyPack(string root)
+        {
+            string d = Path.Combine(root, "mypack");
+            Func<string, string, string> inf = (ver, models) => "[Version]\r\nClass=Net\r\nDriverVer=" + ver + "\r\n[Manufacturer]\r\n%M%=Dev,NTamd64\r\n[Dev.NTamd64]\r\n" + models;
+            const string lib = "[Version]\r\nClass=Net\r\nDriverVer=01/01/2020,1.0\r\n";
+            Action<string, string[]> zipOf = (f, entries) =>
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(f));
+                using (var za = ZipFile.Open(f, ZipArchiveMode.Create))
+                    for (int i = 0; i < entries.Length; i += 2)
+                        using (var w = new StreamWriter(za.CreateEntry(entries[i]).Open())) w.Write(entries[i + 1]);
+            };
+            // Release 1: x.inf serves DEV_1 and DEV_2; l.inf has no devices.
+            string s1 = Path.Combine(d, "s1"), s2 = Path.Combine(d, "s2"), s3 = Path.Combine(d, "s3"), outDir = Path.Combine(d, "out");
+            zipOf(Path.Combine(s1, "DP_T_1.zip"), new[] { "a/x.inf", inf("01/01/2020,1.0", "%D%=I, PCI\\VEN_1&DEV_1\r\n%D%=I, PCI\\VEN_1&DEV_2\r\n"), "lib/l.inf", lib });
+            // Release 2, renamed as SDIO does: x.inf is newer and serves DEV_1 only; DEV_2 moved, same version, to y.inf.
+            // w11.inf is newer still for DEV_1 but Windows 11 only (build 22000): not a stand-in for a driver for any Windows.
+            zipOf(Path.Combine(s2, "DP_T_2.zip"), new[] { "a/x.inf", inf("02/02/2024,2.0", "%D%=I, PCI\\VEN_1&DEV_1\r\n"),
+                                                          "b/y.inf", inf("01/01/2020,1.0", "%D%=I, PCI\\VEN_1&DEV_2\r\n"), "lib/l.inf", lib,
+                                                          "c/w11.inf", "[Version]\r\nClass=Net\r\nDriverVer=03/03/2026,3.0\r\n[Manufacturer]\r\n%M%=Dev,NTamd64.10.0...22000\r\n"
+                                                                       + "[Dev.NTamd64.10.0...22000]\r\n%D%=I, PCI\\VEN_1&DEV_1\r\n" });
+            Directory.CreateDirectory(s3);
+            string mine = Path.Combine(outDir, "mine.zip");
+            BuildDriverPack(s1, new[] { "DP_T_1.zip|a/x.inf", "DP_T_1.zip|lib/l.inf" }, mine, x => { });
+            var errors = new List<string>();
+            var listed = ListMyPacks(outDir, errors);
+            var m = listed.Count == 1 ? listed[0] : null;
+            if (m == null || m.Source != s1 || m.Infs.Count != 2 || m.Infs[0].PackPath != "DP_T_1/a/x.inf" || m.Created == DateTime.MinValue)
+                return "record: " + (m == null ? listed.Count + " packs, " + string.Join("; ", errors) : m.Source + " " + string.Join(",", m.Infs.Select(e => e.PackPath)));
+            Func<string, List<PackUpdate>> check = src => CheckPack(m, src, x => { });
+            Func<List<PackUpdate>, string> show = us => string.Join("; ", us.Select(u => u.Status + "=" + string.Join(",", u.Paths)));
+            string same = show(check(s1)), next = show(check(s2)), none = show(check(s3));
+            if (same != "같음=DP_T_1.zip|a/x.inf; 같음=DP_T_1.zip|lib/l.inf") return "same source: " + same;
+            if (next != "새 버전=DP_T_2.zip|a/x.inf,DP_T_2.zip|b/y.inf; 같음 (소스 경로 바뀜)=DP_T_2.zip|lib/l.inf") return "next release: " + next;
+            if (none != "소스에 없음=; 소스에 없음=") return "empty source: " + none;
+            string selSource;
+            var sel = LoadSelection(RebuildSelection(s2, check(s2)), out selSource);
+            if (selSource != s2 || string.Join(",", sel) != "DP_T_2.zip|a/x.inf,DP_T_2.zip|b/y.inf,DP_T_2.zip|lib/l.inf") return "rebuild list: " + string.Join(",", sel);
+            return null;
+        }
+
+        // The source INFs a rebuild takes, as a driver list (.drvsel) in the run's temp folder.
+        public static string RebuildSelection(string source, IEnumerable<PackUpdate> updates)
+        {
+            string file = Path.Combine(NewTempDir("drvinst_sel_"), "rebuild" + SelectionExt);
+            SaveSelection(file, source, updates.SelectMany(u => u.Paths).Distinct(StringComparer.OrdinalIgnoreCase));
+            return file;
+        }
+    }
+}

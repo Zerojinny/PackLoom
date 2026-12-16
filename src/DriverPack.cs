@@ -492,9 +492,11 @@ namespace DrvInstaller
         // takes its whole folder, subfolders included, as install does. A folder source's packs
         // become folders named after them ("sub/DP_LAN.7z|x/a.inf" -> "sub/DP_LAN/x/a.inf");
         // its loose INFs keep their paths.
-        public static void BuildDriverPack(string source, IEnumerable<string> infs, string outFile, Action<string> log)
+        // info (by INF path, optional) adds each INF's version, class and device to the pack's record (drvpack.txt).
+        public static void BuildDriverPack(string source, IEnumerable<string> infList, string outFile, Action<string> log, IDictionary<string, InfSummary> info = null)
         {
             CheckPackFormat(outFile);
+            var infs = infList.ToList();
             bool folder = Directory.Exists(source);
             string stage = NewTempDir("drvinst_pack_");
             var gate = new object();
@@ -537,7 +539,20 @@ namespace DrvInstaller
                     }
                 });
                 if (failed != null) throw new IOException((failed.Message), failed);
-                PackFolder(stage, outFile, say);
+                // Built under another name and swapped in at the end: a failed rebuild keeps the old pack.
+                string full = Path.GetFullPath(outFile), part = Path.Combine(Path.GetDirectoryName(full), Path.GetFileNameWithoutExtension(full) + ".building" + Path.GetExtension(full));
+                try
+                {
+                    PackFolder(stage, part, say);
+                    AddManifest(part, ManifestText(source, infs, info), say);
+                    if (File.Exists(full)) File.Delete(full);
+                    File.Move(part, full);
+                }
+                finally
+                {
+                    if (File.Exists(part)) File.Delete(part);
+                }
+                say("저장: " + full);
             }
             finally
             {
@@ -617,6 +632,7 @@ namespace DrvInstaller
                         foreach (var f in Directory.EnumerateFiles(x, "*", SearchOption.AllDirectories).ToList())
                         {   // files outside driver folders
                             if (units.Any(u => f.StartsWith(u + "\\", StringComparison.OrdinalIgnoreCase))) continue;
+                            if (string.Equals(f, Path.Combine(x, ManifestName), StringComparison.OrdinalIgnoreCase)) continue;   // a my-pack record: not true of the merged pack
                             if (folder && skip.Contains(Path.GetExtension(f).ToLowerInvariant())) continue;
                             string dest = Path.Combine(stage, f.Substring(x.Length + 1));
                             if (File.Exists(dest)) continue;
@@ -811,8 +827,8 @@ namespace DrvInstaller
                 using (var za = ZipFile.OpenRead(f))
                     return string.Join(",", za.Entries.Where(e => e.Name.Length > 0).Select(e => e.FullName).OrderBy(n => n));   // files; 7-Zip also adds folder entries
             };
-            if (names(out1) != "good/g.cat,good/g.inf") return "pack from zip holds " + names(out1);
-            if (names(out2) != "sub/pack/good/g.cat,sub/pack/good/g.inf") return "pack from folder of packs holds " + names(out2);
+            if (names(out1) != "drvpack.txt,good/g.cat,good/g.inf") return "pack from zip holds " + names(out1);
+            if (names(out2) != "drvpack.txt,sub/pack/good/g.cat,sub/pack/good/g.inf") return "pack from folder of packs holds " + names(out2);
 
             // Merging packs: the same driver folder once, a different one under the same path as "~2".
             Action<string, string[]> zipOf = (f, entries) =>

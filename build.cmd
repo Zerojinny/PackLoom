@@ -10,22 +10,22 @@ set SEVENZIP=/resource:third_party\7zip\7z.exe,7z.exe /resource:third_party\7zip
 if not exist bin mkdir bin
 
 "%CSC%" /nologo /codepage:65001 /target:exe /platform:x64 /out:bin\drvinst.exe %REFS% %SEVENZIP% ^
-  src\DriverService.cs src\DriverPack.cs src\Program.cs
+  src\DriverService.cs src\DriverPack.cs src\MyPacks.cs src\Program.cs
 if errorlevel 1 (echo BUILD FAILED: drvinst.exe & exit /b 1)
 
 "%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /out:bin\driverpack_creator.exe %REFS% %SEVENZIP% ^
   /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
-  src\DriverService.cs src\DriverPack.cs src\MainForm.cs src\PackForm.cs src\ListsForm.cs src\Theme.cs
+  src\DriverService.cs src\DriverPack.cs src\MyPacks.cs src\MainForm.cs src\PackForm.cs src\ListsForm.cs src\MyPacksForm.cs src\Theme.cs
 if errorlevel 1 (echo BUILD FAILED: driverpack_creator.exe & exit /b 1)
 
 rem drvsetup.exe: the same install window without the tools menu (MainForm also holds GuiProgram.Main).
 "%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /main:DrvInstaller.SetupProgram /win32manifest:src\drvsetup.manifest /out:bin\drvsetup.exe %REFS% %SEVENZIP% ^
   /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
-  src\DriverService.cs src\DriverPack.cs src\MainForm.cs src\PackForm.cs src\ListsForm.cs src\Theme.cs src\SetupProgram.cs
+  src\DriverService.cs src\DriverPack.cs src\MyPacks.cs src\MainForm.cs src\PackForm.cs src\ListsForm.cs src\MyPacksForm.cs src\Theme.cs src\SetupProgram.cs
 if errorlevel 1 (echo BUILD FAILED: drvsetup.exe & exit /b 1)
 
 "%CSC%" /nologo /codepage:65001 /target:exe /platform:anycpu /out:bin\drvcollect.exe %REFS% ^
-  src\DriverService.cs src\DriverPack.cs src\Collect.cs
+  src\DriverService.cs src\DriverPack.cs src\MyPacks.cs src\Collect.cs
 if errorlevel 1 (echo BUILD FAILED: drvcollect.exe & exit /b 1)
 
 echo BUILD OK: bin\drvinst.exe, bin\driverpack_creator.exe, bin\drvsetup.exe, bin\drvcollect.exe

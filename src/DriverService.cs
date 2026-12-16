@@ -1201,6 +1201,7 @@ namespace DrvInstaller
                 if (key.Equals("AutoInstallDelay", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out sec)) AutoInstallDelay = Math.Max(0, sec);
                 if (key.Equals("RebootSilent", StringComparison.OrdinalIgnoreCase)) RebootSilent = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
                 if (key.Equals("LastListFolder", StringComparison.OrdinalIgnoreCase)) LastListFolder = FromIni("LastListFolder", value, dir);
+                if (key.Equals("MyPackFolder", StringComparison.OrdinalIgnoreCase)) MyPackFolder = FromIni("MyPackFolder", value, dir);
                 if (key.Equals("ExtractFolder", StringComparison.OrdinalIgnoreCase)) ExtractFolder = FromIni("ExtractFolder", value, dir);
                 if (key.Equals("DeleteExtracted", StringComparison.OrdinalIgnoreCase)) DeleteExtracted = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
             }
@@ -1211,6 +1212,7 @@ namespace DrvInstaller
             string dir = Path.GetDirectoryName(Path.GetFullPath(file));
             File.WriteAllLines(file, new[] { "SdioIndex=" + SdioPlace, "SdioIndexFolder=" + ToIni("SdioIndexFolder", SdioIndexFolder, dir),
                                        "LastSource=" + ToIni("LastSource", LastSource, dir), "LastListFolder=" + ToIni("LastListFolder", LastListFolder, dir),
+                                       "MyPackFolder=" + ToIni("MyPackFolder", MyPackFolder, dir),
                                        "ExtractFolder=" + ToIni("ExtractFolder", ExtractFolder, dir), "DeleteExtracted=" + (DeleteExtracted ? "1" : "0"),
                                        "AutoInstall=" + (AutoInstall ? "1" : "0"), "AutoInstallDelay=" + AutoInstallDelay, "RebootAfter=" + RebootAfter, "RebootSilent=" + (RebootSilent ? "1" : "0") },
                                new UTF8Encoding(false));
@@ -2027,6 +2029,8 @@ namespace DrvInstaller
 
                 string packFail = TestDriverPack(root, zip, packs);
                 if (packFail != null) { msg = "selftest FAIL: driver pack: " + packFail; return false; }
+                string myPackFail = TestMyPack(root);
+                if (myPackFail != null) { msg = "selftest FAIL: my pack: " + myPackFail; return false; }
                 string sel = Path.Combine(root, "sel", "a" + SelectionExt), selSrc;
                 SaveSelection(sel, @"D:\x y", new[] { "sub/pack.zip|good/g.inf", "a/b.inf" });
                 var selBack = LoadSelection(sel, out selSrc);
@@ -2167,7 +2171,7 @@ namespace DrvInstaller
                 new DirectoryInfo(Path.GetDirectoryName(roFile)).Attributes |= FileAttributes.ReadOnly;
                 DeleteTree(ro);
                 if (Directory.Exists(ro)) { msg = "selftest FAIL: a folder with read-only files was not deleted"; return false; }
-                msg = "selftest OK: matcher + one driver per device (SDIO rules) + wim:N parse + preview with catalog (folder, zip, folder of packs) + driver pack + own index + zip selective extract" + wimNote;
+                msg = "selftest OK: matcher + one driver per device (SDIO rules) + wim:N parse + preview with catalog (folder, zip, folder of packs) + driver pack + my pack record and update check + own index + zip selective extract" + wimNote;
                 return true;
             }
             finally
