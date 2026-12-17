@@ -1601,7 +1601,7 @@ namespace DrvInstaller
             float k = DeviceDpi / 96f;
             using (var dlg = new Form
             {
-                Text = "색인 만들기", Font = Font, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+                Text = "PackLoom - 색인 만들기", Font = Font, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
                 StartPosition = FormStartPosition.CenterParent, ClientSize = new Size((int)(640 * k), (int)(150 * k)), ShowInTaskbar = false
             })
             {
@@ -1682,7 +1682,7 @@ namespace DrvInstaller
             float k = DeviceDpi / 96f;
             using (var dlg = new Form
             {
-                Text = "SDIO 색인 위치", Font = Font, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+                Text = "PackLoom - SDIO 색인 위치", Font = Font, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
                 StartPosition = FormStartPosition.CenterParent, ClientSize = new Size((int)(560 * k), 100), ShowInTaskbar = false
             })
             {

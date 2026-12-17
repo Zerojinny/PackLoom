@@ -532,7 +532,7 @@ namespace DrvInstaller
             float k = (ownerForm != null ? ownerForm.DeviceDpi : 96) / 96f;
             using (var f = new Form
             {
-                Text = caption, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
+                Text = Titled(caption), FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
                 StartPosition = owner != null ? FormStartPosition.CenterParent : FormStartPosition.CenterScreen, Font = SystemFonts.MessageBoxFont,
             })
             {
@@ -561,13 +561,20 @@ namespace DrvInstaller
             }
         }
 
+        // Every dialog's title bar carries the program name; callers that pass a window's Text already have it.
+        static string Titled(string caption)
+        {
+            if (string.IsNullOrEmpty(caption)) return "PackLoom";
+            return caption.StartsWith("PackLoom") ? caption : "PackLoom - " + caption;
+        }
+
         // One line of text in the theme; null when cancelled or left empty.
         public static string Ask(Control owner, string caption, string prompt, string initial)
         {
             float k = owner.DeviceDpi / 96f;
             using (var f = new Form
             {
-                Text = caption, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
+                Text = Titled(caption), FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
                 StartPosition = FormStartPosition.CenterParent, Font = SystemFonts.MessageBoxFont,
             })
             {

@@ -251,7 +251,7 @@ static DWORD WINAPI PreviewThread(LPVOID arg)
 static void StartPreview()
 {
     wstring src = SourceText();
-    if (src.empty() || !SourceExists(src)) { MessageBoxW(g.wnd, (L"소스를 찾을 수 없습니다:\n" + src).c_str(), L"drvsetupxp", MB_ICONWARNING); g.autoPending = false; return; }
+    if (src.empty() || !SourceExists(src)) { MessageBoxW(g.wnd, (L"소스를 찾을 수 없습니다:\n" + src).c_str(), L"PackLoom", MB_ICONWARNING); g.autoPending = false; return; }
     SetBusy(true, L"장치를 검색하고 소스를 읽는 중...");
     AppendLog(L"[미리보기] " + src);
     ListView_DeleteAllItems(g.list);
@@ -310,11 +310,11 @@ static void StartInstall(bool ask)
     if (!ticked) {
         delete job;
         if (g.autoPending) { AppendLog(L"설치할 드라이버가 없어 끝냅니다."); DestroyWindow(g.wnd); }
-        else MessageBoxW(g.wnd, L"체크한 장치가 없습니다.", L"drvsetupxp", MB_ICONINFORMATION);
+        else MessageBoxW(g.wnd, L"체크한 장치가 없습니다.", L"PackLoom", MB_ICONINFORMATION);
         return;
     }
-    if (!IsAdmin()) { delete job; MessageBoxW(g.wnd, L"드라이버를 설치하려면 관리자 권한이 필요합니다.", L"drvsetupxp", MB_ICONWARNING); g.autoPending = false; return; }
-    if (ask && MessageBoxW(g.wnd, Fmt(L"체크한 장치 %zu개에 드라이버를 설치합니다. 계속할까요?", ticked).c_str(), L"drvsetupxp", MB_YESNO | MB_ICONQUESTION) != IDYES) {
+    if (!IsAdmin()) { delete job; MessageBoxW(g.wnd, L"드라이버를 설치하려면 관리자 권한이 필요합니다.", L"PackLoom", MB_ICONWARNING); g.autoPending = false; return; }
+    if (ask && MessageBoxW(g.wnd, Fmt(L"체크한 장치 %zu개에 드라이버를 설치합니다. 계속할까요?", ticked).c_str(), L"PackLoom", MB_YESNO | MB_ICONQUESTION) != IDYES) {
         delete job;
         return;
     }
@@ -338,14 +338,14 @@ static void Installed(InstallJob* job)
             AppendLog(Fmt(L"  → %d초 뒤 재부팅합니다.", g.settings.rebootAfter));
             if (g.settings.rebootSilent) { DestroyWindow(g.wnd); return; }
             if (MessageBoxW(g.wnd, Fmt(L"설치 결과: %s\n\n%d초 뒤 재부팅합니다. 재부팅하지 않으려면 '취소'를 누르세요.", result.c_str(), g.settings.rebootAfter).c_str(),
-                            L"drvsetupxp", MB_OKCANCEL | MB_ICONINFORMATION) == IDCANCEL)
+                            L"PackLoom", MB_OKCANCEL | MB_ICONINFORMATION) == IDCANCEL)
                 AppendLog(CancelReboot() ? L"  → 재부팅을 취소했습니다." : L"  → 재부팅 취소 실패 (이미 시작됨?)");
             return;
         }
         AppendLog(L"재부팅을 예약하지 못했습니다: " + err);
     }
     (void)autoRun;
-    MessageBoxW(g.wnd, (L"설치 결과: " + result).c_str(), L"drvsetupxp",
+    MessageBoxW(g.wnd, (L"설치 결과: " + result).c_str(), L"PackLoom",
                 MB_OK | (result[0] == L'완' ? MB_ICONINFORMATION : MB_ICONWARNING));
     StartPreview();   // show what changed
 }
@@ -466,7 +466,7 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         Installed((InstallJob*)lp);
         return 0;
     case WM_CLOSE:
-        if (g.busy && MessageBoxW(wnd, L"작업 중입니다. 그래도 닫을까요?", L"drvsetupxp", MB_YESNO | MB_ICONWARNING) != IDYES) return 0;
+        if (g.busy && MessageBoxW(wnd, L"작업 중입니다. 그래도 닫을까요?", L"PackLoom", MB_YESNO | MB_ICONWARNING) != IDYES) return 0;
         break;
     case WM_DESTROY:
         PostQuitMessage(0);
@@ -502,7 +502,7 @@ static int RunWindow(const vector<wstring>& args)
     wc.lpszClassName = L"drvsetupxp";
     wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
     RegisterClassW(&wc);
-    HWND wnd = CreateWindowExW(0, wc.lpszClassName, L"drvsetupxp - 드라이버 설치", WS_OVERLAPPEDWINDOW,
+    HWND wnd = CreateWindowExW(0, wc.lpszClassName, L"PackLoom - 드라이버 설치", WS_OVERLAPPEDWINDOW,
                                CW_USEDEFAULT, CW_USEDEFAULT, 1100, 700, nullptr, nullptr, inst, nullptr);
     ShowWindow(wnd, SW_SHOWNORMAL);
     MSG msg;

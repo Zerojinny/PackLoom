@@ -30,7 +30,7 @@ namespace DrvInstaller
         public ListsForm(Func<PackForm> openPack)
         {
             _openPack = openPack;
-            Text = "저장한 장치 목록 관리";
+            Text = "PackLoom - 저장한 장치 목록 관리";
             Font = SystemFonts.MessageBoxFont;
             float k = DeviceDpi / 96f;
             ClientSize = new Size((int)(1200 * k), (int)(720 * k));

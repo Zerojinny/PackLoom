@@ -675,7 +675,7 @@ namespace DrvInstaller
             float k = DeviceDpi / 96f;
             using (var dlg = new Form
             {
-                Text = "설정", Font = Font, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+                Text = "PackLoom - 설정", Font = Font, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
                 StartPosition = FormStartPosition.CenterParent, ClientSize = new Size((int)(620 * k), 100), ShowInTaskbar = false
             })
             {
@@ -803,7 +803,7 @@ namespace DrvInstaller
             float k = DeviceDpi / 96f;
             using (var dlg = new Form
             {
-                Text = "자동 설치", Font = Font, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+                Text = "PackLoom - 자동 설치", Font = Font, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
                 StartPosition = FormStartPosition.CenterParent, ClientSize = new Size((int)(440 * k), 100), ShowInTaskbar = false
             })
             using (var timer = new System.Windows.Forms.Timer { Interval = 1000 })
