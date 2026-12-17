@@ -1,0 +1,487 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace DrvInstaller
+{
+    // A control that paints itself from Dark's palette (UI 시안 B): Dark.Apply leaves it alone
+    // (its children are themed) and a theme switch only repaints it.
+    interface IOwnPaint { }
+
+    // The pack window's pieces drawn as UI 시안 B draws them: rounded buttons and segments, a search
+    // box, the class list with progress tracks, tables with lines between rows. Sizes are the mock's px.
+    static class Wb
+    {
+        public static float K(Control c) { return c.DeviceDpi / 96f; }
+
+        // The mock's px as a font of the control's family (points at 96 dpi; WinForms scales them).
+        public static Font Ui(Control c, float px, FontStyle style = FontStyle.Regular) { return new Font(c.Font.FontFamily, px * .75f, style); }
+        public static Font Mono(float px) { return new Font("Consolas", px * .75f); }
+
+        public static GraphicsPath Round(RectangleF r, float radius)
+        {
+            float d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
+            var path = new GraphicsPath();
+            if (d <= 0) { path.AddRectangle(r); return path; }
+            path.AddArc(r.Left, r.Top, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Top, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            path.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        // A rounded box: fill (Empty: none) and a border (Empty: none), dashed or not.
+        public static void Box(Graphics g, Rectangle r, float radius, Color fill, Color border, float width = 1, bool dashed = false)
+        {
+            var mode = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var rf = new RectangleF(r.Left + width / 2, r.Top + width / 2, r.Width - width - .5f, r.Height - width - .5f);
+            using (var path = Round(rf, radius))
+            {
+                if (!fill.IsEmpty) using (var b = new SolidBrush(fill)) g.FillPath(b, path);
+                if (!border.IsEmpty) using (var p = new Pen(border, width) { DashStyle = dashed ? DashStyle.Dash : DashStyle.Solid }) g.DrawPath(p, path);
+            }
+            g.SmoothingMode = mode;
+        }
+
+        // 1 px lines on a region's edges, the mock's borders between the bars and panels.
+        public static void Edges(Control c, AnchorStyles sides)
+        {
+            c.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(Dark.Line))
+                {
+                    var r = c.ClientRectangle;
+                    if ((sides & AnchorStyles.Top) != 0) e.Graphics.DrawLine(pen, 0, 0, r.Width, 0);
+                    if ((sides & AnchorStyles.Bottom) != 0) e.Graphics.DrawLine(pen, 0, r.Height - 1, r.Width, r.Height - 1);
+                    if ((sides & AnchorStyles.Left) != 0) e.Graphics.DrawLine(pen, 0, 0, 0, r.Height);
+                    if ((sides & AnchorStyles.Right) != 0) e.Graphics.DrawLine(pen, r.Width - 1, 0, r.Width - 1, r.Height);
+                }
+            };
+        }
+
+        public static void Sun(Graphics g, Rectangle r, Color color)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float cx = r.Left + r.Width / 2f, cy = r.Top + r.Height / 2f, u = r.Width / 24f;
+            using (var pen = new Pen(color, 2 * u) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                g.DrawEllipse(pen, cx - 4 * u, cy - 4 * u, 8 * u, 8 * u);
+                for (int i = 0; i < 8; i++)
+                {
+                    double a = i * Math.PI / 4;
+                    g.DrawLine(pen, cx + (float)Math.Cos(a) * 8 * u, cy + (float)Math.Sin(a) * 8 * u, cx + (float)Math.Cos(a) * 10 * u, cy + (float)Math.Sin(a) * 10 * u);
+                }
+            }
+        }
+
+        // A filled crescent: a disc with a bite out of its upper right.
+        public static void Moon(Graphics g, Rectangle r, Color color)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float u = r.Width / 24f;
+            using (var disc = new GraphicsPath())
+            using (var bite = new GraphicsPath())
+            using (var b = new SolidBrush(color))
+            {
+                disc.AddEllipse(r.Left + 3 * u, r.Top + 3 * u, 18 * u, 18 * u);
+                bite.AddEllipse(r.Left + 9 * u, r.Top - 1 * u, 14 * u, 14 * u);
+                using (var moon = new Region(disc))
+                {
+                    moon.Exclude(bite);
+                    g.FillRegion(b, moon);
+                }
+            }
+        }
+
+        public static void Magnifier(Graphics g, Rectangle r, Color color)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float u = r.Width / 24f;
+            using (var pen = new Pen(color, 2 * u) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                g.DrawEllipse(pen, r.Left + 4 * u, r.Top + 4 * u, 14 * u, 14 * u);
+                g.DrawLine(pen, r.Left + 16.5f * u, r.Top + 16.5f * u, r.Left + 20 * u, r.Top + 20 * u);
+            }
+        }
+
+        // ---- the class list (an owner-drawn ListBox of NavItem) ----
+
+        // An item: name and mono count on a line, a 3 px track under them filled by ticked/total;
+        // the picked one on a rounded NavOn background.
+        public static ListBox NavList(float k)
+        {
+            var nav = new ListBox { DrawMode = DrawMode.OwnerDrawFixed, IntegralHeight = false, Dock = DockStyle.Fill, ItemHeight = (int)(46 * k), BorderStyle = BorderStyle.None };
+            int hot = -1;
+            nav.MouseMove += (s, e) =>
+            {
+                int at = nav.IndexFromPoint(e.Location);
+                if (at == hot) return;
+                if (hot >= 0 && hot < nav.Items.Count) nav.Invalidate(nav.GetItemRectangle(hot));
+                hot = at;
+                if (hot >= 0) nav.Invalidate(nav.GetItemRectangle(hot));
+            };
+            nav.MouseLeave += delegate { if (hot >= 0 && hot < nav.Items.Count) nav.Invalidate(nav.GetItemRectangle(hot)); hot = -1; };
+            nav.DrawItem += (s, e) =>
+            {
+                using (var back = new SolidBrush(nav.BackColor)) e.Graphics.FillRectangle(back, e.Bounds);
+                if (e.Index < 0 || e.Index >= nav.Items.Count) return;
+                var item = (NavItem)nav.Items[e.Index];
+                float kk = K(nav);
+                bool selected = (e.State & DrawItemState.Selected) != 0;
+                var box = new Rectangle(e.Bounds.Left, e.Bounds.Top + (int)(1 * kk), e.Bounds.Width, e.Bounds.Height - (int)(2 * kk));
+                if (selected || e.Index == hot) Box(e.Graphics, box, 7 * kk, Dark.NavOn, Color.Empty);
+                if (selected && nav.Focused && (e.State & DrawItemState.NoFocusRect) == 0) Box(e.Graphics, box, 7 * kk, Color.Empty, Dark.Accent, 1.5f * kk);
+                int pad = (int)(8 * kk);
+                var line = new Rectangle(box.Left + pad, box.Top + pad, box.Width - 2 * pad, (int)(18 * kk));
+                var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine;
+                using (var mono = Mono(12))
+                {
+                    int countWidth = TextRenderer.MeasureText(e.Graphics, item.Count ?? "", mono, Size.Empty, TextFormatFlags.NoPadding).Width;
+                    TextRenderer.DrawText(e.Graphics, item.Count, mono, line, item.Warn ? Dark.Bad : Dark.Muted, flags | TextFormatFlags.Right | TextFormatFlags.NoPadding);
+                    TextRenderer.DrawText(e.Graphics, item.Text, nav.Font, new Rectangle(line.Left, line.Top, line.Width - countWidth - pad, line.Height), Dark.Text, flags | TextFormatFlags.Left | TextFormatFlags.NoPadding);
+                }
+                double share = -1;
+                var parts = (item.Count ?? "").Split('/');
+                double done, total;
+                if (parts.Length == 2 && double.TryParse(parts[0], System.Globalization.NumberStyles.AllowThousands, null, out done)
+                    && double.TryParse(parts[1], System.Globalization.NumberStyles.AllowThousands, null, out total) && total > 0)
+                    share = Math.Min(1, done / total);
+                if (share < 0) return;
+                int h = Math.Max(2, (int)(3 * kk));
+                var track = new Rectangle(line.Left, line.Bottom + (int)(6 * kk), line.Width, h);
+                Box(e.Graphics, track, h / 2f, Dark.Track, Color.Empty, 0);
+                if (share > 0) Box(e.Graphics, new Rectangle(track.Left, track.Top, Math.Max(h, (int)(track.Width * share)), h), h / 2f, Dark.Accent, Color.Empty, 0);
+            };
+            return nav;
+        }
+
+        // ---- tables ----
+
+        public const char BadgeSep = '\x1F';   // "AMD Radeon RX 6600\x1F직접 바꿈": the name, then a warning badge
+
+        sealed class TableLook { public int[] Mono, Dim; public int Hot = -1; }
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ListView, TableLook> Looks = new System.Runtime.CompilerServices.ConditionalWeakTable<ListView, TableLook>();
+
+        // A list as the mock's table: rows 40 px apart with a line under each, a 12 px muted header on the
+        // panel color, mono columns (INF, version), dim columns in the second text color, the selected row
+        // RowSel with a 2 px accent mark, the hovered one NavOn. An unticked row is all second text; a bold
+        // row (a class header of the INF list) is the panel color. Check boxes: the state images, or the
+        // header's (Dark.HeaderCheck).
+        // shares: each column's part of the width (the mock's percentages), kept as the list resizes.
+        public static void Table(ListView list, int[] mono, int[] dim, float[] shares)
+        {
+            var look = new TableLook { Mono = mono, Dim = dim };
+            Looks.Add(list, look);
+            list.OwnerDraw = true;
+            list.BorderStyle = BorderStyle.None;
+            list.SmallImageList = new ImageList { ImageSize = new Size(1, (int)(40 * K(list))) };   // the row height
+            Action<ListView> header = l => Dark.DarkWindow(Dark.SendMessage(l.Handle, 0x101F /* LVM_GETHEADER */, IntPtr.Zero, IntPtr.Zero), "DarkMode_ItemsView");
+            if (list.IsHandleCreated) header(list); else list.HandleCreated += (s, e) => header((ListView)s);
+            // The native header past the last column stays light whatever the theme: never show it.
+            Action fill = () =>
+            {
+                int room = list.ClientSize.Width;
+                if (room > 0 && shares.Length == list.Columns.Count)
+                {
+                    int used = 0;
+                    for (int i = 0; i < shares.Length - 1; i++) { list.Columns[i].Width = (int)(room * shares[i]); used += list.Columns[i].Width; }
+                    list.Columns[shares.Length - 1].Width = room - used;
+                    return;
+                }
+                var last = list.Columns.Cast<ColumnHeader>().Where(c => c.Width > 0).OrderBy(c => c.DisplayIndex).LastOrDefault();
+                if (last == null) return;
+                int others = list.Columns.Cast<ColumnHeader>().Where(c => c != last).Sum(c => c.Width);
+                if (others + last.Width < list.ClientSize.Width) last.Width = list.ClientSize.Width - others;
+            };
+            list.Resize += delegate { fill(); };
+            list.HandleCreated += delegate { fill(); };
+            list.MouseMove += (s, e) =>
+            {
+                var hit = list.HitTest(e.Location);
+                int at = hit.Item == null ? -1 : hit.Item.Index;
+                if (at == look.Hot) return;
+                Repaint(list, look.Hot);
+                look.Hot = at;
+                Repaint(list, at);
+            };
+            list.MouseLeave += delegate { Repaint(list, look.Hot); look.Hot = -1; };
+            list.DrawColumnHeader += (s, e) =>
+            {
+                if (e.Bounds.Width <= 0) return;
+                float k = K(list);
+                using (var back = new SolidBrush(Dark.Panel)) e.Graphics.FillRectangle(back, e.Bounds);
+                using (var pen = new Pen(Dark.Line)) e.Graphics.DrawLine(pen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+                var text = new Rectangle(e.Bounds.Left + (int)(12 * k), e.Bounds.Top, e.Bounds.Width - (int)(16 * k), e.Bounds.Height);
+                Func<int> check;
+                if (e.ColumnIndex == 0 && Dark.HeaderChecks.TryGetValue(list, out check))
+                {
+                    var img = Dark.Checks(list).Images[check()];
+                    e.Graphics.DrawImage(img, e.Bounds.Left + (int)(8 * k), e.Bounds.Top + (e.Bounds.Height - img.Height) / 2);
+                    text = new Rectangle(e.Bounds.Left + (int)(8 * k) + img.Width + (int)(12 * k), text.Top, text.Right - e.Bounds.Left - img.Width - (int)(20 * k), text.Height);
+                }
+                using (var font = Ui(list, 12))
+                    TextRenderer.DrawText(e.Graphics, e.Header.Text, font, text, Dark.Muted, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+            };
+            list.DrawItem += (s, e) => { };
+            list.DrawSubItem += (s, e) =>
+            {
+                float k = K(list);
+                var item = e.Item;
+                bool group = item.Font != null && item.Font.Bold;
+                bool sel = item.Selected;
+                var back = sel ? Dark.RowSel : item.Index == look.Hot ? Dark.NavOn : group ? Dark.Panel : list.BackColor;
+                using (var b = new SolidBrush(back)) e.Graphics.FillRectangle(b, e.Bounds);
+                using (var pen = new Pen(Dark.Line)) e.Graphics.DrawLine(pen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+                var text = new Rectangle(e.Bounds.Left + (int)(12 * k), e.Bounds.Top, e.Bounds.Width - (int)(16 * k), e.Bounds.Height - 1);
+                var images = list.CheckBoxes ? Dark.Checks(list) : list.StateImageList;
+                int state = list.CheckBoxes ? (item.Checked ? 1 : 0) : item.StateImageIndex;
+                if (e.ColumnIndex == 0)
+                {
+                    if (images != null && state >= 0)
+                    {
+                        var img = images.Images[state];
+                        e.Graphics.DrawImage(img, e.Bounds.Left + (int)(8 * k), e.Bounds.Top + (e.Bounds.Height - img.Height) / 2);
+                        text = new Rectangle(e.Bounds.Left + (int)(8 * k) + img.Width + (int)(12 * k), text.Top, text.Right - e.Bounds.Left - img.Width - (int)(20 * k), text.Height);
+                    }
+                    if (sel) using (var mark = new SolidBrush(Dark.Accent)) e.Graphics.FillRectangle(mark, text.Left - (int)(6 * k), e.Bounds.Top, Math.Max(2, (int)(2 * k)), e.Bounds.Height - 1);
+                }
+                bool unticked = list.CheckBoxes ? !item.Checked : item.StateImageIndex == 0;
+                var color = item.ForeColor != list.ForeColor ? item.ForeColor   // a status (a device without a driver)
+                          : unticked && !group ? Dark.Text2
+                          : look.Dim.Contains(e.ColumnIndex) ? Dark.Text2 : Dark.Text;
+                var flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+                string value = e.SubItem.Text;
+                string badge = null;
+                int cut = value.IndexOf(BadgeSep);
+                if (cut >= 0) { badge = value.Substring(cut + 1); value = value.Substring(0, cut); }
+                Font own = null;
+                try
+                {
+                    var font = group ? item.Font : look.Mono.Contains(e.ColumnIndex) ? (own = Mono(12)) : list.Font;
+                    if (badge == null) { TextRenderer.DrawText(e.Graphics, value, font, text, color, flags); return; }
+                    using (var small = Ui(list, 11))
+                    {
+                        int bw = TextRenderer.MeasureText(e.Graphics, badge, small, Size.Empty, TextFormatFlags.NoPadding).Width + (int)(12 * k);
+                        int nw = Math.Min(TextRenderer.MeasureText(e.Graphics, value, font, Size.Empty, TextFormatFlags.NoPadding).Width, text.Width - bw - (int)(6 * k));
+                        TextRenderer.DrawText(e.Graphics, value, font, new Rectangle(text.Left, text.Top, Math.Max(0, nw), text.Height), color, flags);
+                        var pill = new Rectangle(text.Left + nw + (int)(6 * k), text.Top + (text.Height - (int)(18 * k)) / 2, bw, (int)(18 * k));
+                        Box(e.Graphics, pill, 4 * k, Dark.WarnBack, Color.Empty, 0);
+                        TextRenderer.DrawText(e.Graphics, badge, small, pill, Dark.WarnText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                    }
+                }
+                finally { if (own != null) own.Dispose(); }
+            };
+        }
+
+        static void Repaint(ListView list, int index)
+        {
+            if (index < 0 || index >= (list.VirtualMode ? list.VirtualListSize : list.Items.Count)) return;
+            try { list.Invalidate(list.GetItemRect(index)); } catch (ArgumentException) { }
+        }
+    }
+
+    // A button as the mock draws them: rounded, its own colors per kind, hover and focus.
+    // Prefix: a muted word before the text ("소스"); Arrow: a muted ▾ after it; Glyph: an icon instead of text.
+    sealed class WbButton : Button, IOwnPaint
+    {
+        public enum Look { Normal, Accent, Ghost, Dashed, Segment, Chip, Icon }
+        public Look Kind;
+        public bool On;            // a picked segment
+        public string Prefix;
+        public bool Arrow;
+        public float Px = 34;      // height in the mock's px
+        public Action<Graphics, Rectangle, Color> Glyph;
+        bool _hot, _down;
+
+        public WbButton(Look kind = Look.Normal)
+        {
+            Kind = kind;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            Cursor = Cursors.Hand;
+            if (kind == Look.Segment) Px = 28;
+            if (kind == Look.Chip || kind == Look.Dashed) Px = 26;
+            if (kind == Look.Accent) Px = 38;
+        }
+
+        public void Set(bool on) { if (On != on) { On = on; Invalidate(); } }
+
+        Font TextFont()
+        {
+            float px = Kind == Look.Accent ? 14 : Kind == Look.Segment || Kind == Look.Chip || Kind == Look.Dashed || Kind == Look.Ghost ? 12 : 13;
+            return Wb.Ui(this, px, Kind == Look.Accent || (Kind == Look.Segment && On) ? FontStyle.Bold : FontStyle.Regular);
+        }
+
+        int Pad() { return (int)((Kind == Look.Accent ? 20 : Kind == Look.Chip || Kind == Look.Dashed || Kind == Look.Ghost ? 10 : 12) * Wb.K(this)); }
+
+        public override Size GetPreferredSize(Size proposed)
+        {
+            float k = Wb.K(this);
+            int h = (int)(Px * k);
+            if (Kind == Look.Icon) return new Size(h, h);
+            int w = 0;
+            using (var f = TextFont())
+            using (var g = CreateGraphics())
+            {
+                // measured bold, so a segment keeps its width when picked
+                using (var b = new Font(f, FontStyle.Bold)) w += TextRenderer.MeasureText(g, Text, Kind == Look.Segment ? b : f, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
+                if (!string.IsNullOrEmpty(Prefix)) w += TextRenderer.MeasureText(g, Prefix, f, Size.Empty, TextFormatFlags.NoPadding).Width + (int)(8 * k);
+                if (Arrow) w += TextRenderer.MeasureText(g, "▾", f, Size.Empty, TextFormatFlags.NoPadding).Width + (int)(8 * k);
+            }
+            return new Size(w + 2 * Pad(), h);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hot = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hot = _down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { _down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); if (Parent != null) Parent.PerformLayout(); Invalidate(); }
+
+        Color Under()
+        {
+            var rp = Parent as RoundPanel;
+            return rp != null ? rp.Fill() : Parent != null ? Parent.BackColor : Dark.Back;
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e) { }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            float k = Wb.K(this);
+            g.Clear(Under());
+            var r = ClientRectangle;
+            Color fill, border = Color.Empty, fore;
+            float radius = 8 * k;
+            bool dashed = false;
+            switch (Kind)
+            {
+                case Look.Accent:
+                    fill = !Enabled ? Dark.Field : _hot ? (Dark.Light ? ControlPaint.Dark(Dark.Accent, .1f) : ControlPaint.Light(Dark.Accent, .2f)) : Dark.Accent;
+                    fore = Enabled ? Dark.OnAccent : Dark.Disabled;
+                    if (!Enabled) border = Dark.Border;
+                    break;
+                case Look.Ghost:
+                    fill = _hot && Enabled ? Dark.NavOn : Color.Empty; fore = Enabled ? Dark.Muted : Dark.Disabled; radius = 6 * k; break;
+                case Look.Dashed:
+                    fill = _hot && Enabled ? Dark.NavOn : Color.Empty; border = Dark.Dash; dashed = true; fore = Enabled ? Dark.Text2 : Dark.Disabled; radius = 6 * k; break;
+                case Look.Segment:
+                    fill = On ? Dark.SegOn : _hot && Enabled ? Dark.NavOn : Color.Empty; fore = !Enabled ? Dark.Disabled : On ? Dark.SegOnText : Dark.Muted; radius = 6 * k; break;
+                case Look.Chip:
+                    fill = _hot ? ControlPaint.Light(Dark.ChipBack, Dark.Light ? -.05f : .15f) : Dark.ChipBack; fore = Dark.ChipText; radius = 6 * k; break;
+                default:   // Normal, Icon
+                    fill = _hot && Enabled ? Dark.NavOn : Dark.Field; border = Dark.Border; fore = Enabled ? Dark.Text : Dark.Disabled; break;
+            }
+            if (_down && Enabled && Kind != Look.Accent) fill = Dark.Selected;
+            Wb.Box(g, r, radius, fill, border, 1, dashed);
+            if (Focused && ShowFocusCues) Wb.Box(g, r, radius, Color.Empty, Dark.Accent, 2 * k);
+            if (Glyph != null)
+            {
+                int s = (int)(16 * k);
+                Glyph(g, new Rectangle((r.Width - s) / 2, (r.Height - s) / 2, s, s), fore);
+                return;
+            }
+            var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
+            using (var f = TextFont())
+            {
+                var muted = Enabled ? (Kind == Look.Chip ? Dark.ChipText : Dark.Muted) : Dark.Disabled;
+                int pw = string.IsNullOrEmpty(Prefix) ? 0 : TextRenderer.MeasureText(g, Prefix, f, Size.Empty, TextFormatFlags.NoPadding).Width + (int)(8 * k);
+                int aw = Arrow ? TextRenderer.MeasureText(g, "▾", f, Size.Empty, TextFormatFlags.NoPadding).Width + (int)(8 * k) : 0;
+                int tw = TextRenderer.MeasureText(g, Text, f, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
+                int x = Math.Max(Pad(), (r.Width - pw - tw - aw) / 2);
+                if (pw > 0) TextRenderer.DrawText(g, Prefix, f, new Rectangle(x, 0, pw, r.Height), muted, flags);
+                x += pw;
+                int room = Math.Max(0, Math.Min(tw, r.Width - x - aw - Pad()));
+                TextRenderer.DrawText(g, Text, f, new Rectangle(x, 0, room + 1, r.Height), fore, flags);
+                if (aw > 0) TextRenderer.DrawText(g, "▾", f, new Rectangle(x + room + (int)(8 * k), 0, aw, r.Height), muted, flags);
+            }
+        }
+    }
+
+    // A row of controls on one rounded box (the mock's segment group): Fill inside, a Border line.
+    sealed class RoundPanel : FlowLayoutPanel, IOwnPaint
+    {
+        public float Radius = 9;
+        public RoundPanel()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            WrapContents = false;
+        }
+        public Color Fill() { return Dark.Field; }
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : Dark.Back);
+            Wb.Box(e.Graphics, ClientRectangle, Radius * Wb.K(this), Fill(), Dark.Border);
+        }
+    }
+
+    // The mock's search field: a magnifier, the text box, a "Ctrl F" key cap, on a rounded box
+    // with the accent border while typing in it.
+    sealed class SearchBox : Panel, IOwnPaint
+    {
+        readonly TextBox _box;
+        public SearchBox(TextBox box)
+        {
+            _box = box;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            box.BorderStyle = BorderStyle.None;
+            box.Margin = Padding.Empty;
+            Controls.Add(box);
+            box.GotFocus += delegate { Invalidate(); };
+            box.LostFocus += delegate { Invalidate(); };
+            Click += delegate { box.Focus(); };
+            Cursor = Cursors.IBeam;
+        }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            float k = Wb.K(this);
+            int left = (int)(33 * k), right = (int)(62 * k);
+            _box.Width = Math.Max(10, Width - left - right);
+            _box.Location = new Point(left, (Height - _box.Height) / 2);
+            _box.BackColor = Dark.Field;
+            _box.ForeColor = Dark.Text;
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e) { }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            float k = Wb.K(this);
+            g.Clear(Parent != null ? Parent.BackColor : Dark.Back);
+            Wb.Box(g, ClientRectangle, 8 * k, Dark.Field, _box.Focused ? Dark.Accent : Dark.Border, _box.Focused ? 1.5f * k : 1);
+            int s = (int)(15 * k);
+            Wb.Magnifier(g, new Rectangle((int)(10 * k), (Height - s) / 2, s, s), Dark.Muted);
+            using (var mono = Wb.Mono(11))
+            {
+                var size = TextRenderer.MeasureText(g, "Ctrl F", mono, Size.Empty, TextFormatFlags.NoPadding);
+                var cap = new Rectangle(Width - (int)(10 * k) - size.Width - (int)(10 * k), (Height - size.Height - (int)(4 * k)) / 2, size.Width + (int)(10 * k), size.Height + (int)(4 * k));
+                Wb.Box(g, cap, 4 * k, Color.Empty, Dark.Border);
+                TextRenderer.DrawText(g, "Ctrl F", mono, cap, Dark.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            }
+            if (_box.BackColor != Dark.Field) { _box.BackColor = Dark.Field; _box.ForeColor = Dark.Text; }   // after a theme switch
+        }
+    }
+
+    // The status dot of the bottom bar.
+    sealed class Dot : Control, IOwnPaint
+    {
+        public Dot() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : Dark.Back);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            int d = Math.Min(Width, (int)(8 * Wb.K(this)));
+            using (var b = new SolidBrush(Dark.Ok)) e.Graphics.FillEllipse(b, (Width - d) / 2f, (Height - d) / 2f, d, d);
+        }
+    }
+}

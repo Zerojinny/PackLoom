@@ -12,23 +12,40 @@ namespace DrvInstaller
     static class Dark
     {
         public static Color Back, Panel, Field, Border, Border2, Text, Muted, Disabled, Accent, OnAccent, Good, Selected, Bad, Info;
+        // UI 시안 B's own tokens (the pack window): a card, a picked list item, a selected row and candidate, lines
+        // between regions, a list's progress track, the picked segment, a dashed button, second and third text,
+        // a filter chip, a warning badge, the status dot.
+        public static Color Card, NavOn, RowSel, CandSel, Line, Track, SegOn, SegOnText, Dash, Text2, Text3, ChipBack, ChipText, WarnBack, WarnText, Ok;
         public static bool Light { get; private set; }
 
         static Dark() { Use(false); }
 
-        // Every entry differs from the others in both modes: Toggle maps a color to the new mode by its place here.
-        static Color[] Palette() { return new[] { Back, Panel, Field, Border, Border2, Text, Muted, Disabled, Accent, OnAccent, Good, Selected, Bad, Info }; }
+        // Every entry differs from the others and from every entry of the other mode: Toggle maps a color to
+        // the new mode by its value (a light white that is also a dark entry gets mapped twice).
+        static Color[] Palette()
+        {
+            return new[] { Back, Panel, Field, Border, Border2, Text, Muted, Disabled, Accent, OnAccent, Good, Selected, Bad, Info,
+                           Card, NavOn, RowSel, CandSel, Line, Track, SegOn, SegOnText, Dash, Text2, Text3, ChipBack, ChipText, WarnBack, WarnText, Ok };
+        }
 
         public static void Use(bool light)
         {
             Light = light;
             // Back, Panel, Field, Border, Border2, Text, Muted, Disabled, Accent, OnAccent, Good, Selected, Bad, Info
             var p = (light
-                ? new[] { 0xF3F4F7, 0xFFFFFF, 0xF8F9FB, 0xD5D9E1, 0x8F96A2, 0x16181D, 0x5B616E, 0x868D99, 0x2459D6, 0xFFFFFE /* not Panel's FFFFFF: Toggle maps by value */, 0x17804A, 0xE4ECFA, 0xC4321F, 0x3366CC }
+                ? new[] { 0xF6F7F9, 0xFFFFFF, 0xF8F9FB, 0xD5D9E1, 0x8F96A2, 0x16181D, 0x5B616E, 0x868D99, 0x2459D6, 0xFFFFFE /* not Panel's FFFFFF: Toggle maps by value */, 0x17804A, 0xE4ECFA, 0xC4321F, 0x3366CC }
                 : new[] { 0x0F1115, 0x13161C, 0x1A1F28, 0x2B313C, 0x6B7480, 0xE8EAEE, 0x9AA1AE, 0x7A838E, 0x5B9BFF, 0x0B1020, 0x7FD1A8, 0x1F2A3D, 0xFF8A7A, 0x7AA7FF })
                 .Select(rgb => Color.FromArgb(255, Color.FromArgb(rgb))).ToArray();
             Back = p[0]; Panel = p[1]; Field = p[2]; Border = p[3]; Border2 = p[4]; Text = p[5]; Muted = p[6];
             Disabled = p[7]; Accent = p[8]; OnAccent = p[9]; Good = p[10]; Selected = p[11]; Bad = p[12]; Info = p[13];
+            // Card, NavOn, RowSel, CandSel, Line, Track, SegOn, SegOnText, Dash, Text2, Text3, ChipBack, ChipText, WarnBack, WarnText, Ok
+            // (the mock's values; a few light ones moved by 1 so no two entries are equal)
+            var b = (light
+                ? new[] { 0xFFFFFD, 0xE9EEF6, 0xEAF1FF, 0xEEF4FF, 0xE4E7EC, 0xE3E6EB, 0xFEFFFF, 0x16181E, 0xB8BEC9, 0x4A505C, 0x333842, 0xE6EEFF, 0x1A43A8, 0xFFF1E0, 0x8A4B00, 0x1F9D57 }
+                : new[] { 0x161A21, 0x1F2530, 0x1A2233, 0x18233A, 0x222731, 0x262B35, 0x2B3444, 0xFDFEFF /* not light Panel's FFFFFF: Toggle maps by value */, 0x3A414E, 0xB7BDC8, 0xD3D7DE, 0x1D2A40, 0xA9C9FF, 0x3A2A12, 0xFFC27A, 0x3DD68C })
+                .Select(rgb => Color.FromArgb(255, Color.FromArgb(rgb))).ToArray();
+            Card = b[0]; NavOn = b[1]; RowSel = b[2]; CandSel = b[3]; Line = b[4]; Track = b[5]; SegOn = b[6]; SegOnText = b[7];
+            Dash = b[8]; Text2 = b[9]; Text3 = b[10]; ChipBack = b[11]; ChipText = b[12]; WarnBack = b[13]; WarnText = b[14]; Ok = b[15];
             CheckSets = new System.Runtime.CompilerServices.ConditionalWeakTable<ListView, ImageList>();   // check images are drawn in the mode's colors
             DarkCheckedListBox.Checks = null;
         }
@@ -60,7 +77,8 @@ namespace DrvInstaller
             if (c is Form) TitleBar((Form)c);
             var strip = c as ToolStrip;
             if (strip != null) { RecolorStrip(strip, map); return; }
-            if (c is Button) ColorButton((Button)c);
+            if (c is IOwnPaint) { }   // paints from the palette itself
+            else if (c is Button) ColorButton((Button)c);
             else if (c is ButtonBase) ((ButtonBase)c).FlatAppearance.BorderColor = Border2;
             if (c.IsHandleCreated && (c is TextBox || c is ListBox || c is ListView || c is ComboBox)) DarkWindow(c.Handle, NativeTheme(c));
             var list = c as ListView;
@@ -214,7 +232,7 @@ namespace DrvInstaller
         [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
         static extern int SetWindowTheme(IntPtr hwnd, string app, string idList);
         [System.Runtime.InteropServices.DllImport("user32.dll")]
-        static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
+        internal static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
         [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
@@ -237,6 +255,7 @@ namespace DrvInstaller
             }
             var strip = root as ToolStrip;
             if (strip != null) { Strip(strip); return; }
+            if (root is IOwnPaint) { foreach (Control c in root.Controls) Apply(c); return; }
             var b = root as Button;
             if (b != null)
             {
@@ -250,7 +269,7 @@ namespace DrvInstaller
             {
                 root.BackColor = root is ListView || root is ListBox ? Panel : Field;
                 root.ForeColor = Text;   // not ambient for these
-                if (root is TextBox) ((TextBox)root).BorderStyle = BorderStyle.FixedSingle;
+                if (root is TextBox) ((TextBox)root).BorderStyle = root.Parent is IOwnPaint ? BorderStyle.None : BorderStyle.FixedSingle;   // a search box draws its own
                 if (root is ComboBox) Combo((ComboBox)root);
                 if (root is ListBox) ((ListBox)root).BorderStyle = BorderStyle.None;
                 if (root is ListView) ((ListView)root).BorderStyle = BorderStyle.None;
@@ -325,7 +344,7 @@ namespace DrvInstaller
 
         static System.Runtime.CompilerServices.ConditionalWeakTable<ListView, ImageList> CheckSets;   // new for each mode (Use)
 
-        static ImageList Checks(ListView list)
+        internal static ImageList Checks(ListView list)
         {
             return CheckSets.GetValue(list, l => CheckImages((int)(16 * l.DeviceDpi / 96f)));
         }
@@ -353,7 +372,7 @@ namespace DrvInstaller
         [DllImport("uxtheme.dll", EntryPoint = "#133")] static extern bool AllowDarkModeForWindow(IntPtr hwnd, bool allow);
 
         // theme: the dark one (DarkMode_X); in light mode the same window takes X.
-        static void DarkWindow(IntPtr hwnd, string theme)
+        internal static void DarkWindow(IntPtr hwnd, string theme)
         {
             try { AllowDarkModeForWindow(hwnd, !Light); } catch (Exception) { }
             SetWindowTheme(hwnd, Light ? theme.Substring("DarkMode_".Length) : theme, null);
@@ -418,7 +437,7 @@ namespace DrvInstaller
         }
 
         // A tick box in a list's first column header (0 none, 1 all, 2 some), drawn by DrawHeader.
-        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ListView, Func<int>> HeaderChecks = new System.Runtime.CompilerServices.ConditionalWeakTable<ListView, Func<int>>();
+        internal static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ListView, Func<int>> HeaderChecks = new System.Runtime.CompilerServices.ConditionalWeakTable<ListView, Func<int>>();
 
         public static void HeaderCheck(ListView list, Func<int> state) { HeaderChecks.Add(list, state); }
 
