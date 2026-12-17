@@ -163,7 +163,7 @@ namespace DrvInstaller
 
         public const char BadgeSep = '\x1F';   // "AMD Radeon RX 6600\x1F직접 바꿈": the name, then a warning badge
 
-        sealed class TableLook { public int[] Mono, Dim; public int Hot = -1; }
+        sealed class TableLook { public int[] Mono, Dim; public int Hot = -1; public Action Fill; }
         static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ListView, TableLook> Looks = new System.Runtime.CompilerServices.ConditionalWeakTable<ListView, TableLook>();
 
         // A list as the mock's table: rows 40 px apart with a line under each, a 12 px muted header on the
@@ -184,7 +184,7 @@ namespace DrvInstaller
             // The native header past the last column stays light whatever the theme: never show it.
             Action fill = () =>
             {
-                int room = list.ClientSize.Width;
+                int room = list.ClientSize.Width - 1;   // a list exactly full keeps a horizontal scroll bar it once needed
                 if (room > 0 && shares.Length == list.Columns.Count)
                 {
                     int used = 0;
@@ -197,6 +197,7 @@ namespace DrvInstaller
                 int others = list.Columns.Cast<ColumnHeader>().Where(c => c != last).Sum(c => c.Width);
                 if (others + last.Width < list.ClientSize.Width) last.Width = list.ClientSize.Width - others;
             };
+            look.Fill = fill;
             list.Resize += delegate { fill(); };
             list.HandleCreated += delegate { fill(); };
             list.MouseMove += (s, e) =>
@@ -258,6 +259,14 @@ namespace DrvInstaller
                 string badge = null;
                 int cut = value.IndexOf(BadgeSep);
                 if (cut >= 0) { badge = value.Substring(cut + 1); value = value.Substring(0, cut); }
+                int nl = value.IndexOf('\n');
+                if (nl >= 0)
+                {   // a second line, small mono and muted (the install window: INF · versions); the row must be tall enough
+                    int half = text.Height / 2, gap = (int)(4 * k);
+                    using (var small = Mono(11)) TextRenderer.DrawText(e.Graphics, value.Substring(nl + 1), small, new Rectangle(text.Left, text.Top + half, text.Width, half - gap), Dark.Muted, flags);
+                    value = value.Substring(0, nl);
+                    text = new Rectangle(text.Left, text.Top + gap, text.Width, half - gap);
+                }
                 Font own = null;
                 try
                 {
@@ -275,6 +284,16 @@ namespace DrvInstaller
                 }
                 finally { if (own != null) own.Dispose(); }
             };
+        }
+
+        // Widths again after filling a list: a vertical scroll bar that came with the rows sends no Resize.
+        public static void Fit(ListView list)
+        {
+            TableLook look;
+            if (!Looks.TryGetValue(list, out look)) return;
+            list.BeginUpdate();   // only redrawing makes the list drop a horizontal scroll bar the old widths needed
+            look.Fill();
+            list.EndUpdate();
         }
 
         static void Repaint(ListView list, int index)

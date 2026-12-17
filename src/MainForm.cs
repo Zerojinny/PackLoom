@@ -50,31 +50,39 @@ namespace DrvInstaller
     sealed class MainForm : Form
     {
         const string NeedKey = "*need", ProblemKey = "*problem", AllKey = "*all";
+        // The source and extract folder are kept in text boxes that are never on the form: the 소스 and
+        // 풀 폴더 buttons show them (UI 시안 B, as the pack window), and Install/Elevate read them.
         readonly TextBox _source = new TextBox();
-        readonly Button _browseFolder = new Button(), _browseFile = new Button();
+        readonly WbButton _sourceBtn = new WbButton { Prefix = "소스", Arrow = true };
+        readonly ContextMenuStrip _sourceMenu = new ContextMenuStrip();
         readonly TextBox _search = new TextBox();
         readonly TextBox _extract = new TextBox();   // where packs are extracted to install; empty = DriverService.DefaultExtractFolder
-        readonly Button _extractBtn = new Button();
-        readonly CheckBox _deleteExtracted = new CheckBox { Text = "설치 후 삭제", AutoSize = true, Anchor = AnchorStyles.Left };
+        readonly WbButton _extractBtn = new WbButton { Prefix = "풀 폴더", Arrow = true };
+        readonly ContextMenuStrip _extractMenu = new ContextMenuStrip();
+        readonly ToolStripMenuItem _deleteMenu;
+        readonly CheckBox _deleteExtracted = new CheckBox();   // not on the form either: 설치 후 삭제 in the 풀 폴더 menu
         readonly CheckBox _all = new CheckBox();
-        readonly Button _preview = new Button(), _install = new Button(), _elevate = new Button();
-        readonly Button _rescan = new Button();
+        readonly WbButton _preview = new WbButton(), _install = new WbButton(WbButton.Look.Accent), _elevate = new WbButton();
+        readonly WbButton _rescan = new WbButton();
         // drvsetup.exe: the source is only shown; it and the other options are changed in 설정, and 고급 shows more columns.
-        readonly Button _settingsBtn = new Button(), _advancedBtn = new Button();
+        readonly WbButton _settingsBtn = new WbButton(), _advancedBtn = new WbButton(WbButton.Look.Ghost);
+        readonly WbButton _themeBtn = new WbButton(WbButton.Look.Icon), _logBtn = new WbButton(WbButton.Look.Ghost);
+        readonly ToolTip _tips = new ToolTip();
         readonly Label _sourceShow = new Label { AutoSize = false, AutoEllipsis = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, TextAlign = ContentAlignment.MiddleLeft };
         bool _advanced;
         int _grownBy;            // how much 고급 widened the window, given back when it is turned off
         readonly ListBox _nav;
         string _navKey = NeedKey;
         bool _navFilling;
-        readonly Label _title = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 6, 12, 3) };
-        readonly Label _count = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted, Margin = new Padding(3, 8, 3, 3) };
+        readonly Label _title = new Label { AutoSize = true, Anchor = AnchorStyles.Left };
+        readonly Label _count = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted };
         readonly ListView _devices = new ListView();
-        readonly Label _inName = new Label { AutoSize = true }, _inSub = new Label { AutoSize = true, ForeColor = Dark.Muted },
+        readonly Label _inKind = new Label { AutoSize = true, Text = "선택한 장치", ForeColor = Dark.Muted }, _inName = new Label { AutoSize = true },
+                       _inSub = new Label { AutoSize = true, ForeColor = Dark.Muted },
                        _inNow = new Label { AutoSize = true }, _inDriver = new Label { AutoSize = true }, _inWhy = new Label { AutoSize = true },
-                       _inIds = new Label { AutoSize = true, Font = new Font("Consolas", 9f), ForeColor = Dark.Muted };
+                       _inIds = new Label { AutoSize = true, ForeColor = Dark.Muted };
         readonly TextBox _log = new TextBox();
-        readonly Label _status = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted };
+        readonly Label _status = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Text2 };
         readonly ProgressBar _progress = new ProgressBar { Style = ProgressBarStyle.Marquee, Anchor = AnchorStyles.Left };
         readonly bool _admin = DriverService.IsAdmin();
         List<DeviceInfo> _scan = new List<DeviceInfo>();
@@ -86,57 +94,45 @@ namespace DrvInstaller
         internal bool _autoInstall;        // drvsetup.exe: then install the ticked devices without asking
         internal int _rebootAfter = -1;    // drvsetup.exe: restart this many seconds after an install that added a driver
 
+        // Laid out as the pack window (UI 시안 B): a top bar, the device list on the left, the table,
+        // the selected device on the right, the log as a row opened from the bottom bar.
         public MainForm(string initialSource, bool installOnly = false)
         {
             Text = "drvinst - 드라이버 설치" + (_admin ? " (관리자)" : "");
-            Font = SystemFonts.MessageBoxFont;
+            Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 9.75f);   // the mock's 13 px
             float k = DeviceDpi / 96f;
-            ClientSize = new Size((int)(1200 * k), (int)(760 * k));
-            MinimumSize = new Size((int)(860 * k), (int)(520 * k));
+            Func<int, int> px = n => (int)(n * k);
+            ClientSize = new Size(px(1240), px(780));
+            MinimumSize = new Size(px(880), px(520));
             StartPosition = FormStartPosition.CenterScreen;
-            _nav = Dark.NavList(k);
+            _nav = Wb.NavList(k);
+            KeyPreview = true;
+            KeyDown += (s, e) =>
+            {
+                if (e.KeyData != (Keys.Control | Keys.F) || installOnly) return;
+                _search.Focus();
+                _search.SelectAll();
+                e.Handled = e.SuppressKeyPress = true;
+            };
 
-            // Top bar: source path + browse, search. (The tools menu is on the driver pack window.)
-            _source.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            // ---- top bar: title, source, extract folder, search, theme (drvsetup: the source and 설정) ----
             _source.Text = initialSource.Length > 0 ? initialSource : DriverService.LastSource;   // last used source
-            Setup(_browseFolder, "폴더...", BrowseFolder);
-            Setup(_browseFile, "파일...", BrowseFile);
-            _search.Width = (int)(200 * k);
-            _search.Anchor = AnchorStyles.Left;
-            _search.TextChanged += delegate { FillDevices(); };
-            var top = Dark.Row(8);
-            top.ColumnStyles[2] = new ColumnStyle(SizeType.Percent, 100);
-            top.Controls.Add(Dark.Heading(this, "드라이버 설치", 1), 0, 0);
-            top.Controls.Add(new Label { Text = "소스", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 1, 0);
-            if (installOnly)
-            {
-                _sourceShow.Height = _source.PreferredHeight;
-                _source.TextChanged += delegate { ShowSource(); };
-                ShowSource();
-                Setup(_settingsBtn, "설정...", EditSetupSettings);
-                top.Controls.Add(_sourceShow, 2, 0);
-                top.Controls.Add(_settingsBtn, 3, 0);
-            }
-            else
-            {
-                top.Controls.Add(_source, 2, 0);
-                top.Controls.Add(_browseFolder, 3, 0);
-                top.Controls.Add(_browseFile, 4, 0);
-            }
-            // Second line: the folder the drivers are extracted to while installing.
-            _extract.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            _source.TextChanged += delegate { ShowSource(); };
+            Dark.AddMenu(_sourceMenu, "폴더...", BrowseFolder);
+            Dark.AddMenu(_sourceMenu, "팩 파일...", BrowseFile);
+            Dark.MenuButton(_sourceBtn, _sourceMenu);
             _extract.Text = DriverService.ExtractFolder;
-            Setup(_extractBtn, "폴더...", () =>
+            _extract.TextChanged += delegate { ShowExtract(); };
+            Dark.AddMenu(_extractMenu, "폴더 고르기...", () =>
             {
                 var picked = Dark.PickFolder(this, "설치할 드라이버를 풀어놓을 폴더 (설치 후 지움)", DriverService.BrowseStart(_extract.Text));
                 if (picked != null) _extract.Text = picked;
             });
-            if (!installOnly)
-            {
-                top.Controls.Add(new Label { Text = "풀 폴더", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 1, 1);
-                top.Controls.Add(_extract, 2, 1);
-                top.Controls.Add(_extractBtn, 3, 1);
-            }
+            Dark.AddMenu(_extractMenu, "기본 폴더 쓰기 (" + DriverService.DefaultExtractFolder + ")", () => _extract.Text = "");
+            _extractMenu.Items.Add(new ToolStripSeparator());
+            _deleteMenu = Dark.AddMenu(_extractMenu, "설치 후 삭제", () => _deleteExtracted.Checked = !_deleteExtracted.Checked);
+            _extractMenu.Opening += delegate { _deleteMenu.Checked = _deleteExtracted.Checked; };
+            Dark.MenuButton(_extractBtn, _extractMenu);
             _deleteExtracted.Checked = DriverService.DeleteExtracted;
             _deleteExtracted.CheckedChanged += delegate   // saved at once, so the ini shows it without an install
             {
@@ -146,20 +142,43 @@ namespace DrvInstaller
                 catch (Exception ex) { msg = "설정을 저장하지 못했습니다(이번 실행에만 적용): " + ex.Message; }
                 Log(msg);
                 _status.Text = msg;   // drvsetup.exe shows no log
+                ShowExtract();
             };
-            if (!installOnly)
+            _search.AccessibleName = "찾기";
+            _search.HandleCreated += delegate { SendMessage(_search.Handle, 0x1501 /* EM_SETCUEBANNER */, (IntPtr)1, "장치 이름, 하드웨어 ID"); };
+            _search.TextChanged += delegate { FillDevices(); };
+            var search = new SearchBox(_search) { Size = new Size(px(240), px(34)) };
+            Setup(_settingsBtn, "설정", EditSetupSettings);
+            Setup(_themeBtn, "", () =>
             {
-                top.Controls.Add(_deleteExtracted, 4, 1);
-                top.Controls.Add(new Label { Text = "비우면 " + DriverService.DefaultExtractFolder, AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 5, 1);
+                Dark.Toggle();
+                DriverService.LightTheme = Dark.Light;
+                try { DriverService.SaveSettings(DriverService.SettingsFile); }
+                catch (Exception ex) { Log("테마를 저장하지 못했습니다(이번 실행에만 적용): " + ex.Message); }
+                UpdateThemeButton();
+            });
+            UpdateThemeButton();
+            _sourceShow.Font = Wb.Mono(12);
+            _sourceShow.Height = px(34);
+            var appTitle = new Label { Text = "드라이버 설치", AutoSize = true, Font = Wb.Ui(this, 15, FontStyle.Bold) };
+            var topItems = installOnly ? new Control[] { appTitle, _sourceShow, _settingsBtn, _themeBtn }
+                                       : new Control[] { appTitle, _sourceBtn, _extractBtn, null, search, _themeBtn };
+            var top = Dark.Row(topItems.Length);
+            top.ColumnStyles[installOnly ? 1 : 3] = new ColumnStyle(SizeType.Percent, 100);
+            for (int i = 0; i < topItems.Length; i++)
+            {
+                if (topItems[i] == null) continue;
+                if (topItems[i] != _sourceShow) topItems[i].Anchor = AnchorStyles.Left;
+                topItems[i].Margin = new Padding(i == 0 ? 0 : px(5), 0, i == 0 ? px(13) : px(5), 0);   // 10 px apart, the title 8 more
+                top.Controls.Add(topItems[i], i, 0);
             }
+            top.Padding = new Padding(px(16), px(10), px(16), px(10));
+            Wb.Edges(top, AnchorStyles.Bottom);
             _autoPreview = installOnly;
-            if (!installOnly)   // drvsetup.exe lists only the few devices to install
-            {
-                top.Controls.Add(new Label { Text = "찾기", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted, Margin = new Padding(16, 3, 3, 3) }, 6, 0);
-                top.Controls.Add(_search, 7, 0);
-            }
+            ShowSource();
+            ShowExtract();
 
-            // Left: which devices to list.
+            // ---- left: which devices to list, then 다시 검색 ----
             _nav.SelectedIndexChanged += delegate
             {
                 if (_navFilling) return;
@@ -168,33 +187,41 @@ namespace DrvInstaller
                 FillDevices();
             };
             Setup(_rescan, "장치 다시 검색", Rescan);
-            _rescan.Dock = DockStyle.Fill;
-            var left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding((int)(8 * k)) };
+            _rescan.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            _rescan.Margin = new Padding(0, px(12), 0, 0);
+            var navCaption = new Label { Text = "장치", AutoSize = true, ForeColor = Dark.Muted, Font = Wb.Ui(this, 11, FontStyle.Bold), Margin = new Padding(px(8), 0, 0, px(8)) };
+            _nav.Margin = new Padding(0);
+            var left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Margin = new Padding(0), Padding = new Padding(px(10), px(14), px(10), px(12)) };
             left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            left.Controls.Add(Dark.Caption("장치"), 0, 0);
+            left.Controls.Add(navCaption, 0, 0);
             left.Controls.Add(_nav, 0, 1);
             left.Controls.Add(_rescan, 0, 2);
+            Wb.Edges(left, AnchorStyles.Right);
 
-            // Center: the list's title and count, then the devices. By default only devices that
-            // need a driver are listed; a tick means "install the driver chosen for it".
-            _title.Font = new Font(Font.FontFamily, Font.Size + 2, FontStyle.Bold);
-            var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0), Padding = new Padding(4) };
+            // ---- center: the list's title and count, then the devices. By default only devices that
+            // need a driver are listed; a tick means "install the driver chosen for it". ----
+            _title.Font = Wb.Ui(this, 14, FontStyle.Bold);
+            _title.Margin = new Padding(0, 0, px(8), 0);
+            _count.Font = Wb.Ui(this, 12);
+            var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = new Padding(0), Padding = new Padding(px(14), px(12), px(14), px(12)) };
             bar.Controls.AddRange(new Control[] { _title, _count });
+            Wb.Edges(bar, AnchorStyles.Bottom);
             _devices.Dock = DockStyle.Fill;
             _devices.View = View.Details;
             _devices.CheckBoxes = true;
             _devices.FullRowSelect = true;
             _devices.HideSelection = false;
-            _devices.Columns.Add("장치", (int)(280 * k));
-            _devices.Columns.Add("상태", (int)(120 * k));
-            _devices.Columns.Add("고른 드라이버", (int)(300 * k));
-            _devices.Columns.Add("판단", (int)(150 * k));
-            _devices.Columns.Add("하드웨어 ID", (int)(360 * k));
-            _devices.SmallImageList = new ImageList { ImageSize = new Size(1, Font.Height * 2 + (int)(6 * k)) };   // two-line rows: the name, then the versions
+            // drvsetup.exe sizes its columns itself (고급 opens two); here they keep the mock's shares.
+            Wb.Table(_devices, new[] { 4 }, new[] { 2, 4 }, installOnly ? new float[0] : new[] { .30f, .13f, .25f, .13f, .19f });
+            _devices.SmallImageList = new ImageList { ImageSize = new Size(1, px(54)) };   // two-line rows: the name, then the INF and versions
+            _devices.Columns.Add("장치", px(280));
+            _devices.Columns.Add("상태", px(120));
+            _devices.Columns.Add("고른 드라이버", px(300));
+            _devices.Columns.Add("판단", px(150));
+            _devices.Columns.Add("하드웨어 ID", px(360));
             _devices.KeyDown += CopySelectedDevices;
-            Dark.DrawHeader(_devices);
             _devices.ItemCheck += (s, e) =>
             {
                 if (_filling) return;
@@ -202,42 +229,50 @@ namespace DrvInstaller
                 if (!_choices.ContainsKey(d)) { e.NewValue = CheckState.Unchecked; return; }  // nothing to install for it
                 if (e.NewValue == CheckState.Checked) _ticked.Add(d); else _ticked.Remove(d);
                 UpdateInstallStatus();
+                BeginInvoke((Action)(() => Dark.RefreshHeader(_devices)));   // the header's tick, once the check has changed
             };
             _devices.SelectedIndexChanged += delegate
             {
                 ShowInspector(_devices.SelectedItems.Count == 1 ? (DeviceInfo)_devices.SelectedItems[0].Tag : null);
             };
-            var center = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Margin = new Padding(0), Padding = new Padding((int)(6 * k), 0, (int)(6 * k), (int)(6 * k)) };
+            Func<List<ListViewItem>> tickable = () => _devices.Items.Cast<ListViewItem>().Where(i => _choices.ContainsKey((DeviceInfo)i.Tag)).ToList();
+            Dark.HeaderCheck(_devices, () => { var l = tickable(); int n = l.Count(i => i.Checked); return n == 0 ? 0 : n == l.Count ? 1 : 2; });
+            _devices.ColumnClick += (s, e) =>
+            {
+                if (e.Column != 0 || UseWaitCursor) return;
+                var l = tickable();
+                bool tick = l.Any(i => !i.Checked);
+                foreach (var i in l) i.Checked = tick;
+            };
+            var center = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Margin = new Padding(0) };
             center.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             center.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             center.Controls.Add(bar, 0, 0);
             center.Controls.Add(_devices, 0, 1);
 
-            // Right: the selected device, then the log.
-            _inName.Font = new Font(Font.FontFamily, Font.Size + 1, FontStyle.Bold);
-            int wide = (int)(320 * k);
-            foreach (var l in new[] { _inName, _inSub, _inNow, _inDriver, _inWhy, _inIds }) { l.MaximumSize = new Size(wide, 0); l.Margin = new Padding(3, 2, 3, 4); }
-            _log.Dock = DockStyle.Fill;
-            _log.Multiline = true;
-            _log.ReadOnly = true;
-            _log.ScrollBars = ScrollBars.Both;
-            _log.WordWrap = false;
-            _log.Font = new Font("Consolas", Font.SizeInPoints);
-            var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding((int)(10 * k)) };
-            foreach (var c in new Control[] { Dark.Caption("선택한 장치"), _inName, _inSub, Dark.Caption("지금 드라이버"), _inNow, Dark.Caption("고른 드라이버"), _inDriver,
-                                              Dark.Caption("왜 이것인가"), _inWhy, Dark.Caption("하드웨어 ID"), _inIds, Dark.Caption("로그") })
+            // ---- right: the selected device, its driver now, the one chosen and why, its IDs ----
+            int wide = px(296);
+            _inKind.Font = Wb.Ui(this, 11, FontStyle.Bold);
+            _inName.Font = Wb.Ui(this, 16, FontStyle.Bold);
+            _inSub.Font = _inIds.Font = Wb.Mono(11);
+            _inNow.Font = _inDriver.Font = _inWhy.Font = Wb.Ui(this, 12);
+            _inWhy.ForeColor = Dark.Text3;
+            var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Margin = new Padding(0), Padding = new Padding(px(16)), AutoScroll = true };
+            foreach (var c in new Control[] { _inKind, _inName, _inSub, Cap("지금 드라이버"), _inNow, Cap("고른 드라이버"), _inDriver, Cap("고른 이유"), _inWhy, Cap("하드웨어 ID"), _inIds })
             {
+                if (!(c.Tag is string)) { c.MaximumSize = new Size(wide, 0); c.Margin = new Padding(0, 0, 0, px(2)); }
                 right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 right.Controls.Add(c, 0, right.RowStyles.Count - 1);
             }
+            _inName.Margin = new Padding(0, px(6), 0, px(2));
             right.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            right.Controls.Add(_log, 0, right.RowStyles.Count - 1);
+            Wb.Edges(right, AnchorStyles.Left);
 
             var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, Margin = new Padding(0) };
             // drvsetup.exe: only the devices to install (no class list, details or log), in a smaller window.
-            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, installOnly ? 0 : 230 * k));
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, installOnly ? 0 : 240 * k));
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, installOnly ? 0 : 360 * k));
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, installOnly ? 0 : 340 * k));
             if (!installOnly) body.Controls.Add(left, 0, 0);
             body.Controls.Add(center, 1, 0);
             if (!installOnly) body.Controls.Add(right, 2, 0);
@@ -245,58 +280,84 @@ namespace DrvInstaller
             {
                 // 장치, 상태, 판단 only; 고급 adds 고른 드라이버 and 하드웨어 ID (columns 2 and 4).
                 int[] widths = { 300, 110, 0, 170, 0 };
-                for (int i = 0; i < widths.Length; i++) _devices.Columns[i].Width = (int)(widths[i] * k);
+                for (int i = 0; i < widths.Length; i++) _devices.Columns[i].Width = px(widths[i]);
                 _devices.Columns[3].DisplayIndex = 2;
                 _devices.ColumnWidthChanging += (s, e) =>
                 {   // a hidden column can't be dragged open
                     if (!_advanced && (e.ColumnIndex == 2 || e.ColumnIndex == 4) && e.NewWidth > 0) { e.Cancel = true; e.NewWidth = 0; }
                 };
                 _devices.Resize += delegate { FitLastColumn(); };
-                ClientSize = new Size((int)(700 * k), (int)(520 * k));
-                MinimumSize = new Size((int)(560 * k), (int)(380 * k));
+                ClientSize = new Size(px(720), px(540));
+                MinimumSize = new Size(px(560), px(380));
             }
-            left.BackColor = right.BackColor = Dark.Panel;
 
-            // Bottom bar: status, then preview and install.
+            // ---- the log (a 0 px row until 로그 opens it: never hidden, it would lose its window) ----
+            _log.Dock = DockStyle.Fill;
+            _log.Multiline = true;
+            _log.ReadOnly = true;
+            _log.ScrollBars = ScrollBars.Both;
+            _log.WordWrap = false;
+            _log.Font = new Font("Consolas", 9f);
+            _log.Margin = new Padding(0);
+            Setup(_logBtn, "로그 ▸", () =>
+            {
+                var rows = ((TableLayoutPanel)_log.Parent).RowStyles;
+                bool open = rows[2].Height == 0;
+                rows[2] = new RowStyle(SizeType.Absolute, open ? 150 * k : 0);
+                _logBtn.Text = open ? "로그 ▾" : "로그 ▸";
+                if (open) { _log.SelectionStart = _log.TextLength; _log.ScrollToCaret(); }
+            });
+
+            // ---- bottom bar: status dot and line, the log; preview and install ----
             _all.Text = "전체 추출 (/all)";
             _all.AutoSize = true;
-            _all.Anchor = AnchorStyles.Left;
+            _all.Font = Wb.Ui(this, 12);
             Setup(_preview, "미리보기 (설치 안 함)", Preview);
             Setup(_install, "설치", Install);
-            _install.Tag = Dark.AccentTag;
+            _install.MinimumSize = new Size(px(110), 0);
             Setup(_elevate, "관리자로 다시 실행", Elevate);
             _elevate.Visible = !_admin;
-            _progress.Size = new Size((int)(120 * k), (int)(14 * k));
-            var bottom = Dark.Row(7);
-            bottom.ColumnStyles[0] = new ColumnStyle(SizeType.Percent, 100);
-            bottom.Controls.Add(_status, 0, 0);
-            bottom.Controls.Add(_progress, 1, 0);
-            if (installOnly)
+            _progress.Size = new Size(px(110), px(6));
+            _status.Font = Wb.Ui(this, 13);
+            _status.AutoSize = false;   // two lines at most, in what the buttons leave (drvsetup has no log to read the rest in: the tooltip)
+            _status.AutoEllipsis = true;
+            _status.TextAlign = ContentAlignment.MiddleLeft;
+            _status.Height = px(38);
+            Setup(_advancedBtn, "고급 ▸", ToggleAdvanced);
+            if (installOnly) _all.Visible = false;   // with 고급
+            var dot = new Dot { Size = new Size(px(8), px(16)) };
+            var bottomItems = new Control[] { dot, _status, _progress, installOnly ? null : _logBtn, installOnly ? _advancedBtn : null, _all, _preview, _install, _elevate };
+            var bottom = Dark.Row(bottomItems.Length);
+            bottom.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 100);
+            for (int i = 0; i < bottomItems.Length; i++)
             {
-                Setup(_advancedBtn, "고급 ▸", ToggleAdvanced);
-                bottom.Controls.Add(_advancedBtn, 2, 0);
-                _all.Visible = false;   // with 고급
+                if (bottomItems[i] == null) continue;
+                bottomItems[i].Anchor = AnchorStyles.Left;
+                bottomItems[i].Margin = new Padding(i == 0 ? 0 : px(6), 0, px(6), 0);   // 12 px apart
+                bottom.Controls.Add(bottomItems[i], i, 0);
             }
-            bottom.Controls.Add(_all, 3, 0);
-            bottom.Controls.Add(_preview, 4, 0);
-            bottom.Controls.Add(_install, 5, 0);
-            bottom.Controls.Add(_elevate, 6, 0);
-            _status.MaximumSize = new Size((int)((installOnly ? 300 : 560) * k), 0);
+            _status.Dock = DockStyle.Fill;
+            bottom.Padding = new Padding(px(16), px(10), px(16), px(10));
+            Wb.Edges(bottom, AnchorStyles.Top);
 
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(0) };
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Margin = new Padding(0) };
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));   // the log: 150 px when open
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.Controls.Add(top, 0, 0);
             root.Controls.Add(body, 0, 1);
-            root.Controls.Add(bottom, 0, 2);
-            top.BackColor = bottom.BackColor = Dark.Panel;
-            top.Padding = bottom.Padding = new Padding((int)(8 * k));
+            root.Controls.Add(_log, 0, 2);
+            root.Controls.Add(bottom, 0, 3);
             Controls.Add(root);
             Dark.Apply(this);
+            // The mock's surfaces: bars and the right panel on Panel, the device list and the table on the page color.
+            top.BackColor = bottom.BackColor = right.BackColor = Dark.Panel;
+            _nav.BackColor = _devices.BackColor = Dark.Back;
+            foreach (ToolStrip strip in new ToolStrip[] { _sourceMenu, _extractMenu }) Dark.Apply(strip);
 
             // Drop a folder or archive anywhere on the window to use it as the source.
-            foreach (var c in new Control[] { this, _source, _devices, _log })
+            foreach (var c in new Control[] { this, _devices, _log })
             {
                 c.AllowDrop = true;
                 c.DragEnter += (s, e) => e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
@@ -315,6 +376,34 @@ namespace DrvInstaller
             SetBusy(false, "");
             ShowInspector(null);
         }
+
+        // A caption of the right panel: 12 px muted, 14 px above (the mock's gap between groups).
+        Label Cap(string text)
+        {
+            float k = DeviceDpi / 96f;
+            return new Label { Text = text, AutoSize = true, ForeColor = Dark.Muted, Font = Wb.Ui(this, 12), Margin = new Padding(0, (int)(14 * k), 0, (int)(4 * k)), Tag = Dark.CaptionTag };
+        }
+
+        // The sun switches to light, the moon to dark.
+        void UpdateThemeButton()
+        {
+            _themeBtn.Glyph = Dark.Light ? (Action<Graphics, Rectangle, Color>)Wb.Moon : Wb.Sun;
+            _themeBtn.Invalidate();
+            _themeBtn.AccessibleName = Dark.Light ? "다크 모드로 바꾸기" : "라이트 모드로 바꾸기";
+            _tips.SetToolTip(_themeBtn, _themeBtn.AccessibleName);
+        }
+
+        // The 풀 폴더 button: the folder's name ("기본" when empty), the whole path in the tooltip.
+        void ShowExtract()
+        {
+            string dir = _extract.Text.Trim().Trim('"');
+            string name = dir.Length == 0 ? "기본" : LastName(dir);
+            _extractBtn.Text = (name.Length > 0 ? name : dir) + (_deleteExtracted.Checked ? " · 설치 후 삭제" : "");
+            _tips.SetToolTip(_extractBtn, "설치할 드라이버를 풀어놓을 폴더: " + (dir.Length > 0 ? dir : DriverService.DefaultExtractFolder + " (기본)"));
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr w, string l);
 
         static void Setup(Button b, string text, Action onClick)
         {
@@ -539,6 +628,16 @@ namespace DrvInstaller
             string src = _source.Text.Trim();
             _sourceShow.Text = src.Length > 0 ? src : "설정에서 드라이버 폴더나 팩 파일을 고르세요";
             _sourceShow.ForeColor = src.Length > 0 ? Dark.Text : Dark.Muted;
+            string name = src.Length == 0 ? "없음" : LastName(src.Trim('"'));
+            _sourceBtn.Text = name.Length > 0 ? name : src;
+            _tips.SetToolTip(_sourceBtn, src.Length > 0 ? src : "드라이버 폴더나 팩 파일을 고르세요 (창에 끌어다 놓아도 됩니다)");
+        }
+
+        // "D:\drv\SDIO\" -> "SDIO" (Path.GetFileName throws on some characters a typed path can hold).
+        static string LastName(string path)
+        {
+            path = path.TrimEnd('\\');
+            return path.Substring(path.LastIndexOf('\\') + 1);
         }
 
         // drvsetup.exe: show or hide 고른 드라이버, 하드웨어 ID and 전체 추출; the window grows or shrinks by those columns.
@@ -835,9 +934,11 @@ namespace DrvInstaller
             }
             _devices.ShowItemToolTips = true;
             _devices.EndUpdate();
+            if (IsHandleCreated) BeginInvoke((Action)(() => Wb.Fit(_devices)));   // once the scroll bar the rows bring is there
             _filling = false;
             _title.Text = nav.Text;
             _count.Text = string.Format("{0}개", _devices.Items.Count);
+            Dark.RefreshHeader(_devices);
             ShowInspector(null);
             UpdateInstallStatus();
         }
@@ -897,7 +998,7 @@ namespace DrvInstaller
 
         void SetBusy(bool busy, string status)
         {
-            foreach (var c in new Control[] { _source, _browseFolder, _browseFile, _all, _preview, _rescan, _elevate, _extract, _extractBtn, _deleteExtracted, _settingsBtn })
+            foreach (var c in new Control[] { _sourceBtn, _extractBtn, _all, _preview, _rescan, _elevate, _settingsBtn })
                 c.Enabled = !busy;
             _install.Enabled = !busy && _admin;
             _progress.Visible = busy;
