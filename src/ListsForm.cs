@@ -110,7 +110,7 @@ namespace DrvInstaller
             // Bottom bar: the count, then the actions on the selected lists.
             Setup(_pick, "선택한 목록으로 드라이버팩 고르기", Pick);
             _pick.Tag = Dark.AccentTag;
-            Setup(_merge, "병합해 저장", Merge);
+            Setup(_merge, "합쳐 저장", Merge);
             Setup(_rename, "이름 바꾸기 (F2)", StartRename);
             Setup(_delete, "삭제", Delete);
             var bottom = Dark.Row(5);
@@ -252,16 +252,16 @@ namespace DrvInstaller
         async void Merge()
         {
             var files = Selected();
-            if (files.Length == 0) { Log("병합할 목록을 고르세요."); return; }
+            if (files.Length == 0) { Log("합칠 목록을 고르세요."); return; }
             var outDir = Path.Combine(Path.GetDirectoryName(files[0]), "merged");
             var lines = new List<string>();
             try
             {
                 int read = await Task.Run(() => DriverService.MergeListFiles(files, outDir, lines.Add));
                 foreach (var l in lines) Log(l);
-                Log(string.Format("목록 {0}개를 병합해 {1}에 저장했습니다.", read, outDir));
+                Log(string.Format("목록 {0}개를 합쳐 {1}에 저장했습니다.", read, outDir));
             }
-            catch (Exception ex) { Log("병합하지 못했습니다: " + ex.Message); }
+            catch (Exception ex) { Log("합치지 못했습니다: " + ex.Message); }
         }
 
         void Pick()
