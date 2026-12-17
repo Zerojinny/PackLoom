@@ -18,6 +18,8 @@ namespace DrvInstaller
         public readonly List<PackEntry> Infs = new List<PackEntry>();
         public int PcLists;              // device lists it was picked with, kept in the pack (drvpack.pcs\)
         public PickMode PickMode;
+        public int Split;                // made as one of a set split by class (1) or source pack (2), as the pack window's split choices
+        public string Set = "";          // the set's name: "drivers" of drivers_DP_LAN_26111.7z
     }
 
     public sealed class PackEntry
@@ -69,12 +71,13 @@ namespace DrvInstaller
             return (dot > pack.LastIndexOf('/') ? pack.Substring(0, dot) : pack) + "/" + sourcePath.Substring(sep + 1);
         }
 
-        static string ManifestText(string source, IEnumerable<string> infs, IDictionary<string, InfSummary> info, PackPcs pcs, DateTime? created = null)
+        static string ManifestText(string source, IEnumerable<string> infs, IDictionary<string, InfSummary> info, PackPcs pcs, DateTime? created = null, int split = 0, string set = null)
         {
             var sb = new StringBuilder();
             sb.AppendLine(ManifestHeader);
             sb.AppendLine("created=" + (created ?? DateTime.Now).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
             sb.AppendLine("source=" + source);
+            if (split > 0) { sb.AppendLine("split=" + split); sb.AppendLine("set=" + set); }
             if (pcs != null) { sb.AppendLine("pclists=" + pcs.Pcs.Count); sb.AppendLine("pickmode=" + pcs.Mode); }
             foreach (var p in infs)
             {
@@ -216,6 +219,8 @@ namespace DrvInstaller
                 else if (key == "source") m.Source = value;
                 else if (key == "pclists") int.TryParse(value, out m.PcLists);
                 else if (key == "pickmode") Enum.TryParse(value, out m.PickMode);
+                else if (key == "split") int.TryParse(value, out m.Split);
+                else if (key == "set") m.Set = value;
                 else if (key == "inf")
                 {
                     var f = value.Split('\t');
@@ -227,7 +232,49 @@ namespace DrvInstaller
                     });
                 }
             }
+            if (m.Split == 0) GuessSplit(m);
             return m;
+        }
+
+        // A name for a file: characters a file name cannot have become "_".
+        public static string SafeName(string s)
+        {
+            foreach (char c in Path.GetInvalidFileNameChars()) s = s.Replace(c, '_');
+            return s.Trim().Length > 0 ? s.Trim() : "_";
+        }
+
+        // "sub/DP_LAN_26111.7z|x/a.inf" -> "DP_LAN_26111"; a loose INF -> null.
+        public static string SourcePackName(string sourcePath)
+        {
+            int sep = sourcePath.IndexOf(PackSep);
+            return sep < 0 ? null : Path.GetFileNameWithoutExtension(sourcePath.Substring(0, sep).Replace('/', '\\'));
+        }
+
+        // A record from before split= was written: one of a split set when the file is named <set>_<key> and
+        // all its INFs share that key (their source pack, else their class), as the pack window names them.
+        static void GuessSplit(PackManifest m)
+        {
+            string name = Path.GetFileNameWithoutExtension(m.File);
+            var keys = new[] { m.Infs.Select(e => SourcePackName(e.SourcePath)).Distinct().ToList(), m.Infs.Select(e => e.Class).Distinct().ToList() };
+            for (int k = 0; k < 2; k++)
+            {
+                if (keys[k].Count != 1 || string.IsNullOrEmpty(keys[k][0])) continue;
+                string tail = "_" + SafeName(keys[k][0]);
+                if (name.Length <= tail.Length || !name.EndsWith(tail, StringComparison.OrdinalIgnoreCase)) continue;
+                m.Split = k == 0 ? 2 : 1;
+                m.Set = name.Substring(0, name.Length - tail.Length);
+                return;
+            }
+        }
+
+        // The packs made with m as one split set (same folder, set name, split, source, file type); m alone if not split.
+        public static List<PackManifest> SetOf(PackManifest m, IEnumerable<PackManifest> all)
+        {
+            if (m.Split == 0) return new List<PackManifest> { m };
+            Func<PackManifest, string> key = p => string.Join("|", Path.GetDirectoryName(p.File), p.Set, p.Split, p.Source, Path.GetExtension(p.File)).ToLowerInvariant();
+            var set = all.Where(p => key(p) == key(m)).ToList();
+            if (!set.Contains(m)) set.Add(m);
+            return set;
         }
 
         // The packs with a record in a folder (not its subfolders), newest first. Unreadable packs go to errors.
@@ -483,6 +530,20 @@ namespace DrvInstaller
             var rec2 = ListRecords(s2, null);
             var again = PickForPcs(rec2, pcsBack, mp.PickMode, x => { }).Select(i => rec2[i].Path).ToList();
             if (!again.Contains("DP_T_2.zip|a/x.inf")) return "pick again: " + string.Join(",", again);
+
+            // Split sets: new records say so (split=, set=); older ones are known by the pack window's names (<set>_<key>).
+            string s4 = Path.Combine(d, "s4"), sets = Path.Combine(d, "sets");
+            zipOf(Path.Combine(s4, "DP_A.zip"), new[] { "a/x.inf", inf("01/01/2020,1.0", "%D%=I, PCI\\VEN_1&DEV_1\r\n") });
+            zipOf(Path.Combine(s4, "DP_B.zip"), new[] { "b/y.inf", inf("01/01/2020,1.0", "%D%=I, PCI\\VEN_1&DEV_2\r\n") });
+            BuildDriverPack(s4, new[] { "DP_A.zip|a/x.inf" }, Path.Combine(sets, "new_DP_A.zip"), x => { }, null, null, 2, "new");
+            BuildDriverPack(s4, new[] { "DP_A.zip|a/x.inf" }, Path.Combine(sets, "old_DP_A.zip"), x => { });
+            BuildDriverPack(s4, new[] { "DP_B.zip|b/y.inf" }, Path.Combine(sets, "old_DP_B.zip"), x => { });
+            BuildDriverPack(s4, new[] { "DP_A.zip|a/x.inf" }, Path.Combine(sets, "whole.zip"), x => { });
+            var mine2 = ListMyPacks(sets, errors);
+            Func<string, PackManifest> named = n => mine2.FirstOrDefault(p => Path.GetFileName(p.File) == n);
+            Func<PackManifest, string> setText = p => p == null ? "none" : p.Split + ":" + p.Set + ":" + SetOf(p, mine2).Count;
+            string setsGot = string.Join(" ", new[] { "new_DP_A.zip", "old_DP_A.zip", "old_DP_B.zip", "whole.zip" }.Select(n => setText(named(n))));
+            if (setsGot != "2:new:1 2:old:2 2:old:2 0::1") return "split sets: " + setsGot;
             return null;
         }
 

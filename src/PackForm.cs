@@ -41,18 +41,20 @@ namespace DrvInstaller
         readonly WbButton _loadBtn = new WbButton(), _installBtn = new WbButton(), _toolsBtn = new WbButton { Text = "도구", Arrow = true };
         readonly ContextMenuStrip _toolsMenu = new ContextMenuStrip();
 
-        string _rebuildTarget;   // 내 팩 관리's 다시 만들기: the pack Make offers to write
+        string _rebuildTarget;   // 내 팩 관리's 다시 만들기: the pack Make offers to write (a split set: <folder>\<set>.ext)
+        string[] _rebuildSet;    // a split set's packs: the ones Make does not write again are offered for deletion
 
         // 내 팩 관리's 다시 만들기: tick the drivers to build the pack from (a driver list, its source read
         // first when it is another), and offer the pack's own name when it is made.
         // pcFiles: the pack's own PC lists (null: none), picked again with its pick mode after the ticks.
-        internal void Rebuild(string selectionFile, string pack, string[] pcFiles, PickMode mode)
+        internal void Rebuild(string selectionFile, string pack, string[] pcFiles, PickMode mode, int split = 0, string[] set = null)
         {
             _rebuildTarget = pack;
+            _rebuildSet = set;
             string ext = Path.GetExtension(pack).ToLowerInvariant();
             int f = _format.Items.Cast<string>().ToList().FindIndex(x => x.StartsWith(ext + " ", StringComparison.Ordinal));
             if (f >= 0) _format.SelectedIndex = f;
-            _split.SelectedIndex = 0;
+            _split.SelectedIndex = split;
             Activate();
             if (pcFiles != null)
             {
@@ -62,7 +64,9 @@ namespace DrvInstaller
             OpenSelection(selectionFile, false);
             // OpenSelection replaces the ticks and PickForPcs adds to them, so the PC lists go second.
             if (pcFiles != null) { if (_pendingSel != null) _pendingPcs = pcFiles; else PickForPcs(pcFiles); }
-            Log("다시 만들기: 체크를 살펴본 뒤 '팩 만들기...'를 누르면 " + Path.GetFileName(pack) + "로 저장을 권합니다.");
+            Log(set == null ? "다시 만들기: 체크를 살펴본 뒤 '팩 만들기...'를 누르면 " + Path.GetFileName(pack) + "로 저장을 권합니다."
+                            : string.Format("다시 만들기: 팩 {0}개 한 벌. 체크를 살펴본 뒤 '팩 만들기...'를 누르면 {1}_<{2}>로 나눠 만듭니다.",
+                                            set.Length, Path.GetFileNameWithoutExtension(pack), split == 1 ? "장치 종류" : "원본 팩"));
         }
 
         // driverpack_creator.exe's install window: the open one, or a new one on this window's source.
@@ -1296,7 +1300,7 @@ namespace DrvInstaller
             {
                 Title = mode == 0 ? "만들 드라이버팩" : "만들 드라이버팩 (이름 뒤에 _<장치 종류/팩 이름>이 붙습니다)",
                 Filter = string.Format("드라이버 팩 (*{0})|*{0}", ext), OverwritePrompt = mode == 0,
-                FileName = _rebuildTarget != null && mode == 0 ? Path.GetFileNameWithoutExtension(_rebuildTarget) + ext : "drivers" + ext,
+                FileName = _rebuildTarget != null && (mode == 0 || _rebuildSet != null) ? Path.GetFileNameWithoutExtension(_rebuildTarget) + ext : "drivers" + ext,
                 InitialDirectory = _rebuildTarget != null ? Path.GetDirectoryName(_rebuildTarget) : DriverService.MyPackFolder,
             })
             {
@@ -1304,6 +1308,8 @@ namespace DrvInstaller
                 file = dlg.FileName;
             }
             _rebuildTarget = null;
+            var oldSet = _rebuildSet;
+            _rebuildSet = null;
             // Each INF's version, class and device go in the pack's record for 내 팩 관리.
             var info = new Dictionary<string, InfSummary>(StringComparer.OrdinalIgnoreCase);
             foreach (var s in picked) info[s.Record.Path] = s;
@@ -1312,7 +1318,7 @@ namespace DrvInstaller
             // Output file -> INF paths.
             var jobs = mode == 0 ? new Dictionary<string, List<string>> { { file, picked.Select(s => s.Record.Path).ToList() } }
                 : picked.GroupBy(s => mode == 1 ? s.Class : SourcePack(s.Record.Path), StringComparer.OrdinalIgnoreCase)
-                        .ToDictionary(g => Path.Combine(Path.GetDirectoryName(file), Path.GetFileNameWithoutExtension(file) + "_" + SafeName(g.Key) + ext),
+                        .ToDictionary(g => Path.Combine(Path.GetDirectoryName(file), Path.GetFileNameWithoutExtension(file) + "_" + DriverService.SafeName(g.Key) + ext),
                                       g => g.Select(s => s.Record.Path).ToList(), StringComparer.OrdinalIgnoreCase);
             if (mode != 0)
             {
@@ -1328,7 +1334,8 @@ namespace DrvInstaller
                 Log(string.Format("{0}: INF {1}개", Path.GetFileName(job.Key), job.Value.Count));
                 try
                 {
-                    await Task.Run(() => DriverService.BuildDriverPack(src, job.Value, job.Key, line => BeginInvoke((Action)(() => Log("  " + line))), info, pcs));
+                    await Task.Run(() => DriverService.BuildDriverPack(src, job.Value, job.Key, line => BeginInvoke((Action)(() => Log("  " + line))), info, pcs,
+                                                                       mode, mode == 0 ? null : Path.GetFileNameWithoutExtension(file)));
                 }
                 catch (Exception ex)
                 {
@@ -1338,6 +1345,20 @@ namespace DrvInstaller
             }
             SetBusy(false, "");
             Log(string.Format("드라이버팩 {0}개 중 {1}개 만듦", jobs.Count, jobs.Count - failed));
+            // A rebuilt set: its packs not written again (a source pack renamed in the new release, a class gone) are stale.
+            if (oldSet != null && failed == 0) DeleteStale(oldSet.Where(f => !jobs.ContainsKey(f) && File.Exists(f)).ToList());
+        }
+
+        void DeleteStale(List<string> stale)
+        {
+            if (stale.Count == 0) return;
+            if (Dark.Message(this, string.Format("예전 팩 {0}개는 이번에 만들지 않았습니다(새 판에서 원본 팩 이름이 바뀜 등). 지울까요?\n\n{1}{2}", stale.Count,
+                                                 string.Join("\n", stale.Take(15).Select(Path.GetFileName)), stale.Count > 15 ? "\n..." : ""),
+                             Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.OK)
+            { Log(string.Format("예전 팩 {0}개를 남겨 둠", stale.Count)); return; }
+            foreach (var f in stale)
+                try { File.Delete(f); Log("지움: " + f); }
+                catch (Exception ex) { Log("지우지 못함: " + f + ": " + ex.Message); }
         }
 
         // "sub/DP_LAN.7z|x/a.inf" -> "DP_LAN"; a loose INF -> the source folder's name.
@@ -1346,12 +1367,6 @@ namespace DrvInstaller
             int sep = path.IndexOf(DriverService.PackSep);
             string pack = sep >= 0 ? path.Substring(0, sep) : Directory.Exists(_loadedSource) ? _loadedSource.TrimEnd('\\') : _loadedSource;
             return Path.GetFileNameWithoutExtension(pack.Replace('/', '\\'));
-        }
-
-        static string SafeName(string s)
-        {
-            foreach (char c in Path.GetInvalidFileNameChars()) s = s.Replace(c, '_');
-            return s.Trim().Length > 0 ? s.Trim() : "_";
         }
 
         // ---- driver lists: the ticked INFs saved by name (selections folder), or exported/imported anywhere ----

@@ -484,7 +484,8 @@ namespace DrvInstaller
             _count.Text = m == null ? "" : shown == m.Infs.Count ? string.Format("INF {0}개", shown) : string.Format("INF {0}개 중 {1}개 표시", m.Infs.Count, shown);
             _inName.Text = m == null ? "" : Path.GetFileName(m.File);
             _inSub.Text = m == null ? "" : string.Format("{0} · INF {1}개 · {2}{3}", m.Created == DateTime.MinValue ? "만든 날 모름" : m.Created.ToString("yyyy-MM-dd HH:mm"), m.Infs.Count, SizeText(SizeOf(m.File)),
-                                                         m.PcLists > 0 ? string.Format("\nPC 목록 {0}개 · {1}로 고름 (INF {2}개)", m.PcLists, PackForm.ModeNames[(int)m.PickMode], m.Infs.Count(e => e.FromPcs)) : "");
+                                                         m.PcLists > 0 ? string.Format("\nPC 목록 {0}개 · {1}로 고름 (INF {2}개)", m.PcLists, PackForm.ModeNames[(int)m.PickMode], m.Infs.Count(e => e.FromPcs)) : "")
+                                                         + (m.Split > 0 ? string.Format("\n'{0}' 한 벌 {1}개 중 하나 ({2}로 나눔)", m.Set, DriverService.SetOf(m, _all).Count, m.Split == 1 ? "장치 종류별" : "원본 팩별") : "");
             _inSource.Text = m == null ? "" : m.Source.Length > 0 ? m.Source : "(모름: 나중에 만든 기록)";
             int nNew = r == null ? 0 : r.Updates.Count(u => u.Newer), nSame = r == null ? 0 : r.Updates.Count(u => !u.Newer && !u.Missing), nGone = r == null ? 0 : r.Updates.Count(u => u.Missing);
             _stats[0].Value = r == null ? "–" : nNew.ToString();
@@ -517,16 +518,43 @@ namespace DrvInstaller
         }
 
         // The drivers to build the pack from now: newer ones in place of old, the rest as they are, in the
-        // driver pack window with that source, to look over and make under the same name.
-        void Rebuild()
+        // driver pack window with that source, to look over and make under the same name. A pack made as one of a
+        // split set is rebuilt with its whole set (picked again as one, split again the same way): alone, its PC
+        // lists would pick every other pack's drivers too.
+        async void Rebuild()
         {
             var m = Selected();
             if (m == null) return;
             var r = ResultOf(m);
             if (r == null) { Dark.Message(this, "먼저 '새 버전 확인'으로 소스와 비교하세요.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
-            // INFs picked for the pack's PC lists are picked again for them; the update check decides only the rest.
-            bool pcs = m.PcLists > 0;
-            var manual = r.Updates.Where(u => !pcs || !u.Entry.FromPcs).ToList();
+            var set = DriverService.SetOf(m, _all);
+            string how = m.Split == 1 ? "장치 종류별" : "원본 팩별";
+            if (m.Split > 0 && Dark.Message(this, string.Format("이 팩은 '{0}'으로 {1}로 나눠 만든 팩 {2}개 중 하나입니다.\n한 벌을 통째로 다시 고른 뒤 같은 방식으로 나눠 만듭니다.\n\n{3}{4}",
+                                                             m.Set, how, set.Count, string.Join("\n", set.Take(12).Select(p => Path.GetFileName(p.File))), set.Count > 12 ? "\n..." : ""),
+                                             Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
+            // INFs picked for the PC lists are picked again for them; the update check decides only the rest,
+            // so the set's other packs with INFs ticked by hand are checked against the same source first.
+            var manual = new List<PackUpdate>();
+            foreach (var p in set)
+            {
+                bool fromPcs = p.PcLists > 0;
+                if (!p.Infs.Any(e => !fromPcs || !e.FromPcs)) continue;
+                var pr = ResultOf(p);
+                if (pr == null || !string.Equals(pr.Source, r.Source, StringComparison.OrdinalIgnoreCase))
+                {
+                    SetBusy(true, "한 벌의 다른 팩을 소스와 비교하는 중: " + Path.GetFileName(p.File));
+                    try
+                    {
+                        var updates = await Task.Run(() => DriverService.CheckPack(p, r.Source, line => BeginInvoke((Action)(() => Log("  " + line)))));
+                        _results[p.File] = pr = new Result { Updates = updates, Source = r.Source, At = DateTime.Now };
+                    }
+                    catch (Exception ex) { Log(Path.GetFileName(p.File) + ": 비교하지 못했습니다: " + ex.Message); OpenLog(true); SetBusy(false, ""); return; }
+                    SetBusy(false, "");
+                }
+                manual.AddRange(pr.Updates.Where(u => !fromPcs || !u.Entry.FromPcs));
+            }
+            var withPcs = set.FirstOrDefault(p => p.PcLists > 0);
+            bool pcs = withPcs != null;
             int missing = manual.Count(u => u.Paths.Count == 0);
             if (missing > 0 && Dark.Message(this, string.Format("INF {0}개는 이 소스에 없어서 다시 만든 팩에서 빠집니다.\n(일부 ID만 없는 것은 남은 ID로 만듭니다)\n\n계속할까요?", missing),
                                             Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
@@ -535,12 +563,15 @@ namespace DrvInstaller
             try
             {
                 sel = DriverService.RebuildSelection(r.Source, manual);
-                if (pcs) pcFiles = DriverService.ExtractPcLists(m.File);
+                if (pcs) pcFiles = DriverService.ExtractPcLists(withPcs.File);
             }
             catch (Exception ex) { Log("다시 만들 목록을 만들지 못했습니다: " + ex.Message); OpenLog(true); return; }
-            Log(string.Format("다시 만들기: 소스 INF {0}개를 드라이버팩 창에 체크합니다{1}", manual.SelectMany(u => u.Paths).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
-                              pcs ? string.Format(", PC 목록 {0}개로 다시 고릅니다", pcFiles.Length) : ""));
-            _packWindow.Rebuild(sel, m.File, pcs ? pcFiles : null, m.PickMode);
+            int byHand = manual.SelectMany(u => u.Paths).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            Log(string.Format("다시 만들기{0}: {1}{2}", m.Split > 0 ? string.Format(" (팩 {0}개 한 벌, {1})", set.Count, how) : "",
+                              pcs ? string.Format("PC 목록 {0}개로 새 소스에서 다시 고르고, ", pcFiles.Length) : "",
+                              string.Format("손으로 고른 INF는 새 버전 확인 결과로 {0}개를 체크합니다", byHand)));
+            string target = m.Split > 0 ? Path.Combine(Path.GetDirectoryName(m.File), m.Set + Path.GetExtension(m.File)) : m.File;
+            _packWindow.Rebuild(sel, target, pcs ? pcFiles : null, pcs ? withPcs.PickMode : m.PickMode, m.Split, m.Split > 0 ? set.Select(p => p.File).ToArray() : null);
         }
 
         // Records for packs made without one, so they show here: each INF's source path is looked up in the

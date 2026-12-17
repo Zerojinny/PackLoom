@@ -495,8 +495,9 @@ namespace DrvInstaller
         // its loose INFs keep their paths.
         // info (by INF path, optional) adds each INF's version, class and device to the pack's record (drvpack.txt);
         // pcs (optional) keeps the PC lists the INFs were picked with in the pack, for a rebuild to pick again.
+        // split/set (optional): the pack is one of a set split by class (1) or source pack (2), named <set>_<key>.
         public static void BuildDriverPack(string source, IEnumerable<string> infList, string outFile, Action<string> log,
-                                           IDictionary<string, InfSummary> info = null, PackPcs pcs = null)
+                                           IDictionary<string, InfSummary> info = null, PackPcs pcs = null, int split = 0, string set = null)
         {
             CheckPackFormat(outFile);
             var infs = infList.ToList();
@@ -547,7 +548,7 @@ namespace DrvInstaller
                 try
                 {
                     PackFolder(stage, part, say);
-                    AddManifest(part, ManifestText(source, infs, info, pcs), pcs, say);
+                    AddManifest(part, ManifestText(source, infs, info, pcs, null, split, set), pcs, say);
                     if (File.Exists(full)) File.Delete(full);
                     File.Move(part, full);
                 }
