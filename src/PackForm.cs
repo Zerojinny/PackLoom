@@ -91,8 +91,11 @@ namespace DrvInstaller
         readonly Button _listBtn = new Button { Text = "보기 ▾" };   // fold and tick the shown lines (INF view)
         readonly ContextMenuStrip _listMenu = new ContextMenuStrip();
         readonly ListView _list = new ListView();
-        readonly ListView _devices = new ListView(), _cands = new ListView();
-        readonly Label _candCaption = new Label { AutoSize = true, ForeColor = Dark.Muted, Margin = new Padding(3, 10, 3, 4) };
+        readonly ListView _devices = new ListView();
+        // The selected PC device's candidate INFs as cards on the right (UI 시안 B); a click shows why, 이 후보로 바꾸기 takes it.
+        readonly Label _candCaption = new Label { AutoSize = true, Margin = new Padding(3, 2, 3, 6) };
+        readonly FlowLayoutPanel _candCards = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Margin = new Padding(0), Height = 0 };
+        int _candAt = -1;   // the card clicked (a candidate index of the selected device)
         readonly TableLayoutPanel _devicePanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Margin = new Padding(0) };
         bool _deviceView, _devicesFilling;
 
@@ -339,27 +342,18 @@ namespace DrvInstaller
             _list.Columns.Add("아키텍처", (int)(90 * k));
 
             // PC device view: each distinct device with the INF picked for it, and its candidates.
-            foreach (var lv in new[] { _devices, _cands })
-            {
-                lv.Dock = DockStyle.Fill;
-                lv.View = View.Details;
-                lv.FullRowSelect = true;
-                lv.HideSelection = false;
-                lv.MultiSelect = false;
-            }
+            _devices.Dock = DockStyle.Fill;
+            _devices.View = View.Details;
+            _devices.FullRowSelect = true;
+            _devices.HideSelection = false;
+            _devices.MultiSelect = false;
             _devices.CheckBoxes = true;
-            _devices.SmallImageList = _cands.SmallImageList = new ImageList { ImageSize = new Size(1, (int)(26 * k)) };
+            _devices.SmallImageList = new ImageList { ImageSize = new Size(1, (int)(26 * k)) };
             _devices.Columns.Add("장치", (int)(300 * k));
             _devices.Columns.Add("고른 INF", (int)(220 * k));
             _devices.Columns.Add("후보", (int)(60 * k));
             _devices.Columns.Add("PC", (int)(60 * k));
-            _cands.Columns.Add("순위", (int)(70 * k));
-            _cands.Columns.Add("INF", (int)(220 * k));
-            _cands.Columns.Add("날짜 · 버전", (int)(150 * k));
-            _cands.Columns.Add("맞은 ID", (int)(260 * k));
-            _cands.Columns.Add("서명", (int)(90 * k));
             Dark.DrawHeader(_devices);
-            Dark.DrawHeader(_cands);
             _devices.ItemChecked += (s, e) =>
             {
                 if (_devicesFilling) return;
@@ -376,18 +370,8 @@ namespace DrvInstaller
                 FillCandidates(p);
                 ShowInspector(p, p == null ? -1 : p.Chosen);
             };
-            _cands.SelectedIndexChanged += delegate
-            {
-                var p = SelectedPick();
-                if (p != null && _cands.SelectedIndices.Count == 1) ShowInspector(p, _cands.SelectedIndices[0]);
-            };
-            _cands.DoubleClick += delegate { UseSelectedCandidate(); };
-            _devicePanel.RowStyles.Add(new RowStyle(SizeType.Percent, 58));
-            _devicePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            _devicePanel.RowStyles.Add(new RowStyle(SizeType.Percent, 42));
+            _devicePanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             _devicePanel.Controls.Add(_devices, 0, 0);
-            _devicePanel.Controls.Add(_candCaption, 0, 1);
-            _devicePanel.Controls.Add(_cands, 0, 2);
 
             var views = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
             views.Controls.Add(_list);
@@ -405,6 +389,9 @@ namespace DrvInstaller
             _inName.Font = new Font("Consolas", Font.Size + 2, FontStyle.Bold);
             int wide = (int)(300 * k);
             foreach (var l in new[] { _inName, _inSub, _inWhy, _inStats, _inPath }) { l.MaximumSize = new Size(wide, 0); l.Margin = new Padding(3, 2, 3, 6); }
+            _candCaption.MaximumSize = new Size(wide, 0);
+            _candCaption.Font = new Font(Font.FontFamily, Font.Size + 1, FontStyle.Bold);
+            _candCards.Width = wide + (int)(10 * k);   // room for the scroll bar
             var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0), WrapContents = true };
             actions.Controls.AddRange(new Control[] { _useCand, _openFolder });
             _log.Dock = DockStyle.Fill;
@@ -414,20 +401,20 @@ namespace DrvInstaller
             _log.WordWrap = false;
             _log.Font = new Font("Consolas", Font.Size);
             var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding((int)(10 * k)) };
-            foreach (var c in new Control[] { Dark.Caption("고른 INF"), _inName, _inSub, Dark.Caption("왜 이것인가"), _inWhy, _inStats, Dark.Caption("팩 안 경로"), _inPath, actions })
+            foreach (var c in new Control[] { _candCaption, _candCards, actions, Dark.Caption("고른 INF"), _inName, _inSub, Dark.Caption("왜 이것인가"), _inWhy, _inStats, Dark.Caption("팩 안 경로"), _inPath })
             {
                 right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 right.Controls.Add(c, 0, right.RowStyles.Count - 1);
             }
             right.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            _log.Visible = false;
+            // Closed = its row 0 px high, not hidden: a control hidden on the form and shown later loses its window.
             Setup(_logBtn, "로그 ▸", () =>
             {
-                bool open = !_log.Visible;
-                _log.Visible = open;
-                ((TableLayoutPanel)_log.Parent).RowStyles[2] = open ? new RowStyle(SizeType.Absolute, 150 * k) : new RowStyle(SizeType.AutoSize);
+                var rows = ((TableLayoutPanel)_log.Parent).RowStyles;
+                bool open = rows[2].Height == 0;
+                rows[2] = new RowStyle(SizeType.Absolute, open ? 150 * k : 0);
                 _logBtn.Text = open ? "로그 ▾" : "로그 ▸";
-                if (_log.Visible) { _log.SelectionStart = _log.TextLength; _log.ScrollToCaret(); }
+                if (open) { _log.SelectionStart = _log.TextLength; _log.ScrollToCaret(); }
             });
 
             var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, Margin = new Padding(0) };
@@ -464,7 +451,7 @@ namespace DrvInstaller
             var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Margin = new Padding(0) };
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));   // the log, when open
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));   // the log: 150 px when open
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.Controls.Add(top, 0, 0);
             root.Controls.Add(body, 0, 1);
@@ -562,6 +549,7 @@ namespace DrvInstaller
             // shown later lost its window (and its list's items) under the PC device view.
             if (_deviceView) _devicePanel.BringToFront(); else _list.BringToFront();
             _listBtn.Visible = !_deviceView;
+            if (!_deviceView) FillCandidates(null);   // the cards belong to the PC device view
             _showDevices.BackColor = _deviceView ? Dark.Selected : Dark.Field;
             _showInfs.BackColor = _deviceView ? Dark.Field : Dark.Selected;
             _showDevices.Font = _deviceView ? _bold : Font;
@@ -968,29 +956,59 @@ namespace DrvInstaller
             return _devices.SelectedItems.Count == 1 ? (DevicePick)_devices.SelectedItems[0].Tag : null;
         }
 
-        void FillCandidates(DevicePick p)
+        // One card per candidate, best first: version and date, then the INF, how it matched and whether
+        // it is signed for this Windows. select: the card to highlight (-1: the chosen one).
+        void FillCandidates(DevicePick p, int select = -1)
         {
-            _cands.BeginUpdate();
-            _cands.Items.Clear();
-            if (p == null) _candCaption.Text = "후보 INF · 위에서 장치를 고르세요";
+            float k = DeviceDpi / 96f;
+            _candCards.SuspendLayout();
+            foreach (Control c in _candCards.Controls.Cast<Control>().ToList()) c.Dispose();
+            _candAt = p == null ? -1 : select >= 0 ? select : p.Chosen;
+            // Never hidden: a control hidden on the form and shown later loses its window (its text stays blank).
+            if (p == null) _candCaption.Text = _deviceView ? "PC 장치를 고르면 후보 INF가 여기에 나옵니다." : "";
             else
             {
-                _candCaption.Text = string.Format("{0} · 후보 {1}개 (서명 → ID 순위 → 날짜 → 버전 순)", p.Device.Name, p.Candidates.Count);
+                _candCaption.Text = p.Device.Name;
+                int height = (int)(50 * k);
                 for (int i = 0; i < p.Candidates.Count; i++)
                 {
                     var c = p.Candidates[i];
-                    var item = new ListViewItem(new[]
+                    int at = i;
+                    string top = string.Format("{0}{1}  ·  {2}", i == p.Chosen ? "✓ " : "", c.Inf.Version, c.Inf.Date == DateTime.MinValue ? "날짜 없음" : c.Inf.Date.ToString("yyyy-MM-dd"));
+                    string bottom = string.Format("{0}순위 · {1} · {2}{3}", i + 1, FileName(c.Inf.Path), c.ByHardwareId ? "하드웨어 ID" : "호환 ID",
+                                                  c.Inf.CatalogOk ? "" : " · 이 Windows용 아님");
+                    var card = new Button { Text = "", AccessibleName = (i == p.Chosen ? "고름: " : "후보: ") + top + ", " + bottom, Tag = at,
+                                            Size = new Size(_candCards.Width - (int)(24 * k), height), Margin = new Padding(3, 2, 3, 4) };
+                    card.Click += delegate { _candAt = at; MarkCards(); ShowInspector(SelectedPick(), at); };
+                    card.Paint += (s, e) =>
                     {
-                        (i + 1) + (i == p.Chosen ? " · 고름" : ""), FileName(c.Inf.Path),
-                        (c.Inf.Date == DateTime.MinValue ? "?" : c.Inf.Date.ToString("yyyy-MM-dd")) + " · " + c.Inf.Version,
-                        (c.ByHardwareId ? "하드웨어 " : "호환 ") + c.MatchedId, c.Inf.CatalogOk ? "이 Windows용" : "아님",
-                    });
-                    if (i == p.Chosen) item.ForeColor = Dark.Accent;
-                    _cands.Items.Add(item);
+                        var box = Rectangle.Inflate(((Control)s).ClientRectangle, -(int)(10 * k), -(int)(6 * k));
+                        var flags = TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+                        int half = box.Height / 2;
+                        using (var bold = new Font(Font, at == p.Chosen ? FontStyle.Bold : FontStyle.Regular))
+                            TextRenderer.DrawText(e.Graphics, top, bold, new Rectangle(box.Left, box.Top, box.Width, half), Dark.Text, flags | TextFormatFlags.Top);
+                        TextRenderer.DrawText(e.Graphics, bottom, Font, new Rectangle(box.Left, box.Top + half, box.Width, box.Height - half),
+                                              c.Inf.CatalogOk ? Dark.Muted : Dark.Bad, flags | TextFormatFlags.Bottom);
+                    };
+                    Dark.Apply(card);
+                    _candCards.Controls.Add(card);
                 }
+                _candCards.Height = Math.Min(p.Candidates.Count, 5) * (height + (int)(6 * k)) + (int)(4 * k);   // up to five, then it scrolls
             }
-            _cands.EndUpdate();
-            _useCand.Enabled = false;
+            if (p == null) _candCards.Height = 0;
+            _candCards.ResumeLayout();
+            MarkCards();
+        }
+
+        // The clicked card is highlighted (selected color, accent border).
+        void MarkCards()
+        {
+            foreach (Button card in _candCards.Controls)
+            {
+                bool on = (int)card.Tag == _candAt;
+                card.BackColor = on ? Dark.Selected : Dark.Field;
+                card.FlatAppearance.BorderColor = on ? Dark.Accent : Dark.Border;
+            }
         }
 
         // Take the candidate selected below for its device: tick it, untick the old one unless
@@ -998,8 +1016,8 @@ namespace DrvInstaller
         void UseSelectedCandidate()
         {
             var p = SelectedPick();
-            if (p == null || _cands.SelectedIndices.Count != 1 || UseWaitCursor) return;
-            int at = _cands.SelectedIndices[0];
+            if (p == null || _candAt < 0 || UseWaitCursor) return;
+            int at = _candAt;
             if (at == p.Chosen) return;
             int old = p.Chosen >= 0 ? p.Candidates[p.Chosen].Row : -1;
             p.Chosen = at;
@@ -1009,8 +1027,8 @@ namespace DrvInstaller
             Log(string.Format("{0}: {1} → {2}", p.Device.Name, old >= 0 ? FileName(_rows[old].Record.Path) : "없음", FileName(p.Candidates[at].Inf.Path)));
             FillDevices();
             _list.Invalidate();
-            FillCandidates(p);
-            _cands.Items[at].Selected = true;
+            FillCandidates(p, at);
+            ShowInspector(p, at);
         }
 
         // "sub/DP_LAN.7z|x/y/a.inf" -> "a.inf"
