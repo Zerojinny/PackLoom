@@ -37,7 +37,7 @@ namespace DrvInstaller
         string _chipKey;
         readonly ToolTip _tips = new ToolTip();
         readonly ToolStripMenuItem _clearPcs;
-        readonly WbButton _selBtn = new WbButton { Text = "목록", Arrow = true };   // saved driver lists (.drvsel)
+        readonly WbButton _selBtn = new WbButton { Text = "고른 INF", Arrow = true };   // saved driver lists (.drvsel)
         readonly WbButton _loadBtn = new WbButton(), _installBtn = new WbButton(), _toolsBtn = new WbButton { Text = "도구", Arrow = true };
         readonly ContextMenuStrip _toolsMenu = new ContextMenuStrip();
 
@@ -77,7 +77,7 @@ namespace DrvInstaller
             f.Activate();
         }
         readonly ContextMenuStrip _selMenu = new ContextMenuStrip();
-        readonly ToolStripMenuItem _savedMenu = new ToolStripMenuItem("저장한 목록 열기");
+        readonly ToolStripMenuItem _savedMenu = new ToolStripMenuItem("저장한 것 열기");
         string _pendingSel;   // driver list to tick once the driver list is read
         readonly HashSet<string> _pcPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // INFs picked for _pcs
         PickMode _pcMode;     // the mode they were picked with (the last pick's)
@@ -177,9 +177,10 @@ namespace DrvInstaller
                 using (var f = new OpenFileDialog { Title = "드라이버 팩", Filter = "드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim", InitialDirectory = DriverService.BrowseStart(_source) })
                     if (f.ShowDialog(this) == DialogResult.OK) { _source = f.FileName; LoadList(); }
             });
+            Dark.AddMenu(_pcMenu, "이 PC 장치 목록 저장...", SaveDeviceList);
             Dark.AddMenu(_pcMenu, "PC 목록 폴더로 고르기...", () => { var d = PickFolder("PC 장치 목록(*" + DriverService.DeviceListExt + ") 폴더"); if (d != null) PickForPcs(DriverService.DeviceListFiles(d).ToArray()); });
             Dark.AddMenu(_pcMenu, "PC 목록 파일로 고르기...", () => PickForPcs(null));
-            Dark.AddMenu(_pcMenu, "목록 병합...", MergeLists);
+            Dark.AddMenu(_pcMenu, "장치 목록 관리...", () => new ListsForm(() => { Activate(); return this; }).Show(this));   // merging and deleting live there
             _pcMenu.Items.Add(new ToolStripSeparator());
             _clearPcs = Dark.AddMenu(_pcMenu, "PC 장치 지우기", ClearPcDevices);
             _clearPcs.Enabled = false;
@@ -196,13 +197,13 @@ namespace DrvInstaller
                 _tips.SetToolTip(_modeBtns[m], "고르는 방식: " + ModeNames[m]);
                 modes.Controls.Add(_modeBtns[m]);
             }
-            Dark.AddMenu(_selMenu, "체크한 INF를 목록으로 저장...", SaveSelection);
+            Dark.AddMenu(_selMenu, "체크한 INF 저장...", SaveSelection);
             _selMenu.Items.Add(_savedMenu);
             _savedMenu.DropDownItems.Add("(저장한 목록 없음)");   // filled when the menu opens
             _selMenu.Items.Add(new ToolStripSeparator());
             Dark.AddMenu(_selMenu, "파일로 내보내기...", ExportSelection);
             Dark.AddMenu(_selMenu, "파일에서 가져오기...", ImportSelection);
-            Dark.AddMenu(_selMenu, "여러 목록 병합...", MergeSelections);
+            Dark.AddMenu(_selMenu, "여러 개 합치기...", MergeSelections);
             _selMenu.Opening += delegate { FillSavedMenu(); };
             Dark.MenuButton(_selBtn, _selMenu);
             _search.AccessibleName = "찾기";
@@ -217,13 +218,11 @@ namespace DrvInstaller
             UpdateThemeButton();
             Dark.AddMenu(_toolsMenu, "내 팩 관리...", () => new MyPacksForm(this).Show(this));
             _toolsMenu.Items.Add(new ToolStripSeparator());
+            Dark.AddMenu(_toolsMenu, "드라이버팩 합치기...", MergePacks);
+            Dark.AddMenu(_toolsMenu, "드라이버 폴더 합치기...", MergeFolders);
+            _toolsMenu.Items.Add(new ToolStripSeparator());
             Dark.AddMenu(_toolsMenu, "색인 만들기...", BuildIndex);
             Dark.AddMenu(_toolsMenu, "SDIO 색인 위치...", EditSdioIndexPlace);
-            _toolsMenu.Items.Add(new ToolStripSeparator());
-            Dark.AddMenu(_toolsMenu, "드라이버팩 병합...", MergePacks);
-            Dark.AddMenu(_toolsMenu, "드라이버 폴더 병합...", MergeFolders);
-            Dark.AddMenu(_toolsMenu, "이 PC 장치 목록 저장...", SaveDeviceList);
-            Dark.AddMenu(_toolsMenu, "저장한 장치 목록 관리...", () => new ListsForm(() => { Activate(); return this; }).Show(this));
             Dark.MenuButton(_toolsBtn, _toolsMenu);
             var appTitle = new Label { Text = "드라이버팩", AutoSize = true, Font = Wb.Ui(this, 15, FontStyle.Bold) };
             var top = Dark.Row(11);
@@ -856,23 +855,6 @@ namespace DrvInstaller
         }
 
         // One list per Windows and model, written to <folder>\merged (not read back by the folder pick).
-        async void MergeLists()
-        {
-            var dir = PickFolder("병합할 PC 장치 목록(*" + DriverService.DeviceListExt + ") 폴더, 결과는 그 안의 merged 폴더");
-            if (dir == null) return;
-            SetBusy(true, "장치 목록 병합 중...");
-            try
-            {
-                var lines = new List<string>();
-                var outDir = Path.Combine(dir, "merged");
-                var written = await Task.Run(() => DriverService.MergeListFiles(DriverService.DeviceListFiles(dir), outDir, lines.Add));
-                foreach (var l in lines) Log(l);
-                Log(string.Format("목록 {0}개를 병합해 {1}에 저장했습니다.", written, outDir));
-            }
-            catch (Exception ex) { Log("장치 목록을 병합하지 못했습니다: " + ex.Message); }
-            SetBusy(false, "");
-        }
-
         void SetVisible(bool tick)
         {
             foreach (int i in _visible) _ticked[i] = tick;
