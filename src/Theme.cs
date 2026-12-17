@@ -177,8 +177,8 @@ namespace DrvInstaller
             var parts = (item.Count ?? "").Split('/');
             double done, total;
             if (parts.Length == 2 && double.TryParse(parts[0], System.Globalization.NumberStyles.AllowThousands, null, out done)
-                && double.TryParse(parts[1], System.Globalization.NumberStyles.AllowThousands, null, out total) && total > 0 && done > 0)
-                share = Math.Min(1, done / total);   // nothing ticked: no bar (a row of empty tracks reads as lines)
+                && double.TryParse(parts[1], System.Globalization.NumberStyles.AllowThousands, null, out total) && total > 0)
+                share = Math.Min(1, done / total);   // the track is the faint Selected color: empty ones must not read as lines
             using (var bold = new Font(list.Font, FontStyle.Bold))
             {
                 var font = selected ? bold : list.Font;
@@ -199,7 +199,7 @@ namespace DrvInstaller
 
         public static ListBox NavList(float k)
         {
-            var nav = new ListBox { DrawMode = DrawMode.OwnerDrawFixed, IntegralHeight = false, Dock = DockStyle.Fill, ItemHeight = (int)(36 * k) };
+            var nav = new ListBox { DrawMode = DrawMode.OwnerDrawFixed, IntegralHeight = false, Dock = DockStyle.Fill, ItemHeight = (int)(34 * k) };
             nav.DrawItem += DrawNav;
             return nav;
         }
@@ -417,6 +417,19 @@ namespace DrvInstaller
             public override Color SeparatorLight { get { return Border; } }
         }
 
+        // A tick box in a list's first column header (0 none, 1 all, 2 some), drawn by DrawHeader.
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ListView, Func<int>> HeaderChecks = new System.Runtime.CompilerServices.ConditionalWeakTable<ListView, Func<int>>();
+
+        public static void HeaderCheck(ListView list, Func<int> state) { HeaderChecks.Add(list, state); }
+
+        [DllImport("user32.dll")] static extern bool InvalidateRect(IntPtr hwnd, IntPtr rect, bool erase);
+
+        // The header is its own window: repaint it when its tick box may have changed.
+        public static void RefreshHeader(ListView list)
+        {
+            if (list.IsHandleCreated) InvalidateRect(SendMessage(list.Handle, 0x101F /* LVM_GETHEADER */, IntPtr.Zero, IntPtr.Zero), IntPtr.Zero, true);
+        }
+
         // Dark column headers and rows: state image (check box) before the first column's text,
         // later columns muted, the selected line a dark highlight instead of the system's white.
         public static void DrawHeader(ListView list)
@@ -442,7 +455,15 @@ namespace DrvInstaller
                 using (var back = new SolidBrush(Field)) e.Graphics.FillRectangle(back, e.Bounds);
                 using (var line = new Pen(Border)) e.Graphics.DrawLine(line, e.Bounds.Right - 1, e.Bounds.Top + 4, e.Bounds.Right - 1, e.Bounds.Bottom - 4);
                 using (var line = new Pen(Border)) e.Graphics.DrawLine(line, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
-                TextRenderer.DrawText(e.Graphics, e.Header.Text, list.Font, Rectangle.Inflate(e.Bounds, -6, 0), Muted,
+                var text = Rectangle.Inflate(e.Bounds, -6, 0);
+                Func<int> check;
+                if (e.ColumnIndex == 0 && HeaderChecks.TryGetValue(list, out check))
+                {
+                    var img = Checks(list).Images[check()];
+                    e.Graphics.DrawImage(img, e.Bounds.Left + 2, e.Bounds.Top + (e.Bounds.Height - img.Height) / 2);
+                    text = new Rectangle(e.Bounds.Left + img.Width + 8, text.Top, text.Width - img.Width - 2, text.Height);
+                }
+                TextRenderer.DrawText(e.Graphics, e.Header.Text, list.Font, text, Muted,
                                       TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             };
             list.DrawItem += (s, e) => { };

@@ -119,6 +119,7 @@ namespace DrvInstaller
         // The list as Device Manager shows it: a header per device class (folds open/closed),
         // then its rows by device name. Entry >= 0 = row, < 0 = header -(h + 1) of _heads.
         int[] _display = new int[0];
+        bool _flat;   // one class picked on the left: its rows only, no header line (UI 시안 B)
         List<KeyValuePair<string, int[]>> _heads = new List<KeyValuePair<string, int[]>>();
         readonly HashSet<string> _open = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int _anchor = -1;               // line of the last click, where Ctrl+Shift+click's block starts
@@ -299,7 +300,7 @@ namespace DrvInstaller
                 var r = _rows[entry];
                 e.Item = new ListViewItem(new[]
                 {
-                    "      " + r.Device, FileName(r.Record.Path),   // the pack and folder: 팩 안 경로 on the right
+                    (_flat ? "" : "      ") + r.Device, FileName(r.Record.Path),   // the pack and folder: 팩 안 경로 on the right
                     r.Provider, r.DriverVer, string.Join(", ", r.Os), string.Join(", ", r.Arch),
                 }) { StateImageIndex = _ticked[entry] ? 1 : 0 };
             };
@@ -335,6 +336,12 @@ namespace DrvInstaller
             };
             _list.FullRowSelect = true;
             _list.HideSelection = false;
+            Dark.HeaderCheck(_list, () => { int n = _visible.Count(i => _ticked[i]); return n == 0 ? 0 : n == _visible.Length ? 1 : 2; });
+            _list.ColumnClick += (s, e) =>
+            {
+                if (e.Column != 0 || UseWaitCursor || _visible.Length == 0) return;
+                SetVisible(_visible.Any(i => !_ticked[i]));   // all ticked: untick; else tick all
+            };
             _list.Columns.Add("장치 종류 / 장치", (int)(280 * k));
             _list.Columns.Add("INF", (int)(280 * k));
             _list.Columns.Add("제공자", (int)(130 * k));
@@ -390,7 +397,8 @@ namespace DrvInstaller
             _inName.Font = new Font("Consolas", Font.Size + 2, FontStyle.Bold);
             int wide = (int)(300 * k);
             foreach (var l in new[] { _inName, _inSub, _inWhy, _inStats, _inPath }) { l.MaximumSize = new Size(wide, 0); l.Margin = new Padding(3, 2, 3, 6); }
-            _candCaption.MaximumSize = new Size(wide, 0);
+            _candCaption.AutoSize = false;   // height set with its text: 0 in the INF view
+            _candCaption.Width = wide;
             _candCaption.Font = new Font(Font.FontFamily, Font.Size + 1, FontStyle.Bold);
             _candCards.Width = wide + (int)(10 * k);   // room for the scroll bar
             // Docked along the panel's bottom (UI 시안 B): always in view, in both views and with the log open.
@@ -818,11 +826,14 @@ namespace DrvInstaller
                                                                      .ThenBy(i => _rows[i].Record.Path, StringComparer.OrdinalIgnoreCase).ToArray()))
                 .ToList();
             var display = new List<int>();
+            bool flat = !_deviceView && _navClass != null && heads.Count == 1;
             for (int h = 0; h < heads.Count; h++)
             {
+                if (flat) { display.AddRange(heads[h].Value); continue; }
                 display.Add(-(h + 1));
                 if (_open.Contains(heads[h].Key)) display.AddRange(heads[h].Value);
             }
+            _flat = flat;
             _list.SelectedIndices.Clear();   // while the old indices still mean something
             _heads = heads;
             _display = display.ToArray();
@@ -972,9 +983,10 @@ namespace DrvInstaller
             _candAt = p == null ? -1 : select >= 0 ? select : p.Chosen;
             // Never hidden: a control hidden on the form and shown later loses its window (its text stays blank).
             if (p == null) _candCaption.Text = _deviceView ? "PC 장치를 고르면 후보 INF가 여기에 나옵니다." : "";
-            else
+            else _candCaption.Text = p.Device.Name;
+            _candCaption.Height = _candCaption.Text.Length == 0 ? 0 : _candCaption.GetPreferredSize(new Size(_candCaption.Width, 0)).Height;
+            if (p != null)
             {
-                _candCaption.Text = p.Device.Name;
                 int height = (int)(50 * k);
                 for (int i = 0; i < p.Candidates.Count; i++)
                 {
@@ -1122,6 +1134,7 @@ namespace DrvInstaller
 
         void UpdateStatus()
         {
+            Dark.RefreshHeader(_list);
             // Ticks survive filter changes (combine several filtered picks); say when some are hidden.
             int ticked = _ticked.Count(t => t);
             _title.Text = _navClass ?? "전체";
