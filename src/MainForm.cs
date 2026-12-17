@@ -78,6 +78,7 @@ namespace DrvInstaller
         readonly Label _count = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted };
         readonly ListView _devices = new ListView();
         Font _classFont;   // the device class rows
+        readonly bool _installOnly;   // drvsetup.exe: one-line rows, the INF and the reason in the tooltip
         readonly Label _inKind = new Label { AutoSize = true, Text = "선택한 장치", ForeColor = Dark.Muted }, _inName = new Label { AutoSize = true },
                        _inSub = new Label { AutoSize = true, ForeColor = Dark.Muted },
                        _inNow = new Label { AutoSize = true }, _inDriver = new Label { AutoSize = true }, _inWhy = new Label { AutoSize = true },
@@ -99,6 +100,7 @@ namespace DrvInstaller
         // the selected device on the right, the log as a row opened from the bottom bar.
         public MainForm(string initialSource, bool installOnly = false)
         {
+            _installOnly = installOnly;
             Text = "PackLoom - 드라이버 설치" + (_admin ? " (관리자)" : "");
             Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 9.75f);   // the mock's 13 px
             float k = DeviceDpi / 96f;
@@ -216,7 +218,7 @@ namespace DrvInstaller
             _devices.HideSelection = false;
             // drvsetup.exe sizes its columns itself (고급 opens two); here they keep the mock's shares.
             Wb.Table(_devices, new[] { 4 }, new[] { 2, 4 }, installOnly ? new float[0] : new[] { .30f, .13f, .25f, .13f, .19f });
-            _devices.SmallImageList = new ImageList { ImageSize = new Size(1, px(54)) };   // two-line rows: the name, then the INF and versions
+            if (!installOnly) _devices.SmallImageList = new ImageList { ImageSize = new Size(1, px(54)) };   // two-line rows: the name, then the INF and versions
             _devices.Columns.Add("장치", px(280));
             _devices.Columns.Add("상태", px(120));
             _devices.Columns.Add("고른 드라이버", px(300));
@@ -937,17 +939,18 @@ namespace DrvInstaller
                 {
                     bool has = _choices.TryGetValue(d, out c);
                     count++;
+                    string infLine = has ? c.Inf.Path.Substring(c.Inf.Path.LastIndexOfAny(new[] { '/', '\\', '|' }) + 1) + " · "   // "pack.7z|dir/x.inf" -> x.inf
+                                         + (d.DriverInf != null && d.DriverVersion != null ? d.DriverVersion + " → " : "") + c.Inf.Version : null;
                     var item = new ListViewItem(new[]
                     {
-                        indent + d.Name.Trim() + (has ? "\n" + indent + c.Inf.Path.Substring(c.Inf.Path.LastIndexOfAny(new[] { '/', '\\', '|' }) + 1) + " · "   // "pack.7z|dir/x.inf" -> x.inf
-                                             + (d.DriverInf != null && d.DriverVersion != null ? d.DriverVersion + " → " : "") + c.Inf.Version : ""),
+                        indent + d.Name.Trim() + (has && !_installOnly ? "\n" + indent + infLine : ""),
                         Status(d),
                         has ? string.Format("{0} ({1:yyyy-MM-dd}, {2})", c.Inf.Path, c.Inf.Date, c.Inf.Version)
                             : d.HasProblem && _previewedSource != null ? "소스에 맞는 드라이버 없음" : "",
                         has ? (c.Install ? "설치 권장" : "지금 드라이버 유지 권장") : "",
                         d.HardwareIds.Length > 0 ? d.HardwareIds[0] : d.DeviceId
                     }) { Tag = d, Checked = _ticked.Contains(d) };
-                    if (has) item.ToolTipText = c.Reason;
+                    if (has) item.ToolTipText = _installOnly ? infLine + "\r\n" + ShortReason(d, c) : c.Reason;
                     if (d.HasProblem) item.ForeColor = Dark.Bad;
                     else if (has && c.Install) item.ForeColor = Dark.Info;
                     else if (!has) item.ForeColor = Dark.Muted;
@@ -964,6 +967,21 @@ namespace DrvInstaller
             Dark.RefreshHeader(_devices);
             ShowInspector(null);
             UpdateInstallStatus();
+        }
+
+        // drvsetup's tooltip: why this driver, in a few words (Reason is the long English line of the log).
+        static string ShortReason(DeviceInfo d, DriverChoice c)
+        {
+            string r = c.Reason ?? "";
+            if (r.StartsWith("device has a problem")) return "장치에 문제가 있어 설치 (코드 " + d.ErrorCode + ")";
+            if (r.StartsWith("no driver installed")) return "드라이버가 없어 설치";
+            if (r.StartsWith("basic display driver")) return "기본 디스플레이 드라이버만 있어 설치";
+            if (r.StartsWith("current driver's rank unknown")) return "지금 드라이버를 알 수 없어 유지";
+            if (r.StartsWith("current driver ranks same or better")) return "지금 드라이버가 같거나 더 맞아 유지";
+            if (r.StartsWith("better rank, but catalog not signed")) return "더 맞지만 이 Windows용 서명이 없어 유지";
+            if (r.StartsWith("better rank than current driver")) return "지금 드라이버보다 더 맞아 설치";
+            int cut = r.IndexOf(" [");
+            return cut > 0 ? r.Substring(0, cut) : r;
         }
 
         // The device rows under a class row, up to the next class row.
