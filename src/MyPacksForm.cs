@@ -18,7 +18,7 @@ namespace DrvInstaller
         readonly PackForm _packWindow;
         readonly TextBox _folder = new TextBox(), _source = new TextBox(), _log = new TextBox();
         readonly ListView _packs = new ListView(), _infs = new ListView();
-        readonly Button _browse = new Button(), _refresh = new Button(), _browseSource = new Button(), _check = new Button(), _rebuild = new Button();
+        readonly Button _browse = new Button(), _refresh = new Button(), _browseSource = new Button(), _check = new Button(), _rebuild = new Button(), _addRecord = new Button();
         readonly Label _title = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 6, 12, 3) };
         readonly Label _count = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted, Margin = new Padding(3, 8, 3, 3) };
         readonly Label _inName = new Label { AutoSize = true }, _inSub = new Label { AutoSize = true, ForeColor = Dark.Muted },
@@ -38,7 +38,7 @@ namespace DrvInstaller
             MinimumSize = new Size((int)(900 * k), (int)(480 * k));
             StartPosition = FormStartPosition.CenterParent;
 
-            var top = Dark.Row(5);
+            var top = Dark.Row(6);
             top.ColumnStyles[2] = new ColumnStyle(SizeType.Percent, 100);
             top.Controls.Add(Dark.Heading(this, "내 팩", 1), 0, 0);
             top.Controls.Add(new Label { Text = "폴더", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 1, 0);
@@ -51,8 +51,10 @@ namespace DrvInstaller
                 if (picked != null) { _folder.Text = picked; Reload(); }
             });
             Setup(_refresh, "새로 고침", Reload);
+            Setup(_addRecord, "기록 만들기...", AddRecords);
             top.Controls.Add(_browse, 3, 0);
             top.Controls.Add(_refresh, 4, 0);
+            top.Controls.Add(_addRecord, 5, 0);
 
             // Left: my packs.
             ListsForm.Columns(_packs, k, "팩", 150, "만든 날", 110, "INF", 45, "크기", 65);
@@ -148,7 +150,7 @@ namespace DrvInstaller
 
         void SetBusy(bool busy)
         {
-            foreach (var c in new Control[] { _folder, _browse, _refresh, _packs, _source, _browseSource, _check, _rebuild }) c.Enabled = !busy;
+            foreach (var c in new Control[] { _folder, _browse, _refresh, _addRecord, _packs, _source, _browseSource, _check, _rebuild }) c.Enabled = !busy;
             UseWaitCursor = busy;
             if (!busy) ShowPack();
         }
@@ -177,6 +179,46 @@ namespace DrvInstaller
             Log(string.Format("{0}: 내 팩 {1}개", dir, packs.Count));
             SetBusy(false);
             if (_packs.Items.Count > 0) _packs.Items[0].Selected = true;
+        }
+
+        // Records for packs made without one, so they show here: each INF's source path is looked up in the
+        // source box's source (else the last one used), or left out when the user says so.
+        async void AddRecords()
+        {
+            string[] files;
+            using (var dlg = new OpenFileDialog { Title = "기록을 만들 드라이버팩", Multiselect = true, Filter = "드라이버 팩 (*.7z;*.zip)|*.7z;*.zip",
+                                                  InitialDirectory = Directory.Exists(_folder.Text) ? _folder.Text : "" })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                files = dlg.FileNames;
+            }
+            string src = _source.Text.Trim().Trim('"');
+            if (!DriverService.SourceExists(src)) src = DriverService.LastSource;
+            if (DriverService.SourceExists(src))
+            {
+                var answer = Dark.Message(this, string.Format("팩을 만든 소스에서 각 INF의 원래 경로를 찾습니다.\n\n소스: {0}\n\n" +
+                                                              "[예] 이 소스로 찾기   [아니요] 소스 없이 만들기\n(다른 소스는 취소하고 오른쪽 '비교할 소스'를 바꾸세요)", src),
+                                          Text, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                if (answer == DialogResult.Cancel) return;
+                if (answer == DialogResult.No) src = "";
+            }
+            else src = "";
+            SetBusy(true);
+            _summary.Text = "팩에 기록을 넣는 중...";
+            int made = 0;
+            foreach (var f in files)
+                try
+                {
+                    int n = await Task.Run(() => DriverService.AddRecord(f, src, line => BeginInvoke((Action)(() => Log("  " + line)))));
+                    Log(string.Format("기록을 만들었습니다: {0} (INF {1}개)", Path.GetFileName(f), n));
+                    made++;
+                }
+                catch (Exception ex) { Log(Path.GetFileName(f) + ": 기록을 만들지 못했습니다: " + ex.Message); }
+            SetBusy(false);
+            if (made == 0) return;
+            string dir = Path.GetDirectoryName(files[0]);
+            if (!string.Equals(_folder.Text.Trim().Trim('"'), dir, StringComparison.OrdinalIgnoreCase)) _folder.Text = dir;
+            Reload();
         }
 
         static string SizeText(long bytes)

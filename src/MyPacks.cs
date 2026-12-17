@@ -69,11 +69,11 @@ namespace DrvInstaller
             return (dot > pack.LastIndexOf('/') ? pack.Substring(0, dot) : pack) + "/" + sourcePath.Substring(sep + 1);
         }
 
-        static string ManifestText(string source, IEnumerable<string> infs, IDictionary<string, InfSummary> info, PackPcs pcs)
+        static string ManifestText(string source, IEnumerable<string> infs, IDictionary<string, InfSummary> info, PackPcs pcs, DateTime? created = null)
         {
             var sb = new StringBuilder();
             sb.AppendLine(ManifestHeader);
-            sb.AppendLine("created=" + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
+            sb.AppendLine("created=" + (created ?? DateTime.Now).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
             sb.AppendLine("source=" + source);
             if (pcs != null) { sb.AppendLine("pclists=" + pcs.Pcs.Count); sb.AppendLine("pickmode=" + pcs.Mode); }
             foreach (var p in infs)
@@ -117,6 +117,50 @@ namespace DrvInstaller
                         foreach (var f in files) za.CreateEntryFromFile(f, f.Substring(dir.Length + 1).Replace('\\', '/'));
             }
             finally { DeleteTree(dir); }
+        }
+
+        // A record for a pack made without one (before records, or elsewhere), from the INFs in it, dated by the file.
+        // With a source, each INF's source path is found by where a build would put it (PackPathOf); else, or
+        // not found, it is left as its pack path: the update check follows hardware IDs, not paths.
+        // Its PC lists are not known, so a rebuild takes all its INFs as ticked by hand. Returns the INF count.
+        public static int AddRecord(string pack, string source, Action<string> say)
+        {
+            string ext = Path.GetExtension(pack).ToLowerInvariant();
+            if (ext != ".7z" && ext != ".zip") throw new NotSupportedException(".7z나 .zip 팩에만 기록을 넣을 수 있습니다");
+            if (ReadManifest(pack) != null) throw new InvalidOperationException("이미 기록이 있습니다");
+            if (!string.IsNullOrEmpty(source) && Directory.Exists(source)
+                && Path.GetFullPath(pack).StartsWith(Path.GetFullPath(source).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("소스 안의 팩입니다 (원본 팩은 바꾸지 않습니다)");
+            string how;
+            var recs = PackRecords(pack, true, out how).Where(r => !r.Path.StartsWith(PcListsDir + "/", StringComparison.OrdinalIgnoreCase))
+                                                       .OrderBy(r => r.Path, StringComparer.OrdinalIgnoreCase).ToList();
+            if (recs.Count == 0) throw new InvalidOperationException("팩에 INF가 없습니다");
+            var bySource = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // pack path -> source path
+            if (!string.IsNullOrEmpty(source))
+            {
+                var errors = new List<string>();
+                foreach (var s in ListRecords(source, errors)) bySource[PackPathOf(s.Path)] = s.Path;
+                foreach (var e in errors) say("소스를 읽지 못함: " + e);
+            }
+            var paths = new List<string>();
+            var info = new Dictionary<string, InfSummary>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in recs)
+            {
+                string p;
+                if (!bySource.TryGetValue(r.Path, out p)) p = r.Path;
+                paths.Add(p);
+                info[p] = Summarize(r);
+            }
+            int found = recs.Count(r => bySource.ContainsKey(r.Path));
+            if (!string.IsNullOrEmpty(source))
+                say(string.Format("{0}: INF {1}개 중 {2}개를 소스에서 찾음{3}", Path.GetFileName(pack), recs.Count, found,
+                                  found < recs.Count ? " (나머지는 새 버전 확인 때 하드웨어 ID로 찾습니다)" : ""));
+            var fi = new FileInfo(pack);
+            AddManifest(pack, ManifestText(found > 0 ? source : "", paths, info, null, fi.LastWriteTime), null, say);
+            // The drivers did not change: keep the pack's index cache good for the new file.
+            if (IndexCacheDir.Length > 0)
+                try { SaveIndex(CacheIndexFile(pack), new FileInfo(pack), recs); } catch (Exception) { }
+            return recs.Count;
         }
 
         // The PC lists a pack keeps, extracted to files in the run's temp folder (none: empty).
@@ -391,6 +435,20 @@ namespace DrvInstaller
             if (same != "같음=DP_T_1.zip|a/x.inf; 같음=DP_T_1.zip|lib/l.inf") return "same source: " + same;
             if (next != "새 버전=DP_T_2.zip|a/x.inf,DP_T_2.zip|b/y.inf; 같음 (소스 경로 바뀜)=DP_T_2.zip|lib/l.inf") return "next release: " + next;
             if (none != "소스에 없음=; 소스에 없음=") return "empty source: " + none;
+            // A pack made without a record gets one: with its source the same as a built one; without, the check still follows IDs.
+            string old1 = Path.Combine(d, "old", "o1.zip"), old2 = Path.Combine(d, "old", "o2.zip");
+            foreach (var o in new[] { old1, old2 })
+                zipOf(o, new[] { "DP_T_1/a/x.inf", inf("01/01/2020,1.0", "%D%=I, PCI\\VEN_1&DEV_1\r\n%D%=I, PCI\\VEN_1&DEV_2\r\n"), "DP_T_1/lib/l.inf", lib });
+            AddRecord(old1, s1, x => { });
+            AddRecord(old2, "", x => { });
+            var r1 = ReadManifest(old1);
+            var r2 = ReadManifest(old2);
+            if (r1 == null || r1.Source != s1 || string.Join(",", r1.Infs.Select(e => e.SourcePath)) != "DP_T_1.zip|a/x.inf,DP_T_1.zip|lib/l.inf" || r1.Infs[0].DriverVer.Length == 0)
+                return "added record: " + (r1 == null ? "none" : r1.Source + " " + string.Join(",", r1.Infs.Select(e => e.SourcePath)));
+            if (show(CheckPack(r1, s2, x => { })) != next) return "added record, next release: " + show(CheckPack(r1, s2, x => { }));
+            if (r2 == null || r2.Source != "" || r2.Infs.Count != 2 || !show(CheckPack(r2, s2, x => { })).StartsWith("새 버전=DP_T_2.zip|a/x.inf,DP_T_2.zip|b/y.inf; 같음"))
+                return "added record without source: " + (r2 == null ? "none" : show(CheckPack(r2, s2, x => { })));
+            try { AddRecord(old1, s1, x => { }); return "record added twice"; } catch (InvalidOperationException) { }
             string selSource;
             var sel = LoadSelection(RebuildSelection(s2, check(s2)), out selSource);
             if (selSource != s2 || string.Join(",", sel) != "DP_T_2.zip|a/x.inf,DP_T_2.zip|b/y.inf,DP_T_2.zip|lib/l.inf") return "rebuild list: " + string.Join(",", sel);
