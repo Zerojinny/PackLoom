@@ -177,8 +177,8 @@ namespace DrvInstaller
             var parts = (item.Count ?? "").Split('/');
             double done, total;
             if (parts.Length == 2 && double.TryParse(parts[0], System.Globalization.NumberStyles.AllowThousands, null, out done)
-                && double.TryParse(parts[1], System.Globalization.NumberStyles.AllowThousands, null, out total) && total > 0)
-                share = Math.Min(1, done / total);
+                && double.TryParse(parts[1], System.Globalization.NumberStyles.AllowThousands, null, out total) && total > 0 && done > 0)
+                share = Math.Min(1, done / total);   // nothing ticked: no bar (a row of empty tracks reads as lines)
             using (var bold = new Font(list.Font, FontStyle.Bold))
             {
                 var font = selected ? bold : list.Font;
@@ -191,7 +191,7 @@ namespace DrvInstaller
                 if (share >= 0)
                 {
                     var track = new Rectangle(box.Left, box.Bottom + bar / 2, box.Width, bar);
-                    using (var b = new SolidBrush(Border)) e.Graphics.FillRectangle(b, track);
+                    using (var b = new SolidBrush(Selected)) e.Graphics.FillRectangle(b, track);
                     using (var b = new SolidBrush(Accent)) e.Graphics.FillRectangle(b, track.Left, track.Top, (int)(track.Width * share), bar);
                 }
             }

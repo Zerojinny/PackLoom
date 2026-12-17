@@ -88,7 +88,8 @@ namespace DrvInstaller
         readonly Button _showDevices = new Button(), _showInfs = new Button();
         readonly Label _title = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 6, 16, 3) };
         readonly Label _status = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted, Margin = new Padding(3, 8, 16, 3) };
-        readonly Button _all = new Button(), _none = new Button(), _expand = new Button(), _collapse = new Button();
+        readonly Button _listBtn = new Button { Text = "보기 ▾" };   // fold and tick the shown lines (INF view)
+        readonly ContextMenuStrip _listMenu = new ContextMenuStrip();
         readonly ListView _list = new ListView();
         readonly ListView _devices = new ListView(), _cands = new ListView();
         readonly Label _candCaption = new Label { AutoSize = true, ForeColor = Dark.Muted, Margin = new Padding(3, 10, 3, 4) };
@@ -162,7 +163,8 @@ namespace DrvInstaller
             _clearPcs = Dark.AddMenu(_pcMenu, "PC 장치 지우기", ClearPcDevices);
             _clearPcs.Enabled = false;
             // Pick mode: three segments side by side, the picked one highlighted (full names in the tooltips).
-            var modes = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Left, Margin = new Padding(3, 3, 3, 3) };
+            // the group's 1 px padding in the border color is the outline around the segments
+            var modes = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Left, Margin = new Padding(3), Padding = new Padding(1), BackColor = Dark.Border };
             for (int m = 0; m < ModeNames.Length; m++)
             {
                 int mode = m;
@@ -259,13 +261,15 @@ namespace DrvInstaller
             Setup(_showDevices, "PC 장치", () => SetView(true));
             Setup(_showInfs, "모든 INF", () => SetView(false));
             _showDevices.Enabled = false;
-            Setup(_all, "보이는 것 선택", () => SetVisible(true));
-            Setup(_none, "보이는 것 해제", () => SetVisible(false));
-            Setup(_expand, "모두 펼치기", () => { _open.UnionWith(_heads.Select(h => h.Key)); BuildDisplay(); });
-            Setup(_collapse, "모두 접기", () => { _open.Clear(); BuildDisplay(); });
+            Dark.AddMenu(_listMenu, "모두 펼치기", () => { _open.UnionWith(_heads.Select(h => h.Key)); BuildDisplay(); });
+            Dark.AddMenu(_listMenu, "모두 접기", () => { _open.Clear(); BuildDisplay(); });
+            _listMenu.Items.Add(new ToolStripSeparator());
+            Dark.AddMenu(_listMenu, "보이는 것 모두 선택", () => SetVisible(true));
+            Dark.AddMenu(_listMenu, "보이는 것 모두 해제", () => SetVisible(false));
+            Dark.MenuButton(_listBtn, _listMenu);
             _title.Font = new Font(Font.FontFamily, Font.Size + 2, FontStyle.Bold);
             var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0), Padding = new Padding(4) };
-            bar.Controls.AddRange(new Control[] { _showDevices, _showInfs, _title, _chips, _filterBtn, _status, _expand, _collapse, _all, _none });
+            bar.Controls.AddRange(new Control[] { _showDevices, _showInfs, _title, _chips, _filterBtn, _listBtn, _status });
             _showDevices.Margin = new Padding(3, 3, 0, 3);
             _showInfs.Margin = new Padding(0, 3, 12, 3);
 
@@ -274,6 +278,7 @@ namespace DrvInstaller
             // Virtual list with its own check images: setting Checked on 50k real items hangs the window.
             _list.VirtualMode = true;
             _list.StateImageList = Dark.CheckImages((int)(16 * k));
+            _list.SmallImageList = new ImageList { ImageSize = new Size(1, (int)(26 * k)) };   // roomier rows
             Dark.DrawHeader(_list);
             _list.RetrieveVirtualItem += (s, e) =>
             {
@@ -343,6 +348,7 @@ namespace DrvInstaller
                 lv.MultiSelect = false;
             }
             _devices.CheckBoxes = true;
+            _devices.SmallImageList = _cands.SmallImageList = new ImageList { ImageSize = new Size(1, (int)(26 * k)) };
             _devices.Columns.Add("장치", (int)(300 * k));
             _devices.Columns.Add("고른 INF", (int)(220 * k));
             _devices.Columns.Add("후보", (int)(60 * k));
@@ -468,7 +474,7 @@ namespace DrvInstaller
             top.Padding = bottom.Padding = new Padding((int)(8 * k));
             Controls.Add(root);
             Dark.Apply(this);
-            foreach (ToolStrip strip in new ToolStrip[] { _sourceMenu, _pcMenu, _selMenu, _filterDrop, _toolsMenu }) Dark.Apply(strip);
+            foreach (ToolStrip strip in new ToolStrip[] { _sourceMenu, _pcMenu, _selMenu, _filterDrop, _toolsMenu, _listMenu }) Dark.Apply(strip);
             Dark.Apply(filters);
             // Not again when a driver list or PC lists already started a load (it would clear their ticks).
             Shown += delegate { if (_loadedSource == null && !UseWaitCursor && DriverService.SourceExists(Src())) LoadList(); };
@@ -555,7 +561,7 @@ namespace DrvInstaller
             // Both views stay visible, the shown one on top: a panel hidden when the form was made and
             // shown later lost its window (and its list's items) under the PC device view.
             if (_deviceView) _devicePanel.BringToFront(); else _list.BringToFront();
-            foreach (var c in new Control[] { _expand, _collapse, _all, _none }) c.Visible = !_deviceView;
+            _listBtn.Visible = !_deviceView;
             _showDevices.BackColor = _deviceView ? Dark.Selected : Dark.Field;
             _showInfs.BackColor = _deviceView ? Dark.Field : Dark.Selected;
             _showDevices.Font = _deviceView ? _bold : Font;
@@ -1103,7 +1109,7 @@ namespace DrvInstaller
                 _status.Text = string.Format("종류 {0} / {1}   ·   선택 {2} INF{3}   ·   표시 {4:N0} / {5:N0}", _heads.Count, _classTotal, ticked,
                                              ticked > shown ? string.Format(" (안 보이는 것 {0}개 포함)", ticked - shown) : "", _visible.Length, _rows.Count);
             }
-            _make.Text = ticked > 0 ? string.Format("만들기  ·  INF {0}개", ticked) : "만들기...";
+            _make.Text = ticked > 0 ? string.Format("팩 만들기  ·  INF {0}개", ticked) : "팩 만들기...";
             RefreshNav();
         }
 
@@ -1566,7 +1572,7 @@ namespace DrvInstaller
 
         void SetBusy(bool busy, string status)
         {
-            foreach (var c in new Control[] { _toolsBtn, _sourceBtn, _pcBtn, _filterBtn, _chips, _selBtn, _search, _showInfs, _all, _none, _expand, _collapse, _format, _split, _make }.Concat(_modeBtns))
+            foreach (var c in new Control[] { _toolsBtn, _sourceBtn, _pcBtn, _filterBtn, _chips, _selBtn, _search, _showInfs, _listBtn, _format, _split, _make }.Concat(_modeBtns))
                 c.Enabled = !busy;
             _showDevices.Enabled = !busy && _picks.Count > 0;
             if (busy) _useCand.Enabled = false;
