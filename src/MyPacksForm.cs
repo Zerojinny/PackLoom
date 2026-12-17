@@ -44,7 +44,7 @@ namespace DrvInstaller
         public MyPacksForm(PackForm packWindow)
         {
             _packWindow = packWindow;
-            Text = "내 팩 관리";
+            Text = "PackLoom - 내 팩 관리";
             Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 9.75f);   // the mock's 13 px
             float k = DeviceDpi / 96f;
             Func<int, int> px = n => (int)(n * k);
@@ -82,7 +82,7 @@ namespace DrvInstaller
             _search.HandleCreated += delegate { SendMessage(_search.Handle, 0x1501 /* EM_SETCUEBANNER */, (IntPtr)1, "팩, 장치, INF"); };
             _search.TextChanged += delegate { FillPacks(); };
             var search = new SearchBox(_search) { Size = new Size(px(220), px(34)) };
-            var appTitle = new Label { Text = "내 팩", AutoSize = true, Font = Wb.Ui(this, 15, FontStyle.Bold) };
+            var appTitle = new Label { Text = "PackLoom", AutoSize = true, Font = Wb.Ui(this, 15, FontStyle.Bold) };
             var top = Dark.Row(7);
             top.ColumnStyles[3] = new ColumnStyle(SizeType.Percent, 100);
             var topItems = new Control[] { appTitle, _folderBtn, _refresh, null, search, _addRecord, _themeBtn };
