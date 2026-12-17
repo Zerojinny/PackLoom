@@ -335,12 +335,17 @@ namespace DrvInstaller
                 }
             }
             Func<string, string> fileName = p => p.Substring(p.LastIndexOfAny(new[] { '/', '|' }) + 1);
+            // The record's source paths, as this source has them when it is the made source a folder level up or down.
+            var srcPaths = Rebase(m.Infs.Select(e => e.SourcePath).ToList(), new HashSet<string>(byPath.Keys, StringComparer.OrdinalIgnoreCase), false);
+            if (srcPaths != null) log("만든 소스와 폴더 한 단계 다른 같은 소스로 봅니다: 경로를 맞춰 찾음");
             var catOs = new Dictionary<int, string[]>();
             Func<int, string[]> srcOs = i => { string[] o; if (!catOs.TryGetValue(i, out o)) catOs[i] = o = CatOs(src[i]); return o; };
 
             var result = new List<PackUpdate>();
-            foreach (var e in m.Infs)
+            for (int at = 0; at < m.Infs.Count; at++)
             {
+                var e = m.Infs[at];
+                string sp = srcPaths != null ? srcPaths[at] : e.SourcePath;
                 var u = new PackUpdate { Entry = e };
                 result.Add(u);
                 InfRecord old;
@@ -353,7 +358,7 @@ namespace DrvInstaller
                     e.DriverVer = s.DriverVer; e.Class = s.Class; e.Device = s.Device;
                 }
                 int samePath;
-                bool pathSame = byPath.TryGetValue(e.SourcePath, out samePath) && CompareVer(vers[samePath], ov) == 0;
+                bool pathSame = byPath.TryGetValue(sp, out samePath) && CompareVer(vers[samePath], ov) == 0;
                 var newer = new HashSet<int>();
                 var equal = new HashSet<int>();
                 int missingIds = 0;
@@ -364,7 +369,7 @@ namespace DrvInstaller
                     else
                     {
                         for (int j = 0; j < src.Count && equal.Count == 0; j++)
-                            if (string.Equals(fileName(src[j].Path), fileName(e.SourcePath), StringComparison.OrdinalIgnoreCase) && CompareVer(vers[j], ov) == 0) equal.Add(j);
+                            if (string.Equals(fileName(src[j].Path), fileName(sp), StringComparison.OrdinalIgnoreCase) && CompareVer(vers[j], ov) == 0) equal.Add(j);
                         if (equal.Count == 0) missingIds = 1;
                     }
                 }
@@ -380,7 +385,7 @@ namespace DrvInstaller
                     if (CompareVer(vers[best], ov) > 0) { newer.Add(best); continue; }
                     var same = cands.Where(c => CompareVer(vers[c], ov) == 0).ToList();
                     if (same.Count == 0) { missingIds++; continue; }
-                    int named = same.FindIndex(c => string.Equals(fileName(src[c].Path), fileName(e.SourcePath), StringComparison.OrdinalIgnoreCase));
+                    int named = same.FindIndex(c => string.Equals(fileName(src[c].Path), fileName(sp), StringComparison.OrdinalIgnoreCase));
                     equal.Add(pathSame && same.Contains(samePath) ? samePath : named >= 0 ? same[named] : same[0]);
                 }
                 u.Paths.AddRange(newer.Concat(equal).Distinct().Select(i => src[i].Path));
@@ -435,6 +440,14 @@ namespace DrvInstaller
             if (same != "같음=DP_T_1.zip|a/x.inf; 같음=DP_T_1.zip|lib/l.inf") return "same source: " + same;
             if (next != "새 버전=DP_T_2.zip|a/x.inf,DP_T_2.zip|b/y.inf; 같음 (소스 경로 바뀜)=DP_T_2.zip|lib/l.inf") return "next release: " + next;
             if (none != "소스에 없음=; 소스에 없음=") return "empty source: " + none;
+            // The made source a folder level up (F:\SDIO vs F:\SDIO\drivers): the same paths, one folder deeper.
+            string nest = Path.Combine(d, "nest");
+            Directory.CreateDirectory(Path.Combine(nest, "drivers"));
+            File.Copy(Path.Combine(s1, "DP_T_1.zip"), Path.Combine(nest, "drivers", "DP_T_1.zip"), true);
+            string up = show(check(nest));
+            if (up != "같음=drivers/DP_T_1.zip|a/x.inf; 같음=drivers/DP_T_1.zip|lib/l.inf") return "made source a folder up: " + up;
+            var down = Rebase(new[] { "drivers/DP_T_1.zip|a/x.inf" }, new HashSet<string>(ListRecords(s1, null).Select(r => r.Path), StringComparer.OrdinalIgnoreCase), true);
+            if (down == null || down[0] != "DP_T_1.zip|a/x.inf") return "list from a folder up: " + (down == null ? "none" : down[0]);
             // A pack made without a record gets one: with its source the same as a built one; without, the check still follows IDs.
             string old1 = Path.Combine(d, "old", "o1.zip"), old2 = Path.Combine(d, "old", "o2.zip");
             foreach (var o in new[] { old1, old2 })

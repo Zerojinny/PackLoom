@@ -485,7 +485,7 @@ namespace DrvInstaller
             _log.Dock = DockStyle.Fill;
             _log.Multiline = true;
             _log.ReadOnly = true;
-            _log.ScrollBars = ScrollBars.Both;
+            _log.ScrollBars = ScrollBars.None;   // closed: a 0 px box would still draw its scroll bars' corner
             _log.WordWrap = false;
             _log.Font = new Font("Consolas", 9f);
             _log.Margin = new Padding(0);
@@ -494,6 +494,7 @@ namespace DrvInstaller
                 var rows = ((TableLayoutPanel)_log.Parent).RowStyles;
                 bool open = rows[2].Height == 0;
                 rows[2] = new RowStyle(SizeType.Absolute, open ? 150 * k : 0);
+                _log.ScrollBars = open ? ScrollBars.Both : ScrollBars.None;
                 _logBtn.Text = open ? "로그 ▾" : "로그 ▸";
                 if (open) { _log.SelectionStart = _log.TextLength; _log.ScrollToCaret(); }
             });
@@ -1473,6 +1474,7 @@ namespace DrvInstaller
             {
                 var here = new HashSet<string>(_rows.Select(r => r.Record.Path), StringComparer.OrdinalIgnoreCase);
                 if (paths.All(here.Contains)) { other = false; Log("목록의 소스(" + source + ")와 경로만 다른 같은 소스로 봅니다: INF가 모두 지금 소스에 있음"); }
+                else if (DriverService.Rebase(paths, here, true) != null) { other = false; Log("목록의 소스(" + source + ")와 폴더 한 단계 다른 같은 소스로 봅니다: INF가 모두 지금 소스에 있음"); }
             }
             else if (other && _rows.Count == 0 && DriverService.SameSource(source, Src()))
             {
@@ -1499,6 +1501,9 @@ namespace DrvInstaller
             int now = _ticked.Count(t => t);
             if (!loaded && now > 0 && Dark.Message(this, string.Format("지금 체크한 INF {0}개를 '{1}' 목록(INF {2}개)으로 바꿉니다.", now, Path.GetFileNameWithoutExtension(file), paths.Count),
                                                    Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            // A list from the source a folder level up or down (F:\SDIO vs F:\SDIO\drivers): its paths as this one has them.
+            var rebased = DriverService.Rebase(paths, new HashSet<string>(_rows.Select(r => r.Record.Path), StringComparer.OrdinalIgnoreCase), true);
+            if (rebased != null) paths = rebased;
             var want = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
             var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < _rows.Count; i++)

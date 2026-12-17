@@ -1405,6 +1405,37 @@ namespace DrvInstaller
             catch (Exception) { return false; }   // unreadable: not known to be the same
         }
 
+        // Paths of a list or a record made on a source one folder level apart from this one (F:\SDIO\drivers
+        // and F:\SDIO, maybe copied elsewhere too): the same INFs with leading folders added or taken off
+        // ("DP_X.7z|a/x.inf" <-> "drivers/DP_X.7z|a/x.inf"). The prefix is found from the paths themselves.
+        // Returns them as here has them (in order; those that do not fit as they were), or null: with all,
+        // unless every one fits; else unless it fits more of them than they fit as they are.
+        public static List<string> Rebase(IList<string> paths, HashSet<string> here, bool all)
+        {
+            int asIs = paths.Count(here.Contains);
+            if (paths.Count == 0 || asIs == paths.Count) return null;
+            var adds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var strips = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in paths.Where(p => !here.Contains(p)).Take(20))
+            {
+                for (int i = p.IndexOf('/'); i >= 0 && (p.IndexOf(PackSep) < 0 || i < p.IndexOf(PackSep)); i = p.IndexOf('/', i + 1))
+                    if (here.Contains(p.Substring(i + 1))) strips.Add(p.Substring(0, i + 1));
+                foreach (var h in here)
+                    if (h.Length > p.Length && h[h.Length - p.Length - 1] == '/' && h.EndsWith(p, StringComparison.OrdinalIgnoreCase))
+                        adds.Add(h.Substring(0, h.Length - p.Length));
+            }
+            List<string> best = null;
+            int bestFit = asIs;
+            foreach (var cand in adds.Select(x => (Func<string, string>)(p => x + p))
+                         .Concat(strips.Select(x => (Func<string, string>)(p => p.StartsWith(x, StringComparison.OrdinalIgnoreCase) ? p.Substring(x.Length) : p))))
+            {
+                var mapped = paths.Select(p => { string q = cand(p); return here.Contains(q) ? q : p; }).ToList();
+                int fit = mapped.Count(here.Contains);
+                if (fit > bestFit) { best = mapped; bestFit = fit; }
+            }
+            return best == null || (all && bestFit < paths.Count) ? null : best;
+        }
+
         static ulong Fnv(string s)
         {
             ulong h = 14695981039346656037;   // FNV-1a 64, stable across runs

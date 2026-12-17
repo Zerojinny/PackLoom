@@ -163,7 +163,7 @@ namespace DrvInstaller
 
         public const char BadgeSep = '\x1F';   // "AMD Radeon RX 6600\x1F직접 바꿈": the name, then a warning badge
 
-        sealed class TableLook { public int[] Mono, Dim; public int Hot = -1; public Action Fill; }
+        sealed class TableLook { public int[] Mono, Dim; public int Hot = -1; public Action Fill; public Func<ListViewItem, int, Color[]> Pill; }
         static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ListView, TableLook> Looks = new System.Runtime.CompilerServices.ConditionalWeakTable<ListView, TableLook>();
 
         // A list as the mock's table: rows 40 px apart with a line under each, a 12 px muted header on the
@@ -172,9 +172,10 @@ namespace DrvInstaller
         // row (a class header of the INF list) is the panel color. Check boxes: the state images, or the
         // header's (Dark.HeaderCheck).
         // shares: each column's part of the width (the mock's percentages), kept as the list resizes.
-        public static void Table(ListView list, int[] mono, int[] dim, float[] shares)
+        // pills (optional): a cell's { back, text } colors to draw it as a rounded label (a status), or of its badge; null: plain.
+        public static void Table(ListView list, int[] mono, int[] dim, float[] shares, Func<ListViewItem, int, Color[]> pills = null)
         {
-            var look = new TableLook { Mono = mono, Dim = dim };
+            var look = new TableLook { Mono = mono, Dim = dim, Pill = pills };
             Looks.Add(list, look);
             list.OwnerDraw = true;
             list.BorderStyle = BorderStyle.None;
@@ -271,6 +272,16 @@ namespace DrvInstaller
                 try
                 {
                     var font = group ? item.Font : look.Mono.Contains(e.ColumnIndex) ? (own = Mono(12)) : list.Font;
+                    var pc = look.Pill == null ? null : look.Pill(item, e.ColumnIndex);
+                    if (badge == null && pc != null && value.Length > 0)
+                        using (var small = Ui(list, 12, FontStyle.Bold))
+                        {
+                            int w = Math.Min(text.Width, TextRenderer.MeasureText(e.Graphics, value, small, Size.Empty, TextFormatFlags.NoPadding).Width + (int)(16 * k));
+                            var box = new Rectangle(text.Left, text.Top + (text.Height - (int)(22 * k)) / 2, w, (int)(22 * k));
+                            Box(e.Graphics, box, 5 * k, pc[0], Color.Empty, 0);
+                            TextRenderer.DrawText(e.Graphics, value, small, Rectangle.Inflate(box, -(int)(8 * k), 0), pc[1], flags);
+                            return;
+                        }
                     if (badge == null) { TextRenderer.DrawText(e.Graphics, value, font, text, color, flags); return; }
                     using (var small = Ui(list, 11))
                     {
@@ -278,8 +289,8 @@ namespace DrvInstaller
                         int nw = Math.Min(TextRenderer.MeasureText(e.Graphics, value, font, Size.Empty, TextFormatFlags.NoPadding).Width, text.Width - bw - (int)(6 * k));
                         TextRenderer.DrawText(e.Graphics, value, font, new Rectangle(text.Left, text.Top, Math.Max(0, nw), text.Height), color, flags);
                         var pill = new Rectangle(text.Left + nw + (int)(6 * k), text.Top + (text.Height - (int)(18 * k)) / 2, bw, (int)(18 * k));
-                        Box(e.Graphics, pill, 4 * k, Dark.WarnBack, Color.Empty, 0);
-                        TextRenderer.DrawText(e.Graphics, badge, small, pill, Dark.WarnText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                        Box(e.Graphics, pill, 4 * k, pc != null ? pc[0] : Dark.WarnBack, Color.Empty, 0);
+                        TextRenderer.DrawText(e.Graphics, badge, small, pill, pc != null ? pc[1] : Dark.WarnText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
                     }
                 }
                 finally { if (own != null) own.Dispose(); }
