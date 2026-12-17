@@ -160,7 +160,7 @@ namespace DrvInstaller
             UpdateThemeButton();
             _sourceShow.Font = Wb.Mono(12);
             _sourceShow.Height = px(34);
-            var appTitle = new Label { Text = "드라이버 설치", AutoSize = true, Font = Wb.Ui(this, 15, FontStyle.Bold) };
+            var appTitle = new Label { Text = "PackLoom", AutoSize = true, Font = Wb.Ui(this, 15, FontStyle.Bold) };
             var topItems = installOnly ? new Control[] { appTitle, _sourceShow, _settingsBtn, _themeBtn }
                                        : new Control[] { appTitle, _sourceBtn, _extractBtn, null, search, _themeBtn };
             var top = Dark.Row(topItems.Length);

@@ -363,7 +363,7 @@ namespace DrvInstaller
                 if (!string.IsNullOrEmpty(Prefix)) w += TextRenderer.MeasureText(g, Prefix, f, Size.Empty, TextFormatFlags.NoPadding).Width + (int)(8 * k);
                 if (Arrow) w += TextRenderer.MeasureText(g, "▾", f, Size.Empty, TextFormatFlags.NoPadding).Width + (int)(8 * k);
             }
-            return new Size(w + 2 * Pad(), h);
+            return new Size(Math.Max(w + 2 * Pad(), MinimumSize.Width), h);   // a table sizes its column from this, not from MinimumSize
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hot = true; Invalidate(); base.OnMouseEnter(e); }

@@ -224,7 +224,7 @@ namespace DrvInstaller
             Dark.AddMenu(_toolsMenu, "색인 만들기...", BuildIndex);
             Dark.AddMenu(_toolsMenu, "SDIO 색인 위치...", EditSdioIndexPlace);
             Dark.MenuButton(_toolsBtn, _toolsMenu);
-            var appTitle = new Label { Text = "드라이버팩", AutoSize = true, Font = Wb.Ui(this, 15, FontStyle.Bold) };
+            var appTitle = new Label { Text = "PackLoom", AutoSize = true, Font = Wb.Ui(this, 15, FontStyle.Bold) };
             var top = Dark.Row(11);
             top.ColumnStyles[5] = new ColumnStyle(SizeType.Percent, 100);
             var topItems = new Control[] { appTitle, _sourceBtn, _loadBtn, _pcBtn, modes, null, search, _selBtn, _toolsBtn, _installBtn, _themeBtn };
