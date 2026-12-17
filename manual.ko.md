@@ -1,4 +1,6 @@
-# drvinst 사용 설명서
+# PackLoom 사용 설명서
+
+PackLoom은 이 프로그램 묶음의 이름입니다. 실행 파일 이름(drvinst.exe, driverpack_creator.exe, drvsetup.exe, drvcollect.exe)은 그대로입니다.
 
 drvinst는 드라이버 폴더나 드라이버 팩(.zip/.7z/.wim)에서 **이 PC 하드웨어에 맞는 드라이버만** 골라 설치하는 도구입니다.
 장치마다 가장 알맞은 드라이버 하나를 고르고, 지금 드라이버보다 나을 때만 설치합니다(SDIO와 같은 기준).

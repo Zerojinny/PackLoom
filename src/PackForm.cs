@@ -147,7 +147,7 @@ namespace DrvInstaller
 
         public PackForm(string initialSource)
         {
-            Text = "드라이버팩 만들기";
+            Text = "PackLoom - 드라이버팩 만들기";
             Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 9.75f);   // the mock's 13 px
             float k = DeviceDpi / 96f;
             ClientSize = new Size((int)(1320 * k), (int)(860 * k));

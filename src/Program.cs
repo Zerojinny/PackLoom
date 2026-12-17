@@ -41,7 +41,7 @@ namespace DrvInstaller
 
         static void Usage()
         {
-            Console.WriteLine("drvinst - basic driver installer");
+            Console.WriteLine("drvinst (PackLoom) - basic driver installer");
             Console.WriteLine("  drvinst scan [/problem]     list PnP devices + hardware IDs");
             Console.WriteLine("  drvinst collect [<file|folder>]   save this PC's devices with an oem*.inf driver or none");
             Console.WriteLine("      (default <COMPUTERNAME>.drvlist here); GUI 드라이버팩 만들기 'PC 목록으로 선택' picks their drivers");

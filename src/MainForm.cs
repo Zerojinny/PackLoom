@@ -98,7 +98,7 @@ namespace DrvInstaller
         // the selected device on the right, the log as a row opened from the bottom bar.
         public MainForm(string initialSource, bool installOnly = false)
         {
-            Text = "drvinst - 드라이버 설치" + (_admin ? " (관리자)" : "");
+            Text = "PackLoom - 드라이버 설치" + (_admin ? " (관리자)" : "");
             Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 9.75f);   // the mock's 13 px
             float k = DeviceDpi / 96f;
             Func<int, int> px = n => (int)(n * k);
