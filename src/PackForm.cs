@@ -299,7 +299,8 @@ namespace DrvInstaller
                 var r = _rows[entry];
                 e.Item = new ListViewItem(new[]
                 {
-                    "      " + r.Device, r.Record.Path, r.Provider, r.DriverVer, string.Join(", ", r.Os), string.Join(", ", r.Arch),
+                    "      " + r.Device, FileName(r.Record.Path),   // the pack and folder: 팩 안 경로 on the right
+                    r.Provider, r.DriverVer, string.Join(", ", r.Os), string.Join(", ", r.Arch),
                 }) { StateImageIndex = _ticked[entry] ? 1 : 0 };
             };
             // Box = tick (a header ticks its whole class); a header's text folds it open/closed.
