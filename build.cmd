@@ -28,4 +28,7 @@ if errorlevel 1 (echo BUILD FAILED: drvsetup.exe & exit /b 1)
   src\DriverService.cs src\DriverPack.cs src\MyPacks.cs src\Collect.cs
 if errorlevel 1 (echo BUILD FAILED: drvcollect.exe & exit /b 1)
 
-echo BUILD OK: bin\drvinst.exe, bin\driverpack_creator.exe, bin\drvsetup.exe, bin\drvcollect.exe
+rem Server GC for the three that read packs (see src\app.config); drvcollect only scans this PC.
+for %%e in (drvinst driverpack_creator drvsetup) do copy /y src\app.config bin\%%e.exe.config >nul
+
+echo BUILD OK: bin\drvinst.exe, bin\driverpack_creator.exe, bin\drvsetup.exe, bin\drvcollect.exe (+ .exe.config)

@@ -1369,6 +1369,51 @@ namespace DrvInstaller
             return failed;
         }
 
+        // A source read by the pack window's 불러오기 is opened again on the next start while its packs,
+        // INFs and catalogs keep their paths and sizes. Only that stamp is saved: the list itself comes
+        // from the packs' cached indexes, which 불러오기 just wrote. One file of the whole list was slower
+        // on SDIO (52,758 INFs: 11 s to open, 8.5 s to save) than those indexes read side by side (8 s).
+        static string SavedListFile(string source)
+        {
+            return Path.Combine(IndexCacheDir, "source_" + Fnv(source.Trim().TrimEnd('\\').ToLowerInvariant()).ToString("x16") + ".txt");
+        }
+
+        static long SourceStamp(string source)
+        {
+            int image;
+            string file = SplitImageIndex(source, out image);
+            if (!Directory.Exists(source)) return new FileInfo(file).Length;
+            string root = Path.GetFullPath(source).TrimEnd('\\');
+            var exts = new[] { ".inf", ".cat", ".zip", ".7z", ".wim" };
+            var files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+                                 .Where(f => exts.Contains(Path.GetExtension(f).ToLowerInvariant()))
+                                 .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+                                 .Select(f => f.Substring(root.Length).ToLowerInvariant() + "|" + new FileInfo(f).Length);
+            return (long)Fnv(string.Join("\n", files));
+        }
+
+        static ulong Fnv(string s)
+        {
+            ulong h = 14695981039346656037;   // FNV-1a 64, stable across runs
+            foreach (char c in s) { h ^= c; h *= 1099511628211; }
+            return h;
+        }
+
+        public static void SaveSourceList(string source)
+        {
+            if (IndexCacheDir.Length == 0) return;
+            Directory.CreateDirectory(IndexCacheDir);
+            File.WriteAllText(SavedListFile(source), SourceStamp(source).ToString(CultureInfo.InvariantCulture));
+        }
+
+        // Null when the source was not read by 불러오기, or changed since.
+        public static List<InfRecord> LoadSourceList(string source, List<string> errors)
+        {
+            if (IndexCacheDir.Length == 0) return null;
+            string file = SavedListFile(source);
+            return File.Exists(file) && File.ReadAllText(file) == SourceStamp(source).ToString(CultureInfo.InvariantCulture) ? ListRecords(source, errors) : null;
+        }
+
         // Our index: gzip'd UTF-8 lines of tab-separated fields. The header holds the pack's size
         // (a changed size makes it stale) and write time. Per INF: "inf path", "v key value",
         // "c catalog osattr"; per manufacturer "m decorations..."; per models section "s pos";
@@ -2089,6 +2134,25 @@ namespace DrvInstaller
                 if (!log[0].StartsWith("up to date") || LoadIndex(Path.Combine(idx, "pack" + IndexExt), new FileInfo(packZip)) == null
                     || LoadIndex(Path.Combine(idx, "pack" + IndexExt), new FileInfo(grown)) != null)
                 { msg = "selftest FAIL: own index freshness: " + string.Join("; ", log); return false; }
+
+                // A source's saved list: opened while the source is the same, not once a pack in it changes.
+                string keepCache = IndexCacheDir;
+                IndexCacheDir = Path.Combine(root, "cache");
+                try
+                {
+                    var whole = ListRecords(packs, new List<string>());
+                    SaveSourceList(packs);
+                    var again = LoadSourceList(packs, new List<string>());
+                    if (again == null || again.Count != whole.Count || again[0].Path != whole[0].Path)
+                    { msg = "selftest FAIL: saved source list not opened"; return false; }
+                    string extra = Path.Combine(packs, "extra.cat");
+                    File.WriteAllText(extra, "x");
+                    bool stale = LoadSourceList(packs, null) == null;
+                    File.Delete(extra);
+                    if (!stale || LoadSourceList(Path.Combine(root, "elsewhere"), null) != null)
+                    { msg = "selftest FAIL: saved source list opened after the source changed"; return false; }
+                }
+                finally { IndexCacheDir = keepCache; }
 
                 var dirs = MatchDirs(new[] { "good/g.inf" });
                 Directory.CreateDirectory(dest);

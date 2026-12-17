@@ -38,7 +38,7 @@ namespace DrvInstaller
         readonly ToolTip _tips = new ToolTip();
         readonly ToolStripMenuItem _clearPcs;
         readonly WbButton _selBtn = new WbButton { Text = "목록", Arrow = true };   // saved driver lists (.drvsel)
-        readonly WbButton _installBtn = new WbButton(), _toolsBtn = new WbButton { Text = "도구", Arrow = true };
+        readonly WbButton _loadBtn = new WbButton(), _installBtn = new WbButton(), _toolsBtn = new WbButton { Text = "도구", Arrow = true };
         readonly ContextMenuStrip _toolsMenu = new ContextMenuStrip();
 
         string _rebuildTarget;   // 내 팩 관리's 다시 만들기: the pack Make offers to write
@@ -173,7 +173,6 @@ namespace DrvInstaller
                 using (var f = new OpenFileDialog { Title = "드라이버 팩", Filter = "드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim", InitialDirectory = DriverService.BrowseStart(_source) })
                     if (f.ShowDialog(this) == DialogResult.OK) { _source = f.FileName; LoadList(); }
             });
-            Dark.AddMenu(_sourceMenu, "다시 읽기", LoadList);
             Dark.AddMenu(_pcMenu, "PC 목록 폴더로 고르기...", () => { var d = PickFolder("PC 장치 목록(*" + DriverService.DeviceListExt + ") 폴더"); if (d != null) PickForPcs(DriverService.DeviceListFiles(d).ToArray()); });
             Dark.AddMenu(_pcMenu, "PC 목록 파일로 고르기...", () => PickForPcs(null));
             Dark.AddMenu(_pcMenu, "목록 병합...", MergeLists);
@@ -206,6 +205,8 @@ namespace DrvInstaller
             _search.HandleCreated += delegate { SendMessage(_search.Handle, 0x1501 /* EM_SETCUEBANNER */, (IntPtr)1, "장치, INF, 제공자"); };
             _search.TextChanged += delegate { QueueFilter(); };
             var search = new SearchBox(_search) { Size = new Size(px(240), px(34)) };
+            Setup(_loadBtn, "불러오기", () => LoadList(true));
+            _tips.SetToolTip(_loadBtn, "소스의 드라이버를 모두 읽고, 그 목록을 저장해 다음 실행 때 바로 엽니다.");
             Setup(_installBtn, "설치 창", OpenInstall);
             _tips.SetToolTip(_installBtn, "이 PC에 드라이버를 설치하는 창을 엽니다.");
             Setup(_themeBtn, "", () => { Dark.Toggle(); DriverService.LightTheme = Dark.Light; SaveTheme(); UpdateThemeButton(); });
@@ -221,9 +222,9 @@ namespace DrvInstaller
             Dark.AddMenu(_toolsMenu, "저장한 장치 목록 관리...", () => new ListsForm(() => { Activate(); return this; }).Show(this));
             Dark.MenuButton(_toolsBtn, _toolsMenu);
             var appTitle = new Label { Text = "드라이버팩", AutoSize = true, Font = Wb.Ui(this, 15, FontStyle.Bold) };
-            var top = Dark.Row(10);
-            top.ColumnStyles[4] = new ColumnStyle(SizeType.Percent, 100);
-            var topItems = new Control[] { appTitle, _sourceBtn, _pcBtn, modes, null, search, _selBtn, _toolsBtn, _installBtn, _themeBtn };
+            var top = Dark.Row(11);
+            top.ColumnStyles[5] = new ColumnStyle(SizeType.Percent, 100);
+            var topItems = new Control[] { appTitle, _sourceBtn, _loadBtn, _pcBtn, modes, null, search, _selBtn, _toolsBtn, _installBtn, _themeBtn };
             for (int i = 0; i < topItems.Length; i++)
             {
                 if (topItems[i] == null) continue;
@@ -557,7 +558,8 @@ namespace DrvInstaller
             foreach (ToolStrip strip in new ToolStrip[] { _sourceMenu, _pcMenu, _selMenu, _filterDrop, _toolsMenu, _listMenu, _formatMenu }) Dark.Apply(strip);
             Dark.Apply(filters);
             // Not again when a driver list or PC lists already started a load (it would clear their ticks).
-            Shown += delegate { if (_loadedSource == null && !UseWaitCursor && DriverService.SourceExists(Src())) LoadList(); };
+            // At start only the list saved by 불러오기 is opened, while the source is unchanged; packs are not read.
+            Shown += delegate { if (_loadedSource == null && !UseWaitCursor && DriverService.SourceExists(Src())) LoadList(false, true); };
             SetMode(PickMode.Best);
             UpdateSource();
             UpdatePcSummary();
@@ -670,7 +672,9 @@ namespace DrvInstaller
             if (_deviceView) FillDevices(); else ApplyFilter();
         }
 
-        async void LoadList()
+        // reread: read the source (불러오기) and save its list; else the saved list while the source is
+        // unchanged, then the source. savedOnly: the saved list or nothing (at start).
+        async void LoadList(bool reread = false, bool savedOnly = false)
         {
             string src = Src();
             UpdateSource();
@@ -679,13 +683,34 @@ namespace DrvInstaller
                 Dark.Message(this, "드라이버 폴더나 팩 파일(.zip/.7z/.wim)을 고르세요.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            SetBusy(true, "INF 목록 읽는 중...");
+            SetBusy(true, savedOnly ? "저장한 목록 여는 중..." : "INF 목록 읽는 중...");
             try
             {
                 var errors = new List<string>();
-                var rows = await Task.Run(() => DriverService.ListRecords(src, errors).Select(DriverService.Summarize)
-                                                .OrderBy(s => s.Record.Path, StringComparer.OrdinalIgnoreCase).ToList());
+                string saveFailed = null;
+                bool saved = false;
+                var rows = await Task.Run(() =>
+                {
+                    List<InfRecord> records = null;
+                    if (!reread) try { records = DriverService.LoadSourceList(src, errors); } catch (Exception) { }   // unreadable source: read below
+                    saved = records != null;
+                    if (records == null && !savedOnly)
+                    {
+                        records = DriverService.ListRecords(src, errors);
+                        // A list missing an unreadable pack is not kept: it would open without that pack next time.
+                        if (errors.Count == 0) try { DriverService.SaveSourceList(src); } catch (Exception ex) { saveFailed = ex.Message; }
+                    }
+                    return records == null ? null : records.AsParallel().Select(DriverService.Summarize).OrderBy(s => s.Record.Path, StringComparer.OrdinalIgnoreCase).ToList();
+                });
+                if (rows == null)
+                {
+                    Log(src + ": 저장한 목록이 없거나 그 뒤 소스가 바뀌었습니다. '불러오기'를 누르면 읽습니다.");
+                    SetBusy(false, "");
+                    return;
+                }
                 foreach (var e in errors) Log("건너뜀(읽을 수 없는 팩): " + e);
+                if (saveFailed != null) Log("목록을 저장하지 못했습니다(다음 실행 때 다시 읽어야 함): " + saveFailed);
+                else if (errors.Count > 0) Log("읽지 못한 팩이 있어 목록을 저장하지 않았습니다.");
                 _visible = _visibleAll = new int[0];
                 BuildDisplay();   // empty the list before its rows change under it
                 _rows = rows;
@@ -708,7 +733,7 @@ namespace DrvInstaller
                 }
                 UpdatePcSummary();
                 SetView(false);
-                Log(string.Format("{0}: INF {1}개", src, rows.Count));
+                Log(string.Format("{0}: INF {1}개{2}", src, rows.Count, saved ? " (저장한 목록, 다시 읽으려면 '불러오기')" : ""));
                 SetBusy(false, "");
                 if (_pendingSel != null) { var f = _pendingSel; _pendingSel = null; OpenSelection(f, true); }
                 if (_pendingPcs != null) { var p = _pendingPcs; _pendingPcs = null; PickForPcs(p); }
@@ -1718,7 +1743,7 @@ namespace DrvInstaller
 
         void SetBusy(bool busy, string status)
         {
-            foreach (var c in new Control[] { _toolsBtn, _sourceBtn, _pcBtn, _filterBtn, _chips, _selBtn, _search, _showInfs, _listBtn, _formatBtn, _make }.Concat(_modeBtns))
+            foreach (var c in new Control[] { _toolsBtn, _sourceBtn, _loadBtn, _pcBtn, _filterBtn, _chips, _selBtn, _search, _showInfs, _listBtn, _formatBtn, _make }.Concat(_modeBtns))
                 c.Enabled = !busy;
             _showDevices.Enabled = !busy && _picks.Count > 0;
             UseWaitCursor = busy;
