@@ -392,7 +392,8 @@ namespace DrvInstaller
             _candCaption.MaximumSize = new Size(wide, 0);
             _candCaption.Font = new Font(Font.FontFamily, Font.Size + 1, FontStyle.Bold);
             _candCards.Width = wide + (int)(10 * k);   // room for the scroll bar
-            var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0), WrapContents = true };
+            // Docked along the panel's bottom (UI 시안 B): always in view, in both views and with the log open.
+            var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Bottom, Margin = new Padding(0), WrapContents = true, Padding = new Padding((int)(8 * k)) };
             actions.Controls.AddRange(new Control[] { _useCand, _openFolder });
             _log.Dock = DockStyle.Fill;
             _log.Multiline = true;
@@ -400,8 +401,8 @@ namespace DrvInstaller
             _log.ScrollBars = ScrollBars.Both;
             _log.WordWrap = false;
             _log.Font = new Font("Consolas", Font.Size);
-            var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding((int)(10 * k)) };
-            foreach (var c in new Control[] { _candCaption, _candCards, actions, Dark.Caption("고른 INF"), _inName, _inSub, Dark.Caption("왜 이것인가"), _inWhy, _inStats, Dark.Caption("팩 안 경로"), _inPath })
+            var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding((int)(10 * k)), AutoScroll = true };
+            foreach (var c in new Control[] { _candCaption, _candCards, Dark.Caption("고른 INF"), _inName, _inSub, Dark.Caption("왜 이것인가"), _inWhy, _inStats, Dark.Caption("팩 안 경로"), _inPath })
             {
                 right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 right.Controls.Add(c, 0, right.RowStyles.Count - 1);
@@ -423,8 +424,12 @@ namespace DrvInstaller
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 330 * k));
             body.Controls.Add(left, 0, 0);
             body.Controls.Add(center, 1, 0);
-            body.Controls.Add(right, 2, 0);
-            left.BackColor = right.BackColor = Dark.Panel;
+            var rightPanel = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
+            rightPanel.Controls.Add(right);
+            rightPanel.Controls.Add(actions);
+            right.BringToFront();   // the fill is laid out after the bottom bar
+            body.Controls.Add(rightPanel, 2, 0);
+            left.BackColor = rightPanel.BackColor = Dark.Panel;
 
             // Bottom bar: the PC summary, then how to write the pack.
             // .7z first: zip compresses each file alone, so a pack of many similar driver versions
