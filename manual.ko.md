@@ -210,6 +210,7 @@ driverpack_creator.exe는 따로 `driverpack_creator.ini`만 씁니다(키는 �
 | `AutoInstallDelay` | 초 (기본 10) | 자동 설치 전에 취소할 수 있게 기다리는 시간. 0 = 바로 설치 (drvsetup.exe) |
 | `RebootAfter` | 초 (-1 = 안 함) | 설치 후 재부팅까지 시간 (drvsetup.exe, drvinst.exe) |
 | `RebootSilent` | 0 / 1 | 1이면 재부팅을 예약한 뒤 결과 창 없이 닫힘 (drvsetup.exe) |
+| `Theme` | dark / light | 창 색 (기본 dark). 드라이버팩 창 오른쪽 위 해/달 단추로 바꾸면 저장됩니다. |
 | `SdioIndex` | Auto / Same / Folder / Off | SDIO 색인 찾는 곳 |
 | `SdioIndexFolder` | 폴더 | `SdioIndex=Folder`일 때의 위치 |
 | `LastListFolder` | 폴더 | 장치 목록 창이 열리는 폴더 |

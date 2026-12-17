@@ -24,9 +24,10 @@ namespace DrvInstaller
         {
             SetProcessDPIAware();
             Application.EnableVisualStyles();
-            Dark.AppMode();
             Application.SetCompatibleTextRenderingDefault(false);
             try { DriverService.LoadSettings(DriverService.SettingsFile); } catch (Exception) { }   // unreadable settings = defaults
+            Dark.Use(DriverService.LightTheme);
+            Dark.AppMode();
             // drvsetup.exe only (not driverpack_creator.exe): auto install and reboot, from the ini or /auto /reboot:N.
             bool auto = installOnly && DriverService.AutoInstall;
             int rebootAfter = installOnly ? DriverService.RebootAfter : -1;

@@ -1204,6 +1204,7 @@ namespace DrvInstaller
                 if (key.Equals("MyPackFolder", StringComparison.OrdinalIgnoreCase)) MyPackFolder = FromIni("MyPackFolder", value, dir);
                 if (key.Equals("ExtractFolder", StringComparison.OrdinalIgnoreCase)) ExtractFolder = FromIni("ExtractFolder", value, dir);
                 if (key.Equals("DeleteExtracted", StringComparison.OrdinalIgnoreCase)) DeleteExtracted = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
+                if (key.Equals("Theme", StringComparison.OrdinalIgnoreCase)) LightTheme = value.Equals("light", StringComparison.OrdinalIgnoreCase);
             }
         }
 
@@ -1214,7 +1215,8 @@ namespace DrvInstaller
                                        "LastSource=" + ToIni("LastSource", LastSource, dir), "LastListFolder=" + ToIni("LastListFolder", LastListFolder, dir),
                                        "MyPackFolder=" + ToIni("MyPackFolder", MyPackFolder, dir),
                                        "ExtractFolder=" + ToIni("ExtractFolder", ExtractFolder, dir), "DeleteExtracted=" + (DeleteExtracted ? "1" : "0"),
-                                       "AutoInstall=" + (AutoInstall ? "1" : "0"), "AutoInstallDelay=" + AutoInstallDelay, "RebootAfter=" + RebootAfter, "RebootSilent=" + (RebootSilent ? "1" : "0") },
+                                       "AutoInstall=" + (AutoInstall ? "1" : "0"), "AutoInstallDelay=" + AutoInstallDelay, "RebootAfter=" + RebootAfter, "RebootSilent=" + (RebootSilent ? "1" : "0"),
+                                       "Theme=" + (LightTheme ? "light" : "dark") },
                                new UTF8Encoding(false));
         }
 
@@ -1272,6 +1274,7 @@ namespace DrvInstaller
 
         // The driver source (folder or pack) the GUI used last; it opens with it next time.
         public static string LastSource = "";
+        public static bool LightTheme;   // ini Theme=light|dark (GUI colors; default dark)
 
         public static void RememberSource(string source)
         {

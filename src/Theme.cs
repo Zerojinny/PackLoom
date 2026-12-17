@@ -6,15 +6,92 @@ using System.Windows.Forms;
 
 namespace DrvInstaller
 {
-    // drvinst's dark look (UI 시안 B), used by every window: flat controls on near-black panels, one amber
-    // accent for the main actions and ticks, Windows' dark scrollbars and title bar.
+    // drvinst's look (UI 시안 B, workbench), used by every window: flat controls on dark or light panels, one
+    // blue accent for the main actions and ticks, Windows' scrollbars and title bar in the same mode.
+    // Dark or light (ini Theme=); Toggle switches the open windows.
     static class Dark
     {
-        public static readonly Color Back = Color.FromArgb(0x0E, 0x10, 0x13), Panel = Color.FromArgb(0x15, 0x18, 0x1C), Field = Color.FromArgb(0x1C, 0x20, 0x26),
-            Border = Color.FromArgb(0x2A, 0x30, 0x38), Border2 = Color.FromArgb(0x6B, 0x74, 0x80), Text = Color.FromArgb(0xE6, 0xE9, 0xED),
-            Muted = Color.FromArgb(0x9A, 0xA4, 0xAF), Disabled = Color.FromArgb(0x7A, 0x83, 0x8E), Accent = Color.FromArgb(0xE8, 0xA3, 0x3D), OnAccent = Color.FromArgb(0x1A, 0x12, 0x05),
-            Good = Color.FromArgb(0x7F, 0xD1, 0xA8), Selected = Color.FromArgb(0x2B, 0x34, 0x40),
-            Bad = Color.FromArgb(0xFF, 0x8A, 0x7A), Info = Color.FromArgb(0x7A, 0xA7, 0xFF);
+        public static Color Back, Panel, Field, Border, Border2, Text, Muted, Disabled, Accent, OnAccent, Good, Selected, Bad, Info;
+        public static bool Light { get; private set; }
+
+        static Dark() { Use(false); }
+
+        // Every entry differs from the others in both modes: Toggle maps a color to the new mode by its place here.
+        static Color[] Palette() { return new[] { Back, Panel, Field, Border, Border2, Text, Muted, Disabled, Accent, OnAccent, Good, Selected, Bad, Info }; }
+
+        public static void Use(bool light)
+        {
+            Light = light;
+            // Back, Panel, Field, Border, Border2, Text, Muted, Disabled, Accent, OnAccent, Good, Selected, Bad, Info
+            var p = (light
+                ? new[] { 0xF3F4F7, 0xFFFFFF, 0xF8F9FB, 0xD5D9E1, 0x8F96A2, 0x16181D, 0x5B616E, 0x868D99, 0x2459D6, 0xFFFFFE /* not Panel's FFFFFF: Toggle maps by value */, 0x17804A, 0xE4ECFA, 0xC4321F, 0x3366CC }
+                : new[] { 0x0F1115, 0x13161C, 0x1A1F28, 0x2B313C, 0x6B7480, 0xE8EAEE, 0x9AA1AE, 0x7A838E, 0x5B9BFF, 0x0B1020, 0x7FD1A8, 0x1F2A3D, 0xFF8A7A, 0x7AA7FF })
+                .Select(rgb => Color.FromArgb(255, Color.FromArgb(rgb))).ToArray();
+            Back = p[0]; Panel = p[1]; Field = p[2]; Border = p[3]; Border2 = p[4]; Text = p[5]; Muted = p[6];
+            Disabled = p[7]; Accent = p[8]; OnAccent = p[9]; Good = p[10]; Selected = p[11]; Bad = p[12]; Info = p[13];
+            CheckSets = new System.Runtime.CompilerServices.ConditionalWeakTable<ListView, ImageList>();   // check images are drawn in the mode's colors
+            DarkCheckedListBox.Checks = null;
+        }
+
+        // Switch dark <-> light and repaint every open window and themed menu: colors set from the old
+        // palette (a muted label, a selected button) become the same entry of the new one.
+        public static void Toggle()
+        {
+            var from = Palette();
+            Use(!Light);
+            var to = Palette();
+            var map = new System.Collections.Generic.Dictionary<int, Color>();
+            for (int i = 0; i < from.Length; i++) map[from[i].ToArgb()] = to[i];
+            AppMode();
+            foreach (Form f in Application.OpenForms.Cast<Form>().ToList()) { Recolor(f, map); f.Invalidate(true); }
+            foreach (var w in Strips.ToList())
+            {
+                var strip = w.Target as ToolStrip;
+                if (strip == null || strip.IsDisposed) { Strips.Remove(w); continue; }
+                RecolorStrip(strip, map);
+            }
+        }
+
+        static void Recolor(Control c, System.Collections.Generic.Dictionary<int, Color> map)
+        {
+            Color to;
+            if (map.TryGetValue(c.BackColor.ToArgb(), out to) && to != c.BackColor) c.BackColor = to;
+            if (map.TryGetValue(c.ForeColor.ToArgb(), out to) && to != c.ForeColor) c.ForeColor = to;
+            if (c is Form) TitleBar((Form)c);
+            var strip = c as ToolStrip;
+            if (strip != null) { RecolorStrip(strip, map); return; }
+            if (c is Button) ColorButton((Button)c);
+            else if (c is ButtonBase) ((ButtonBase)c).FlatAppearance.BorderColor = Border2;
+            if (c.IsHandleCreated && (c is TextBox || c is ListBox || c is ListView || c is ComboBox)) DarkWindow(c.Handle, NativeTheme(c));
+            var list = c as ListView;
+            if (list != null)
+            {
+                if (list.OwnerDraw && list.IsHandleCreated) DarkWindow(SendMessage(list.Handle, 0x101F /* LVM_GETHEADER */, IntPtr.Zero, IntPtr.Zero), "DarkMode_ItemsView");
+                if (list.StateImageList != null) list.StateImageList = CheckImages(list.StateImageList.ImageSize.Width);
+                if (!list.VirtualMode)
+                    foreach (ListViewItem item in list.Items)
+                    {
+                        if (map.TryGetValue(item.ForeColor.ToArgb(), out to)) item.ForeColor = to;
+                        if (map.TryGetValue(item.BackColor.ToArgb(), out to)) item.BackColor = to;
+                    }
+            }
+            foreach (Control child in c.Controls) Recolor(child, map);
+        }
+
+        static void RecolorStrip(ToolStrip strip, System.Collections.Generic.Dictionary<int, Color> map)
+        {
+            strip.BackColor = Panel;
+            strip.ForeColor = Text;
+            foreach (ToolStripItem item in strip.Items)
+            {
+                StripItem(item);
+                var host = item as ToolStripControlHost;
+                if (host != null) Recolor(host.Control, map);
+            }
+            strip.Invalidate();
+        }
+
+        static readonly System.Collections.Generic.List<WeakReference> Strips = new System.Collections.Generic.List<WeakReference>();
         // Unchecked, checked, mixed (part of a class ticked), drawn for the dark list.
         public static ImageList CheckImages(int size)
         {
@@ -92,21 +169,37 @@ namespace DrvInstaller
             if (e.Index < 0 || e.Index >= list.Items.Count) return;
             var item = (NavItem)list.Items[e.Index];
             bool selected = (e.State & DrawItemState.Selected) != 0;
-            using (var back = new SolidBrush(selected ? Accent : list.BackColor)) e.Graphics.FillRectangle(back, e.Bounds);
+            using (var back = new SolidBrush(selected ? Selected : list.BackColor)) e.Graphics.FillRectangle(back, e.Bounds);
+            int bar = Math.Max(2, e.Bounds.Height / 12);
+            if (selected) using (var mark = new SolidBrush(Accent)) e.Graphics.FillRectangle(mark, e.Bounds.Left, e.Bounds.Top, bar + 1, e.Bounds.Height);
+            // "ticked/total": a thin bar under the text shows how much of the class is ticked
+            double share = -1;
+            var parts = (item.Count ?? "").Split('/');
+            double done, total;
+            if (parts.Length == 2 && double.TryParse(parts[0], System.Globalization.NumberStyles.AllowThousands, null, out done)
+                && double.TryParse(parts[1], System.Globalization.NumberStyles.AllowThousands, null, out total) && total > 0)
+                share = Math.Min(1, done / total);
             using (var bold = new Font(list.Font, FontStyle.Bold))
             {
                 var font = selected ? bold : list.Font;
-                var box = Rectangle.Inflate(e.Bounds, -8, 0);
+                var box = Rectangle.Inflate(e.Bounds, -10, 0);
+                if (share >= 0) box.Height -= bar * 3;
                 var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
-                int countWidth = TextRenderer.MeasureText(item.Count ?? "", font).Width;
-                TextRenderer.DrawText(e.Graphics, item.Count, font, box, selected ? OnAccent : item.Warn ? Bad : Muted, flags | TextFormatFlags.Right);
-                TextRenderer.DrawText(e.Graphics, item.Text, font, new Rectangle(box.Left, box.Top, box.Width - countWidth - 6, box.Height), selected ? OnAccent : Text, flags | TextFormatFlags.Left);
+                int countWidth = TextRenderer.MeasureText(item.Count ?? "", list.Font).Width;
+                TextRenderer.DrawText(e.Graphics, item.Count, list.Font, box, item.Warn ? Bad : Muted, flags | TextFormatFlags.Right);
+                TextRenderer.DrawText(e.Graphics, item.Text, font, new Rectangle(box.Left, box.Top, box.Width - countWidth - 6, box.Height), Text, flags | TextFormatFlags.Left);
+                if (share >= 0)
+                {
+                    var track = new Rectangle(box.Left, box.Bottom + bar / 2, box.Width, bar);
+                    using (var b = new SolidBrush(Border)) e.Graphics.FillRectangle(b, track);
+                    using (var b = new SolidBrush(Accent)) e.Graphics.FillRectangle(b, track.Left, track.Top, (int)(track.Width * share), bar);
+                }
             }
         }
 
         public static ListBox NavList(float k)
         {
-            var nav = new ListBox { DrawMode = DrawMode.OwnerDrawFixed, IntegralHeight = false, Dock = DockStyle.Fill, ItemHeight = (int)(30 * k) };
+            var nav = new ListBox { DrawMode = DrawMode.OwnerDrawFixed, IntegralHeight = false, Dock = DockStyle.Fill, ItemHeight = (int)(36 * k) };
             nav.DrawItem += DrawNav;
             return nav;
         }
@@ -127,7 +220,7 @@ namespace DrvInstaller
 
         public static void TitleBar(Form f)
         {
-            int on = 1;
+            int on = Light ? 0 : 1;
             try { DwmSetWindowAttribute(f.Handle, 20, ref on, 4); } catch (Exception) { }   // DWMWA_USE_IMMERSIVE_DARK_MODE; older Windows keeps a light bar
         }
 
@@ -147,13 +240,9 @@ namespace DrvInstaller
             var b = root as Button;
             if (b != null)
             {
-                bool accent = AccentTag.Equals(b.Tag);
                 b.FlatStyle = FlatStyle.Flat;
-                b.BackColor = accent ? Accent : Field;
-                b.ForeColor = accent ? OnAccent : Text;
-                b.FlatAppearance.BorderColor = accent ? Accent : Border;
-                b.FlatAppearance.MouseOverBackColor = accent ? ControlPaint.Light(Accent, .2f) : Border;
-                if (accent) b.Font = new Font(b.Font, FontStyle.Bold);
+                ColorButton(b);
+                if (AccentTag.Equals(b.Tag)) b.Font = new Font(b.Font, FontStyle.Bold);
                 b.Padding = new Padding(4, 1, 4, 1);
                 b.Paint += PaintDisabled;
             }
@@ -167,17 +256,33 @@ namespace DrvInstaller
                 if (root is ListView) ((ListView)root).BorderStyle = BorderStyle.None;
                 if (root is TextBox || root is ListBox || root is ListView)
                 {
-                    // Edit boxes take the dark text-field theme (a read-only one ignores ForeColor otherwise).
-                    // A multiline one takes Explorer's for dark scroll bars (CFD's stay light).
-                    string theme = root is TextBox && !((TextBox)root).Multiline ? "DarkMode_CFD" : "DarkMode_Explorer";
-                    if (root.IsHandleCreated) DarkWindow(root.Handle, theme);
-                    else root.HandleCreated += (s, e) => DarkWindow(((Control)s).Handle, theme);
+                    // read at handle creation: the mode may have changed since Apply
+                    if (root.IsHandleCreated) DarkWindow(root.Handle, NativeTheme(root));
+                    else root.HandleCreated += (s, e) => DarkWindow(((Control)s).Handle, NativeTheme((Control)s));
                 }
             }
             else if (root is ProgressBar) Progress((ProgressBar)root);
             else if (root is ButtonBase) { ((ButtonBase)root).FlatStyle = FlatStyle.Flat; ((ButtonBase)root).FlatAppearance.BorderColor = Border2; root.Paint += PaintDisabled; }   // check and radio boxes
 
             foreach (Control c in root.Controls) Apply(c);
+        }
+
+        // A button's colors: the accent one filled, the rest a field with a border.
+        static void ColorButton(Button b)
+        {
+            bool accent = AccentTag.Equals(b.Tag);
+            b.BackColor = accent ? Accent : b.BackColor == Selected ? Selected : Field;   // Selected = a picked segment or a filter chip
+            b.ForeColor = accent ? OnAccent : b.ForeColor == Info ? Info : Text;   // Info = a filter chip's text
+            b.FlatAppearance.BorderColor = accent ? Accent : b.BackColor == Selected ? Selected : Border;
+            b.FlatAppearance.MouseOverBackColor = accent ? (Light ? ControlPaint.Dark(Accent, .1f) : ControlPaint.Light(Accent, .2f)) : Light ? Selected : Border;
+        }
+
+        // The native theme of an edit box or list: Windows' dark ones, or the same light ones.
+        // Edit boxes take the text-field theme (CFD; a read-only one ignores ForeColor otherwise);
+        // a multiline one and lists take Explorer's, for scroll bars in the mode (CFD's stay light).
+        static string NativeTheme(Control c)
+        {
+            return c is ComboBox || (c is TextBox && !((TextBox)c).Multiline) ? "DarkMode_CFD" : "DarkMode_Explorer";
         }
 
         // A disabled flat button or check box draws its text embossed in shades of its own
@@ -218,7 +323,7 @@ namespace DrvInstaller
             TextRenderer.DrawText(g, c.Text, c.Font, text, Disabled, flags | TextFormatFlags.Left);
         }
 
-        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ListView, ImageList> CheckSets = new System.Runtime.CompilerServices.ConditionalWeakTable<ListView, ImageList>();
+        static System.Runtime.CompilerServices.ConditionalWeakTable<ListView, ImageList> CheckSets;   // new for each mode (Use)
 
         static ImageList Checks(ListView list)
         {
@@ -247,16 +352,18 @@ namespace DrvInstaller
         // is allowed dark mode: uxtheme #133 AllowDarkModeForWindow (Windows 10 1809+).
         [DllImport("uxtheme.dll", EntryPoint = "#133")] static extern bool AllowDarkModeForWindow(IntPtr hwnd, bool allow);
 
+        // theme: the dark one (DarkMode_X); in light mode the same window takes X.
         static void DarkWindow(IntPtr hwnd, string theme)
         {
-            try { AllowDarkModeForWindow(hwnd, true); } catch (Exception) { }
-            SetWindowTheme(hwnd, theme, null);
+            try { AllowDarkModeForWindow(hwnd, !Light); } catch (Exception) { }
+            SetWindowTheme(hwnd, Light ? theme.Substring("DarkMode_".Length) : theme, null);
         }
 
         // Menus and status bars: dark colors through the professional renderer.
         static void Strip(ToolStrip strip)
         {
             strip.Renderer = new StripRenderer();
+            Strips.Add(new WeakReference(strip));
             strip.BackColor = Panel;
             strip.ForeColor = Text;
             foreach (ToolStripItem item in strip.Items) StripItem(item);
@@ -316,7 +423,7 @@ namespace DrvInstaller
         {
             list.OwnerDraw = true;
             // The header past the last column is the native control's: theme it dark too.
-            Action<ListView> header = l => SetWindowTheme(SendMessage(l.Handle, 0x101F /* LVM_GETHEADER */, IntPtr.Zero, IntPtr.Zero), "DarkMode_ItemsView", null);
+            Action<ListView> header = l => DarkWindow(SendMessage(l.Handle, 0x101F /* LVM_GETHEADER */, IntPtr.Zero, IntPtr.Zero), "DarkMode_ItemsView");
             if (list.IsHandleCreated) header(list); else list.HandleCreated += (s, e) => header((ListView)s);
             // The native header past the last column stays light whatever the theme: never show it.
             Action fill = () =>
@@ -366,14 +473,14 @@ namespace DrvInstaller
         }
     
         // Native menus (text box right-click), tooltips and edit boxes follow the app's mode:
-        // force it dark. uxtheme #135 SetPreferredAppMode (Windows 10 1903+; on 1809 the same
+        // force it to the theme's (3 = ForceLight). uxtheme #135 SetPreferredAppMode (Windows 10 1903+; on 1809 the same
         // ordinal is AllowDarkModeForApp, where 2 = true); older Windows has neither, so ignore.
         [DllImport("uxtheme.dll", EntryPoint = "#135")] static extern int SetPreferredAppMode(int mode);
         [DllImport("uxtheme.dll", EntryPoint = "#136")] static extern void FlushMenuThemes();
 
         public static void AppMode()
         {
-            try { SetPreferredAppMode(2 /* ForceDark */); FlushMenuThemes(); } catch (Exception) { }
+            try { SetPreferredAppMode(Light ? 3 : 2 /* ForceDark */); FlushMenuThemes(); } catch (Exception) { }
         }
 
         // A message box in the theme (the system one stays light). Buttons: OK, OKCancel, YesNo;
@@ -593,15 +700,15 @@ namespace DrvInstaller
 
     sealed class DarkCheckedListBox : CheckedListBox
     {
-        static ImageList _checks;
+        internal static ImageList Checks;   // dropped by Dark.Use: drawn in the mode's colors
 
         protected override void OnDrawItem(DrawItemEventArgs e)
         {
             if (e.Index < 0 || e.Index >= Items.Count) return;
-            if (_checks == null) _checks = Dark.CheckImages((int)(16 * DeviceDpi / 96f));
+            if (Checks == null) Checks = Dark.CheckImages((int)(16 * DeviceDpi / 96f));
             bool selected = (e.State & DrawItemState.Selected) != 0;
             using (var back = new SolidBrush(selected ? Dark.Selected : BackColor)) e.Graphics.FillRectangle(back, e.Bounds);
-            var img = _checks.Images[GetItemChecked(e.Index) ? 1 : 0];
+            var img = Checks.Images[GetItemChecked(e.Index) ? 1 : 0];
             e.Graphics.DrawImage(img, e.Bounds.Left + 1, e.Bounds.Top + (e.Bounds.Height - img.Height) / 2);
             var text = new Rectangle(e.Bounds.Left + img.Width + 4, e.Bounds.Top, e.Bounds.Width - img.Width - 4, e.Bounds.Height);
             TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font, text, Dark.Text,
