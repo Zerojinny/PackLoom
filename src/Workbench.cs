@@ -234,11 +234,13 @@ namespace DrvInstaller
                 float k = K(list);
                 var item = e.Item;
                 bool group = item.Font != null && item.Font.Bold;
+                if (group && e.ColumnIndex > 0) return;   // a group row (a device class) is drawn whole by its first cell
+                var bounds = group ? new Rectangle(e.Bounds.Left, e.Bounds.Top, Math.Max(e.Bounds.Width, list.ClientSize.Width - e.Bounds.Left), e.Bounds.Height) : e.Bounds;
                 bool sel = item.Selected;
                 var back = sel ? Dark.RowSel : item.Index == look.Hot ? Dark.NavOn : group ? Dark.Panel : list.BackColor;
-                using (var b = new SolidBrush(back)) e.Graphics.FillRectangle(b, e.Bounds);
-                using (var pen = new Pen(Dark.Line)) e.Graphics.DrawLine(pen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
-                var text = new Rectangle(e.Bounds.Left + (int)(12 * k), e.Bounds.Top, e.Bounds.Width - (int)(16 * k), e.Bounds.Height - 1);
+                using (var b = new SolidBrush(back)) e.Graphics.FillRectangle(b, bounds);
+                using (var pen = new Pen(Dark.Line)) e.Graphics.DrawLine(pen, bounds.Left, bounds.Bottom - 1, bounds.Right, bounds.Bottom - 1);
+                var text = new Rectangle(bounds.Left + (int)(12 * k), bounds.Top, bounds.Width - (int)(16 * k), bounds.Height - 1);
                 var images = list.CheckBoxes ? Dark.Checks(list) : list.StateImageList;
                 int state = list.CheckBoxes ? (item.Checked ? 1 : 0) : item.StateImageIndex;
                 if (e.ColumnIndex == 0)
@@ -246,10 +248,10 @@ namespace DrvInstaller
                     if (images != null && state >= 0)
                     {
                         var img = images.Images[state];
-                        e.Graphics.DrawImage(img, e.Bounds.Left + (int)(8 * k), e.Bounds.Top + (e.Bounds.Height - img.Height) / 2);
-                        text = new Rectangle(e.Bounds.Left + (int)(8 * k) + img.Width + (int)(12 * k), text.Top, text.Right - e.Bounds.Left - img.Width - (int)(20 * k), text.Height);
+                        e.Graphics.DrawImage(img, bounds.Left + (int)(8 * k), bounds.Top + (bounds.Height - img.Height) / 2);
+                        text = new Rectangle(bounds.Left + (int)(8 * k) + img.Width + (int)(12 * k), text.Top, text.Right - bounds.Left - img.Width - (int)(20 * k), text.Height);
                     }
-                    if (sel) using (var mark = new SolidBrush(Dark.Accent)) e.Graphics.FillRectangle(mark, text.Left - (int)(6 * k), e.Bounds.Top, Math.Max(2, (int)(2 * k)), e.Bounds.Height - 1);
+                    if (sel) using (var mark = new SolidBrush(Dark.Accent)) e.Graphics.FillRectangle(mark, text.Left - (int)(6 * k), bounds.Top, Math.Max(2, (int)(2 * k)), bounds.Height - 1);
                 }
                 bool unticked = list.CheckBoxes ? !item.Checked : item.StateImageIndex == 0;
                 var color = item.ForeColor != list.ForeColor ? item.ForeColor   // a status (a device without a driver)

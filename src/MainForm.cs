@@ -77,6 +77,7 @@ namespace DrvInstaller
         readonly Label _title = new Label { AutoSize = true, Anchor = AnchorStyles.Left };
         readonly Label _count = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted };
         readonly ListView _devices = new ListView();
+        Font _classFont;   // the device class rows
         readonly Label _inKind = new Label { AutoSize = true, Text = "선택한 장치", ForeColor = Dark.Muted }, _inName = new Label { AutoSize = true },
                        _inSub = new Label { AutoSize = true, ForeColor = Dark.Muted },
                        _inNow = new Label { AutoSize = true }, _inDriver = new Label { AutoSize = true }, _inWhy = new Label { AutoSize = true },
@@ -225,17 +226,26 @@ namespace DrvInstaller
             _devices.ItemCheck += (s, e) =>
             {
                 if (_filling) return;
-                var d = (DeviceInfo)_devices.Items[e.Index].Tag;
+                var item = _devices.Items[e.Index];
+                var d = item.Tag as DeviceInfo;
+                if (d == null)
+                {   // a class row (Device Manager style) ticks or clears its whole class
+                    var rows = ClassRows(item).Where(i => _choices.ContainsKey((DeviceInfo)i.Tag)).ToList();
+                    if (rows.Count == 0) { e.NewValue = CheckState.Unchecked; return; }
+                    bool tick = e.NewValue == CheckState.Checked;
+                    BeginInvoke((Action)(() => { foreach (var i in rows) i.Checked = tick; }));
+                    return;
+                }
                 if (!_choices.ContainsKey(d)) { e.NewValue = CheckState.Unchecked; return; }  // nothing to install for it
                 if (e.NewValue == CheckState.Checked) _ticked.Add(d); else _ticked.Remove(d);
                 UpdateInstallStatus();
-                BeginInvoke((Action)(() => Dark.RefreshHeader(_devices)));   // the header's tick, once the check has changed
+                BeginInvoke((Action)(() => { SyncClassTicks(); Dark.RefreshHeader(_devices); }));   // the class rows' and header's ticks, once the check has changed
             };
             _devices.SelectedIndexChanged += delegate
             {
-                ShowInspector(_devices.SelectedItems.Count == 1 ? (DeviceInfo)_devices.SelectedItems[0].Tag : null);
+                ShowInspector(_devices.SelectedItems.Count == 1 ? _devices.SelectedItems[0].Tag as DeviceInfo : null);
             };
-            Func<List<ListViewItem>> tickable = () => _devices.Items.Cast<ListViewItem>().Where(i => _choices.ContainsKey((DeviceInfo)i.Tag)).ToList();
+            Func<List<ListViewItem>> tickable = () => _devices.Items.Cast<ListViewItem>().Where(i => i.Tag is DeviceInfo && _choices.ContainsKey((DeviceInfo)i.Tag)).ToList();
             Dark.HeaderCheck(_devices, () => { var l = tickable(); int n = l.Count(i => i.Checked); return n == 0 ? 0 : n == l.Count ? 1 : 2; });
             _devices.ColumnClick += (s, e) =>
             {
@@ -858,7 +868,7 @@ namespace DrvInstaller
         {
             if (!(e.Control && e.KeyCode == Keys.C) || _devices.SelectedItems.Count == 0) return;
             var lines = _devices.SelectedItems.Cast<ListViewItem>()
-                .Select(i => (DeviceInfo)i.Tag)
+                .Select(i => i.Tag as DeviceInfo).Where(d => d != null)
                 .Select(d => d.Name + "\r\n  " + string.Join("\r\n  ", d.HardwareIds.Concat(d.CompatibleIds)));
             Clipboard.SetText(string.Join("\r\n", lines));
         }
@@ -908,39 +918,73 @@ namespace DrvInstaller
             _filling = true;
             _devices.BeginUpdate();
             _devices.Items.Clear();
+            if (_classFont == null) _classFont = new Font(_devices.Font, FontStyle.Bold);
+            // Device Manager style: a row per device class, its devices under it; one class picked on the left needs no class row.
+            bool grouped = _navKey == NeedKey || _navKey == ProblemKey || _navKey == AllKey;
+            string indent = grouped ? "    " : "";
+            int count = 0;
             DriverChoice c;
-            foreach (var d in _scan.Where(d => shown(d) && (q.Length == 0 || d.Name.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0
+            foreach (var g in _scan.Where(d => shown(d) && (q.Length == 0 || d.Name.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0
                                                             || d.HardwareIds.Any(h => h.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)))
-                                   .OrderByDescending(d => _ticked.Contains(d))
-                                   .ThenByDescending(d => d.HasProblem)
-                                   .ThenBy(d => d.Name.Trim()))
+                                   .GroupBy(d => grouped ? ClassOf(d) : "")
+                                   .OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase))
             {
-                bool has = _choices.TryGetValue(d, out c);
-                var item = new ListViewItem(new[]
+                if (grouped)
+                    _devices.Items.Add(new ListViewItem(new[] { string.Format("{0} ({1})", g.Key, g.Count()), "", "", "", "" }) { Tag = g.Key, Font = _classFont });
+                foreach (var d in g.OrderByDescending(d => _ticked.Contains(d))
+                                        .ThenByDescending(d => d.HasProblem)
+                                        .ThenBy(d => d.Name.Trim()))
                 {
-                    d.Name.Trim() + (has ? "\n" + c.Inf.Path.Substring(c.Inf.Path.LastIndexOfAny(new[] { '/', '\\', '|' }) + 1) + " · "   // "pack.7z|dir/x.inf" -> x.inf
-                                         + (d.DriverInf != null && d.DriverVersion != null ? d.DriverVersion + " → " : "") + c.Inf.Version : ""),
-                    Status(d),
-                    has ? string.Format("{0} ({1:yyyy-MM-dd}, {2})", c.Inf.Path, c.Inf.Date, c.Inf.Version)
-                        : d.HasProblem && _previewedSource != null ? "소스에 맞는 드라이버 없음" : "",
-                    has ? (c.Install ? "설치 권장" : "지금 드라이버 유지 권장") : "",
-                    d.HardwareIds.Length > 0 ? d.HardwareIds[0] : d.DeviceId
-                }) { Tag = d, Checked = _ticked.Contains(d) };
-                if (has) item.ToolTipText = c.Reason;
-                if (d.HasProblem) item.ForeColor = Dark.Bad;
-                else if (has && c.Install) item.ForeColor = Dark.Info;
-                else if (!has) item.ForeColor = Dark.Muted;
-                _devices.Items.Add(item);
+                    bool has = _choices.TryGetValue(d, out c);
+                    count++;
+                    var item = new ListViewItem(new[]
+                    {
+                        indent + d.Name.Trim() + (has ? "\n" + indent + c.Inf.Path.Substring(c.Inf.Path.LastIndexOfAny(new[] { '/', '\\', '|' }) + 1) + " · "   // "pack.7z|dir/x.inf" -> x.inf
+                                             + (d.DriverInf != null && d.DriverVersion != null ? d.DriverVersion + " → " : "") + c.Inf.Version : ""),
+                        Status(d),
+                        has ? string.Format("{0} ({1:yyyy-MM-dd}, {2})", c.Inf.Path, c.Inf.Date, c.Inf.Version)
+                            : d.HasProblem && _previewedSource != null ? "소스에 맞는 드라이버 없음" : "",
+                        has ? (c.Install ? "설치 권장" : "지금 드라이버 유지 권장") : "",
+                        d.HardwareIds.Length > 0 ? d.HardwareIds[0] : d.DeviceId
+                    }) { Tag = d, Checked = _ticked.Contains(d) };
+                    if (has) item.ToolTipText = c.Reason;
+                    if (d.HasProblem) item.ForeColor = Dark.Bad;
+                    else if (has && c.Install) item.ForeColor = Dark.Info;
+                    else if (!has) item.ForeColor = Dark.Muted;
+                    _devices.Items.Add(item);
+                }
             }
+            SyncClassTicks();
             _devices.ShowItemToolTips = true;
             _devices.EndUpdate();
             if (IsHandleCreated) BeginInvoke((Action)(() => Wb.Fit(_devices)));   // once the scroll bar the rows bring is there
             _filling = false;
             _title.Text = nav.Text;
-            _count.Text = string.Format("{0}개", _devices.Items.Count);
+            _count.Text = string.Format("{0}개", count);
             Dark.RefreshHeader(_devices);
             ShowInspector(null);
             UpdateInstallStatus();
+        }
+
+        // The device rows under a class row, up to the next class row.
+        IEnumerable<ListViewItem> ClassRows(ListViewItem head)
+        {
+            for (int i = head.Index + 1; i < _devices.Items.Count && _devices.Items[i].Tag is DeviceInfo; i++) yield return _devices.Items[i];
+        }
+
+        // A class row is ticked when every device in it that has a driver to install is.
+        void SyncClassTicks()
+        {
+            bool was = _filling;
+            _filling = true;
+            foreach (ListViewItem head in _devices.Items)
+            {
+                if (head.Tag is DeviceInfo) continue;
+                var rows = ClassRows(head).Where(i => _choices.ContainsKey((DeviceInfo)i.Tag)).ToList();
+                bool all = rows.Count > 0 && rows.All(i => i.Checked);
+                if (head.Checked != all) head.Checked = all;
+            }
+            _filling = was;
         }
 
         // The selected device: its driver now, the one chosen from the source and why, its IDs.
