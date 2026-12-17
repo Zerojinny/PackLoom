@@ -79,7 +79,8 @@ namespace DrvInstaller
         }
 
         // Several lists as one: every INF once, in first-seen order. sources = each list's source,
-        // distinct (paths are relative to it, so a caller decides what differing sources mean).
+        // distinct, a copy of one at another path counting as it (paths are relative to the source, so a
+        // caller decides what differing sources mean).
         public static List<string> MergeSelections(IEnumerable<string> files, out List<string> sources)
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -89,7 +90,7 @@ namespace DrvInstaller
             {
                 string src;
                 foreach (var p in LoadSelection(f, out src)) if (seen.Add(p)) paths.Add(p);
-                if (src.Length > 0 && !sources.Contains(src, StringComparer.OrdinalIgnoreCase)) sources.Add(src);
+                if (src.Length > 0 && !sources.Any(s => SameSource(s, src))) sources.Add(src);
             }
             return paths;
         }

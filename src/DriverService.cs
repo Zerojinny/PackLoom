@@ -1392,6 +1392,19 @@ namespace DrvInstaller
             return (long)Fnv(string.Join("\n", files));
         }
 
+        // The same source at another path (another drive, a USB stick, a copied folder): driver lists hold
+        // paths relative to the source, so a copy fits them as well. Folders: the same stamp (relative paths
+        // and sizes of their packs, INFs and catalogs); pack files: the same name and size.
+        public static bool SameSource(string a, string b)
+        {
+            a = (a ?? "").Trim().TrimEnd('\\'); b = (b ?? "").Trim().TrimEnd('\\');
+            if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) return true;
+            if (!SourceExists(a) || !SourceExists(b) || Directory.Exists(a) != Directory.Exists(b)) return false;
+            if (!Directory.Exists(a) && !string.Equals(Path.GetFileName(a), Path.GetFileName(b), StringComparison.OrdinalIgnoreCase)) return false;
+            try { return SourceStamp(a) == SourceStamp(b); }
+            catch (Exception) { return false; }   // unreadable: not known to be the same
+        }
+
         static ulong Fnv(string s)
         {
             ulong h = 14695981039346656037;   // FNV-1a 64, stable across runs
@@ -2153,6 +2166,24 @@ namespace DrvInstaller
                     { msg = "selftest FAIL: saved source list opened after the source changed"; return false; }
                 }
                 finally { IndexCacheDir = keepCache; }
+
+                // The same source at another path: a folder copy and a renamed-folder pack file match, a changed copy doesn't.
+                string srcA = Path.Combine(root, "srcA"), srcB = Path.Combine(root, "elsewhere", "srcB");
+                foreach (var dir in new[] { srcA, srcB })
+                {
+                    Directory.CreateDirectory(Path.Combine(dir, "sub"));
+                    File.WriteAllText(Path.Combine(dir, "sub", "p.zip"), "pack");
+                    File.WriteAllText(Path.Combine(dir, "a.inf"), "[Version]");
+                }
+                string selA = Path.Combine(root, "a" + SelectionExt), selB = Path.Combine(root, "b" + SelectionExt);
+                SaveSelection(selA, srcA, new[] { "sub/p.zip|x.inf" });
+                SaveSelection(selB, srcB + "\\", new[] { "a.inf" });
+                List<string> mergedSrcs;
+                MergeSelections(new[] { selA, selB }, out mergedSrcs);
+                bool sameCopy = SameSource(srcA, srcB) && SameSource(Path.Combine(srcA, "sub", "p.zip"), Path.Combine(srcB, "sub", "p.zip")) && mergedSrcs.Count == 1;
+                File.WriteAllText(Path.Combine(srcB, "new.cat"), "x");
+                if (!sameCopy || SameSource(srcA, srcB) || SameSource(srcA, Path.Combine(srcA, "sub", "p.zip")))
+                { msg = "selftest FAIL: same source at another path (" + sameCopy + ", " + string.Join(" | ", mergedSrcs) + ")"; return false; }
 
                 var dirs = MatchDirs(new[] { "good/g.inf" });
                 Directory.CreateDirectory(dest);

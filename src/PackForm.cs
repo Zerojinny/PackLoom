@@ -1466,7 +1466,20 @@ namespace DrvInstaller
             List<string> paths;
             try { paths = DriverService.LoadSelection(file, out source); }
             catch (Exception ex) { Log("드라이버 목록을 읽지 못했습니다 " + Path.GetFileName(file) + ": " + ex.Message); return; }
-            if (!loaded && source.Length > 0 && !string.Equals(source, _loadedSource, StringComparison.OrdinalIgnoreCase) && DriverService.SourceExists(source)
+            bool other = !loaded && source.Length > 0 && !string.Equals(source, _loadedSource, StringComparison.OrdinalIgnoreCase);
+            // Paths in a list are relative to its source: when the loaded source holds them all (a copy on
+            // another drive, a moved folder), tick here without asking; before a load, compare the sources.
+            if (other && _rows.Count > 0 && paths.Count > 0)
+            {
+                var here = new HashSet<string>(_rows.Select(r => r.Record.Path), StringComparer.OrdinalIgnoreCase);
+                if (paths.All(here.Contains)) { other = false; Log("목록의 소스(" + source + ")와 경로만 다른 같은 소스로 봅니다: INF가 모두 지금 소스에 있음"); }
+            }
+            else if (other && _rows.Count == 0 && DriverService.SameSource(source, Src()))
+            {
+                other = false;
+                Log("목록의 소스(" + source + ")와 지금 소스는 경로만 다른 같은 소스입니다.");
+            }
+            if (other && DriverService.SourceExists(source)
                 && (_rows.Count == 0 || Dark.Message(this, string.Format("이 목록은 다른 소스에서 만들었습니다:\n{0}\n\n그 소스를 읽고 체크할까요? (취소: 지금 소스에 체크)", source),
                                                      Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK))
             {
