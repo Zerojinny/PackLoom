@@ -410,8 +410,11 @@ namespace DrvInstaller
                     fill = _hot && Enabled ? Dark.NavOn : Dark.Field; border = Dark.Border; fore = Enabled ? Dark.Text : Dark.Disabled; break;
             }
             if (_down && Enabled && Kind != Look.Accent) fill = Dark.Selected;
-            Wb.Box(g, r, radius, fill, border, 1, dashed);
-            if (Focused && ShowFocusCues) Wb.Box(g, r, radius, Color.Empty, Dark.Accent, 2 * k);
+            bool ring = Focused && ShowFocusCues;
+            // The ring is the accent: on an accent fill it would vanish, so the fill steps in and the ring sits on the background.
+            int gap = ring && Kind == Look.Accent ? (int)(5 * k) : 0;   // the 2 px ring, then 3 px of background
+            Wb.Box(g, Rectangle.Inflate(r, -gap, -gap), Math.Max(1, radius - gap), fill, border, 1, dashed);
+            if (ring) Wb.Box(g, r, radius, Color.Empty, Dark.Accent, 2 * k);
             if (Glyph != null)
             {
                 int s = (int)(16 * k);

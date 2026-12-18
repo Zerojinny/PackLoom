@@ -448,8 +448,8 @@ namespace DrvInstaller
             }
             catch (Exception ex)
             {
-                Log("장치 검색 실패: " + ex.Message);
-                SetBusy(false, "장치 검색 실패");
+                Fail("장치를 검색하지 못했습니다", ex.Message,
+                     _installOnly ? "창을 닫고 관리자로 다시 실행해 보세요." : "'장치 다시 검색'을 누르세요.");
             }
         }
 
@@ -503,8 +503,8 @@ namespace DrvInstaller
             }
             catch (Exception ex)
             {
-                Log("미리보기 실패: " + ex.Message);
-                SetBusy(false, "미리보기 실패");
+                Fail("미리보기를 하지 못했습니다", ex.Message,
+                     (_installOnly ? "설정에서 드라이버 소스를 확인하고" : "드라이버 소스 경로를 확인하고") + " '미리보기'를 다시 누르세요.");
             }
         }
 
@@ -539,7 +539,7 @@ namespace DrvInstaller
                                          _ticked.Count, infs.Count, string.Join("\n", infs.Take(15)) + (infs.Count > 15 ? "\n..." : ""));
             }
             if (!UseExtractFolder()) return;
-            if (!auto && Dark.Message(this, question, "드라이버 설치", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            if (!auto && Dark.Message(this, question, "드라이버 설치", MessageBoxButtons.YesNo, MessageBoxIcon.Question, yes: "설치", no: "취소") != DialogResult.Yes)
                 return;
 
             SetBusy(true, "설치 중... (큰 드라이버 팩은 몇 분 걸릴 수 있습니다)");
@@ -560,8 +560,8 @@ namespace DrvInstaller
             }
             catch (Exception ex)
             {
-                Log("설치 실패: " + ex.Message);
-                SetBusy(false, "설치 실패");
+                Fail("설치하지 못했습니다", ex.Message,
+                     "드라이버 소스 파일과 풀어놓을 폴더의 빈 공간을 확인하고 '설치'를 다시 누르세요.");
                 return;
             }
             Log(output.TrimEnd());
@@ -582,13 +582,25 @@ namespace DrvInstaller
         {
             string o;
             int rc = DriverService.Reboot(_rebootAfter, out o);
-            if (rc != 0) { Log("재부팅을 예약하지 못했습니다: " + o.Trim()); return false; }
+            if (rc != 0)
+            {   // the result box the caller shows next says it too, so drvsetup.exe (no log) shows it
+                Log("재부팅을 예약하지 못했습니다: " + o.Trim());
+                Dark.Message(this, "재부팅을 예약하지 못했습니다:\n" + o.Trim() + "\n\n드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요.",
+                             "드라이버 설치", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
             Log(string.Format("  → {0}초 뒤 재부팅합니다.", _rebootAfter));
             if (DriverService.RebootSilent) { Close(); return true; }   // ini RebootSilent=1: no box, Windows' countdown goes on
-            if (Dark.Message(this, string.Format("설치 결과: {0}\n\n{1}초 뒤 재부팅합니다. 재부팅하지 않으려면 '취소'를 누르세요.", result, _rebootAfter),
-                             "드라이버 설치", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) == DialogResult.Cancel)
+            if (Dark.Message(this, string.Format("설치 결과: {0}\n\n{1}초 뒤 재부팅합니다. 재부팅하지 않으려면 '재부팅 취소'를 누르세요.", result, _rebootAfter),
+                             "드라이버 설치", MessageBoxButtons.OKCancel, MessageBoxIcon.Information, yes: "재부팅", no: "재부팅 취소") == DialogResult.Cancel)
             {
-                Log(DriverService.CancelReboot() == 0 ? "  → 재부팅을 취소했습니다." : "  → 재부팅 취소 실패 (이미 시작됨?)");
+                if (DriverService.CancelReboot() == 0) Log("  → 재부팅을 취소했습니다.");
+                else
+                {
+                    Log("  → 재부팅 취소 실패 (이미 시작됨?)");
+                    Dark.Message(this, "재부팅을 취소하지 못했습니다. 이미 시작됐을 수 있으니 열려 있는 작업을 바로 저장하세요.",
+                                 "드라이버 설치", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
                 Rescan();
             }
             return true;
@@ -601,7 +613,9 @@ namespace DrvInstaller
             try { if (dir.Length > 0) Directory.CreateDirectory(dir); }
             catch (Exception ex)
             {
-                Dark.Message(this, "드라이버를 풀어놓을 폴더를 만들 수 없습니다:\n" + dir + "\n\n" + ex.Message, "드라이버 설치", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Dark.Message(this, "드라이버를 풀어놓을 폴더를 만들 수 없습니다:\n" + dir + "\n\n" + ex.Message + "\n\n"
+                                   + (_installOnly ? "설정에서" : "'풀 폴더' 단추로") + " 쓸 수 있는 다른 폴더를 고르세요.",
+                             "드라이버 설치", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
             if (dir == DriverService.ExtractFolder && _deleteExtracted.Checked == DriverService.DeleteExtracted) return true;
@@ -1066,6 +1080,14 @@ namespace DrvInstaller
             _progress.Visible = busy;
             UseWaitCursor = busy;
             _status.Text = status;
+        }
+
+        // A failure: why in the log, what failed and what to do in the status line; drvsetup.exe has no log, so a box says why.
+        void Fail(string what, string why, string next)
+        {
+            Log(what + ": " + why);
+            SetBusy(false, what + ". " + next);
+            if (_installOnly) Dark.Message(this, what + ":\n" + why + "\n\n" + next, "드라이버 설치", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         void Log(string text)

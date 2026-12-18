@@ -534,7 +534,8 @@ namespace DrvInstaller
         // A message box in the theme (the system one stays light). Buttons: OK, OKCancel, YesNo;
         // the first is the accent, defaultButton picks which has the focus.
         public static DialogResult Message(IWin32Window owner, string text, string caption, MessageBoxButtons buttons = MessageBoxButtons.OK,
-                                           MessageBoxIcon icon = MessageBoxIcon.None, MessageBoxDefaultButton defaultButton = MessageBoxDefaultButton.Button1)
+                                           MessageBoxIcon icon = MessageBoxIcon.None, MessageBoxDefaultButton defaultButton = MessageBoxDefaultButton.Button1,
+                                           string yes = null, string no = null)
         {
             var ownerForm = owner as Control;
             float k = (ownerForm != null ? ownerForm.DeviceDpi : 96) / 96f;
@@ -551,7 +552,8 @@ namespace DrvInstaller
                 grid.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size((int)(460 * k), 0), Margin = new Padding(0, 4, 0, 0) }, 1, 0);
                 var results = buttons == MessageBoxButtons.YesNo ? new[] { DialogResult.Yes, DialogResult.No }
                             : buttons == MessageBoxButtons.OKCancel ? new[] { DialogResult.OK, DialogResult.Cancel } : new[] { DialogResult.OK };
-                var labels = buttons == MessageBoxButtons.YesNo ? new[] { "예", "아니요" } : new[] { "확인", "취소" };
+                // yes/no: the action's own words ("설치", "취소") in place of 예/확인 and 아니요/취소
+                var labels = buttons == MessageBoxButtons.YesNo ? new[] { yes ?? "예", no ?? "아니요" } : new[] { yes ?? "확인", no ?? "취소" };
                 var made = results.Select((r, i) => new Button { Text = labels[i], DialogResult = r }).ToArray();
                 var bar = ButtonBar(k, made);
                 f.Controls.Add(grid);
