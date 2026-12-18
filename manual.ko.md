@@ -4,6 +4,7 @@ PackLoom은 이 프로그램 묶음의 이름입니다. 실행 파일 이름(drv
 
 drvinst는 드라이버 폴더나 드라이버 팩(.zip/.7z/.wim)에서 **이 PC 하드웨어에 맞는 드라이버만** 골라 설치하는 도구입니다.
 장치마다 가장 알맞은 드라이버 하나를 고르고, 지금 드라이버보다 나을 때만 설치합니다(SDIO와 같은 기준).
+단, **디스크 드라이버는 자동으로 고르지 않습니다.** 디스크는 Windows 기본 드라이버로 동작하고, 팩에 든 것은 쓰기 차단 같은 필터 드라이버라서 잘못 설치하면 Windows가 시작되지 않을 수 있습니다. 필요하면 설치 창에서 직접 체크하세요. **전체 추출**(`/all`)은 이 기준 없이 소스의 INF를 모두 넣으니 주의하세요.
 
 ## 1. 프로그램 구성
 
@@ -31,6 +32,7 @@ drvsetup.exe, driverpack_creator.exe, drvinst.exe는 옆에 있는 `<exe 이름>
 1. `drvsetup.exe`를 실행하고 UAC 창에서 **예**를 누릅니다.
 2. **설정**에서 **소스**에 드라이버 폴더나 팩 파일을 고릅니다.
    SDIO라면 `drivers` 폴더를 고르면 그 안의 팩을 모두 씁니다.
+   소스를 정하지 않으면 `drvsetup.exe`가 있는 폴더의 `drivers` 폴더를 씁니다(있을 때).
 3. 장치를 검색한 뒤 드라이버를 자동으로 찾아, 설치할 장치가 체크된 채로 나옵니다.
 4. 체크를 확인하고 **설치**를 누릅니다.
 5. 끝나면 결과 창이 뜨고 장치를 다시 검색합니다. "재부팅 필요"가 나오면 재부팅하세요.
@@ -55,7 +57,7 @@ drvsetup.exe, driverpack_creator.exe, drvinst.exe는 옆에 있는 `<exe 이름>
 - 위에는 지금 쓰는 소스만 보입니다. 소스, 풀 폴더, 설치 후 삭제, 자동 설치, 자동 재부팅, 재부팅 알림은 **설정** 창에서 바꿉니다.
   **확인**을 누르면 ini에 바로 저장되고, 소스를 바꿨으면 드라이버를 다시 찾습니다.
 - 장치 목록은 **장치·상태·판단**만 한 줄씩 보입니다. 장치 줄에 마우스를 올리면 고른 INF와 버전(지금 → 새 버전), 고른 이유가 짧게 나옵니다.
-  예: `cruwblocker.inf · 10.0.26100.9974 → 1.2.1.1` / `지금 드라이버보다 더 맞아 설치`.
+  예: `alta2dp.inf · 10.0.26100.1 → 1.8.3.1` / `지금 드라이버보다 더 맞아 설치`.
   **고급 ▸**을 누르면 **고른 드라이버**, **하드웨어 ID** 열과 **전체 추출**이 나타나고 창이 넓어집니다.
   **간단히 ◂**를 누르면 다시 접힙니다(전체 추출 체크도 풀림).
 
@@ -88,18 +90,47 @@ RebootAfter=60
 | 실행 | 동작 |
 |---|---|
 | `drvsetup.exe` (위 ini) | 장치 검색 → 드라이버 찾기 → 10초 대기(**취소** 가능) → 체크된 장치 설치 → 60초 뒤 재부팅. 결과 창의 **취소**로 재부팅을 멈춥니다. |
-| `drvsetup.exe /auto /reboot:30 D:\SDIO\drivers` | ini 없이 같은 동작. 명령줄이 ini보다 우선합니다. |
-| `drvsetup.exe /auto /reboot:30 /rebootsilent D:\SDIO\drivers` | 위와 같고, 재부팅을 예약한 뒤 결과 창 없이 닫힙니다(`RebootSilent=1`과 같음). |
+| `drvsetup.exe /auto D:\SDIO\drivers` | 무인 배포용. 묻지 않고 설치하고, **성공하든 실패하든** 로그 파일과 종료 코드를 남긴 뒤 창을 닫습니다(아래). |
+| `drvsetup.exe /auto /reboot:30 D:\SDIO\drivers` | 위와 같고, 드라이버를 설치했으면 30초 뒤 재부팅을 예약하고 닫습니다. 명령줄이 ini보다 우선합니다. |
 | `drvinst.exe` (인자 없이, 위 ini) | `drvinst install <Source>`와 같고, 끝나면 60초 뒤 재부팅합니다. |
 | `drvinst install /reboot:60 D:\SDIO\drivers` | 설치 후 60초 뒤 재부팅합니다. |
 
-- drvsetup.exe의 자동 설치는 설치 전에 "N초 뒤 설치합니다" 창을 띄웁니다. **취소**를 누르면 설치하지 않고 창에 남아,
+- drvsetup.exe의 자동 설치는 설치 전에 "N초 뒤 설치합니다" 창을 띄웁니다. **취소**를 누르면 설치하지 않고 창에 남아(`/auto`면 닫힘),
   체크를 고친 뒤 직접 **설치**할 수 있습니다. **지금 설치**는 기다리지 않습니다.
   기다리는 시간은 `AutoInstallDelay`(기본 10초, `0`이면 바로 설치)이고 **설정...** 창에서도 바꿉니다.
+- ini의 `AutoInstall=1`은 사람이 직접 실행할 때를 위한 것이라 설치를 마쳐도 창에 결과를 남깁니다. 끝나면 닫혀야 하는 배포에는 `/auto`를 쓰세요.
 - 재부팅은 Windows 카운트다운으로 진행되고, 로그인한 사용자에게 알림이 뜹니다. 명령창에서 `shutdown /a`를 실행하면 취소됩니다.
 - `RebootAfter=0`은 바로 재부팅, `-1`은 재부팅하지 않음(기본)입니다.
 - `RebootSilent=1`(명령줄 `/rebootsilent`)을 더하면 drvsetup.exe가 재부팅을 예약한 뒤 결과 창(취소 버튼) 없이 바로 닫힙니다. 재부팅을 멈추려면 `shutdown /a`를 쓰세요. 기본은 `0`(결과 창을 띄움)입니다.
 - driverpack_creator.exe는 이 설정들을 쓰지 않습니다.
+
+### 무인 배포 (`/auto`)
+
+```bat
+start "" /wait drvsetup.exe /auto D:\SDIO\drivers
+echo 종료 코드 %errorlevel%
+rem 여기에 다음 작업
+```
+
+PowerShell에서는 `$p = Start-Process drvsetup.exe -ArgumentList '/auto','D:\SDIO\drivers' -Wait -PassThru; $p.ExitCode`처럼 기다립니다.
+
+- **로그**: exe 옆 `logs\drvsetup_<PC 이름>_<날짜_시간>.log`. 그곳에 쓸 수 없으면(읽기 전용 공유 폴더 등) `%TEMP%`에 남깁니다. drvsetupxp.exe는 파일 이름이 `drvsetupxp_`로 시작합니다.
+- **재부팅**: `/reboot:N`을 함께 쓰면 안내 창 없이 예약하고 바로 닫힙니다. 이어지는 작업이 재부팅 전에 끝나도록 N을 넉넉히 주거나 재부팅을 마지막 작업으로 하세요.
+- 설치 전 10초 대기는 그대로입니다. 없애려면 ini에 `AutoInstallDelay=0`을 적습니다. 대기 중에 **취소**를 누르면 설치하지 않고 닫힙니다.
+- 드라이버 하나가 15분 안에 끝나지 않으면 실패로 봅니다. drvsetup.exe는 다음 드라이버로 넘어가고, drvsetupxp.exe는 남은 드라이버를 설치하지 않고 끝냅니다.
+- 관리자 권한으로 실행하세요. 아니면 UAC 창에서 멈춥니다.
+
+| 종료 코드 | 뜻 |
+|---|---|
+| 0 | 설치 완료, 또는 설치할 드라이버가 없음 |
+| 3010 | 설치 완료, 재부팅 필요 |
+| 1 | 실패(검색·압축 풀기 오류, 소스에 INF가 없음, 설치할 것이 없는데 읽지 못한 팩이 있음 등) |
+| 2 | 소스가 없거나 관리자 권한이 아님 |
+| 1223 | 취소했거나 창을 직접 닫음 |
+| 1460 | 드라이버 설치가 시간 안에 끝나지 않음 |
+| 그 밖 | 실패한 드라이버 설치의 오류 코드(일부만 실패해도 나옴). 자세한 내용은 로그에 있습니다. |
+
+음수로 나오는 오류 코드도 있으므로, 배치 파일에서는 `if errorlevel 1` 대신 `if not "%errorlevel%"=="0"`처럼 비교하세요(3010은 성공).
 
 ## 6. 여러 PC용 드라이버팩 만들기
 
@@ -244,7 +275,7 @@ driverpack_creator.exe는 따로 `driverpack_creator.ini`만 씁니다(키는 �
 
 | 키 | 값 | 설명 |
 |---|---|---|
-| `Source` (`LastSource`) | 폴더 또는 팩 | 시작할 때 쓸 소스. GUI에서 다른 소스를 쓰면 바뀝니다. |
+| `Source` (`LastSource`) | 폴더 또는 팩 | 시작할 때 쓸 소스. GUI에서 다른 소스를 쓰면 바뀝니다. 비어 있으면 drvsetup.exe와 drvsetupxp.exe는 exe 옆의 `drivers` 폴더를 씁니다(ini에는 저장하지 않음). |
 | `ExtractFolder` | 폴더 | 풀 폴더. 비우면 `C:\drivers` |
 | `DeleteExtracted` | 0 / 1 | 설치 후 풀어 둔 드라이버 삭제 |
 | `AutoInstall` | 0 / 1 | 무인 설치 (drvsetup.exe, drvinst.exe) |
@@ -296,7 +327,7 @@ C# 도구에서 합니다. 드라이버를 고르는 기준(SDIO 규칙)은 C# �
   drvsetup.exe처럼 **드라이버 찾기** 단추는 없고, 시작할 때·설치를 마친 뒤·소스를 고를 때(**폴더...** / **팩 파일...**, 또는 소스 칸에서 Enter) 드라이버를 자동으로 찾습니다.
   목록은 drvsetup.exe처럼 장치 종류 줄 아래에 장치가 한 줄씩 나오고(종류 줄 체크 = 그 종류 모두), 열은 장치·상태·판단·고른 드라이버입니다.
   장치 줄에 마우스를 올리면 INF와 버전(지금 → 새 버전), 고른 이유가 짧게 나옵니다.
-  `/auto`(또는 ini `AutoInstall=1`)로 돌 때는 실패나 설치 결과로 창을 띄워 멈추지 않고, 상태 줄과 로그에 남깁니다(재부팅 안내 창은 그대로).
+  ini `AutoInstall=1`로 돌 때는 실패나 설치 결과로 창을 띄워 멈추지 않고, 상태 줄과 로그에 남깁니다(재부팅 안내 창은 그대로). `/auto`는 끝나면 항상 닫힙니다.
 - `drvsetupxp.exe <소스>`: 소스를 채운 채로 창을 엽니다.
 - 명령줄:
 
@@ -306,7 +337,7 @@ C# 도구에서 합니다. 드라이버를 고르는 기준(SDIO 규칙)은 C# �
   drvsetupxp scan                            이 PC 장치 목록
   drvsetupxp selftest                        자체 시험
   ```
-- 창 옵션: `/auto`(자동 설치), `/reboot:N`, `/rebootsilent`. 5장과 같습니다.
+- 창 옵션: `/auto`(자동 설치 후 항상 닫힘), `/reboot:N`, `/rebootsilent`. 5장과 같습니다(설치 전 기다리는 시간은 없음).
 - 설정: exe 옆의 `drvsetup.ini` 또는 `drvinst.ini`(10장). 쓰는 키는 `Source`, `ExtractFolder`, `DeleteExtracted`, `AutoInstall`,
   `RebootAfter`, `RebootSilent`입니다. ini를 읽기만 하고 저장하지는 않습니다.
 

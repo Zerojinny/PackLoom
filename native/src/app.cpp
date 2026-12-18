@@ -23,6 +23,7 @@ struct Settings {
     wstring file, source, extractFolder;
     bool deleteExtracted = false, autoInstall = false, rebootSilent = false;
     int rebootAfter = -1;
+    bool autoExit = false;   // /auto: always ends by closing the window, with a log file and an exit code; not set by the ini's AutoInstall=1
 };
 
 // "x\drv" or "..\p.wim:2" against the ini's folder.
@@ -70,7 +71,7 @@ static vector<wstring> TakeOptions(const vector<wstring>& args, Settings& s)
 {
     vector<wstring> rest;
     for (auto& a : args) {
-        if (IEq(a, L"/auto")) s.autoInstall = true;
+        if (IEq(a, L"/auto")) s.autoInstall = s.autoExit = true;
         else if (IEq(a, L"/rebootsilent")) s.rebootSilent = true;
         else if (a.size() > 8 && IEq(a.substr(0, 8), L"/reboot:")) s.rebootAfter = _wtoi(a.c_str() + 8);
         else if (a.size() > 7 && IEq(a.substr(0, 7), L"/index:")) g_indexDirs.push_back(a.substr(7));
@@ -102,6 +103,7 @@ static void Usage()
     Out(L"  packs are read from indexes\\<pack>.drvidx when fresh (drvinst index), else with 7-Zip:");
     Out(L"  7z.exe beside this exe, installed, on PATH, or else the one built in (written to %TEMP% while running)");
     Out(L"  /index:<dir> also looks for indexes there. Window options: /auto /reboot:N /rebootsilent");
+    Out(L"  /auto: install without questions, then always close (done or failed); log in logs\\ beside the exe, else %TEMP%");
     Out(L"  ini keys: Source, ExtractFolder (default C:\\drivers), DeleteExtracted, AutoInstall, RebootAfter, RebootSilent");
 }
 
@@ -208,7 +210,9 @@ struct App {
     bool busy = false;
     bool autoPending = false;   // /auto or AutoInstall: install right after the first preview
     bool filling = false;       // ticks being set by code, not by the user
-    wstring installResult;      // /auto shows no result box: the next preview's status line starts with it
+    wstring logFile;            // /auto: the log also goes here, line by line
+    int exitCode = 0;
+    wstring installResult;      // AutoInstall=1 shows no result box: the next preview's status line starts with it
 } g;
 
 // MessageBox with its buttons renamed for the action ("설치" / "취소"); a CBT hook, so it works on XP too.
@@ -242,6 +246,45 @@ static void AppendLog(const wstring& s)
     SendMessageW(g.log, EM_SETSEL, n, n);
     wstring t = s + L"\r\n";
     SendMessageW(g.log, EM_REPLACESEL, FALSE, (LPARAM)t.c_str());
+    if (g.logFile.empty()) return;
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    HANDLE f = CreateFileW(g.logFile.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    std::string u = ToUtf8(Fmt(L"[%02d:%02d:%02d] ", now.wHour, now.wMinute, now.wSecond) + t);
+    DWORD written;
+    WriteFile(f, u.data(), (DWORD)u.size(), &written, nullptr);
+    CloseHandle(f);
+}
+
+// /auto: logs\drvsetupxp_<PC>_<time>.log beside the exe, or in %TEMP% when that can't be written (a read-only share).
+static void StartLogFile()
+{
+    wchar_t pc[MAX_COMPUTERNAME_LENGTH + 1] = L"", temp[MAX_PATH] = L"";
+    DWORD n = ARRAYSIZE(pc), written;
+    GetComputerNameW(pc, &n);
+    GetTempPathW(ARRAYSIZE(temp), temp);
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    wstring name = Fmt(L"drvsetupxp_%s_%04d%02d%02d_%02d%02d%02d.log", pc, now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
+    for (const wstring& dir : { Join(ExeDir(), L"logs"), wstring(temp) }) {
+        MakeDirs(dir);
+        HANDLE f = CreateFileW(Join(dir, name).c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, 0, nullptr);
+        if (f == INVALID_HANDLE_VALUE) continue;
+        if (GetLastError() != ERROR_ALREADY_EXISTS) WriteFile(f, "\xEF\xBB\xBF", 3, &written, nullptr);   // two runs in one second share the file
+        CloseHandle(f);
+        g.logFile = Join(dir, name);
+        break;
+    }
+    AppendLog(Fmt(L"[시작] %04d-%02d-%02d %s, 소스: %s", now.wYear, now.wMonth, now.wDay, pc, g.settings.source.c_str()));
+}
+
+// /auto: the end, whatever happened. No more boxes; main returns the code.
+static void Finish(int code)
+{
+    AppendLog(Fmt(L"[종료] 종료 코드 %d", code));
+    g.exitCode = code;
+    DestroyWindow(g.wnd);
 }
 
 static void SetBusy(bool busy, const wstring& status)
@@ -278,6 +321,7 @@ static void StartPreview()
     if (src.empty() || !SourceExists(src)) {
         const wchar_t* next = L"폴더... 또는 팩 파일...로 소스를 다시 고르세요.";
         AppendLog(L"소스를 찾을 수 없습니다: " + src);
+        if (g.settings.autoExit) { Finish(2); return; }
         if (g.autoPending) SetWindowTextW(g.status, (L"소스를 찾을 수 없습니다. " + wstring(next)).c_str());   // unattended: no box that waits
         else MessageBoxW(g.wnd, (L"소스를 찾을 수 없습니다:\n" + src + L"\n\n" + next).c_str(), L"PackLoom", MB_ICONWARNING);
         g.autoPending = false;
@@ -302,6 +346,7 @@ static wstring ShortReason(const DriverChoice& c)
 {
     const wstring& r = c.reason;
     auto starts = [&](const wchar_t* p) { return r.compare(0, wcslen(p), p) == 0; };
+    if (starts(L"disk drive")) return L"디스크는 Windows 드라이버를 유지 (자동으로 고르지 않음)";
     if (starts(L"device has a problem")) return Fmt(L"장치에 문제가 있어 설치 (코드 %u)", c.device->errorCode);
     if (starts(L"no driver installed")) return L"드라이버가 없어 설치";
     if (starts(L"basic display driver")) return L"기본 디스플레이 드라이버만 있어 설치";
@@ -335,8 +380,9 @@ static LPARAM RowParam(int i)   // a choice's index, -1 = a class row
 static int AddRow(int row, const wstring& text, LPARAM param, const vector<wstring>& cells)
 {
     LVITEMW it = {};
-    it.mask = LVIF_TEXT | LVIF_PARAM;
+    it.mask = LVIF_TEXT | LVIF_PARAM | LVIF_INDENT;
     it.iItem = row;
+    it.iIndent = param >= 0 ? 20 : 0;   // a device under its class row: the check box steps in (units: the 1 px small images)
     it.pszText = const_cast<wchar_t*>(text.c_str());
     it.lParam = param;
     int i = ListView_InsertItem(g.list, &it);
@@ -390,7 +436,7 @@ static void FillList()
             cls = &c.device->className;
             AddRow(row++, Fmt(L"%s (%zu)", cls->c_str(), counts[*cls]), -1, {});
         }
-        int i = AddRow(row++, L"    " + c.device->name, (LPARAM)k,
+        int i = AddRow(row++, c.device->name, (LPARAM)k,
                        { StatusText(*c.device), c.install ? L"설치 권장" : L"지금 드라이버 유지 권장", c.inf->Str() });
         ListView_SetCheckState(g.list, i, c.install);
     }
@@ -415,6 +461,7 @@ static void StartInstall(bool ask)
     job->source = g.previewed;
     job->settings.extractFolder = g.settings.extractFolder;
     job->settings.deleteExtracted = g.settings.deleteExtracted;
+    if (g.settings.autoExit) job->settings.infTimeoutMs = 15 * 60 * 1000;
     int n = ListView_GetItemCount(g.list);
     for (int i = 0; i < n; i++) {
         LPARAM k = RowParam(i);
@@ -426,7 +473,11 @@ static void StartInstall(bool ask)
     size_t ticked = std::count_if(job->chosen.begin(), job->chosen.end(), [](const DriverChoice& c) { return c.install; });
     if (!ticked) {
         delete job;
-        if (g.autoPending) { AppendLog(L"설치할 드라이버가 없어 끝냅니다."); DestroyWindow(g.wnd); }
+        if (g.autoPending) {
+            AppendLog(L"설치할 드라이버가 없어 끝냅니다.");
+            if (g.settings.autoExit) Finish(g.preview.records.empty() || !g.preview.errors.empty() ? 1 : 0);   // an empty or unreadable source is no success
+            else DestroyWindow(g.wnd);
+        }
         else MessageBoxW(g.wnd, L"체크한 장치가 없습니다.", L"PackLoom", MB_ICONINFORMATION);
         return;
     }
@@ -434,6 +485,7 @@ static void StartInstall(bool ask)
         delete job;
         const wchar_t* next = L"관리자 계정으로 drvsetupxp를 다시 실행하세요.";
         AppendLog(L"드라이버를 설치하려면 관리자 권한이 필요합니다.");
+        if (g.settings.autoExit) { Finish(2); return; }
         if (g.autoPending) SetWindowTextW(g.status, (L"관리자 권한이 없어 설치하지 못했습니다. " + wstring(next)).c_str());
         else MessageBoxW(g.wnd, (L"드라이버를 설치하려면 관리자 권한이 필요합니다.\n\n" + wstring(next)).c_str(), L"PackLoom", MB_ICONWARNING);
         g.autoPending = false;
@@ -457,12 +509,13 @@ static void Installed(InstallJob* job)
     SetBusy(false, result);
     bool autoRun = g.autoPending;
     g.autoPending = false;
-    int installed = job->installed;
+    int installed = job->installed, rc = job->rc;
     delete job;
     if (g.settings.rebootAfter >= 0 && installed > 0) {
         wstring err;
         if (Reboot(g.settings.rebootAfter, L"drvinst: 드라이버 설치 후 재부팅", err)) {
             AppendLog(Fmt(L"  → %d초 뒤 재부팅합니다.", g.settings.rebootAfter));
+            if (g.settings.autoExit) { Finish(rc); return; }
             if (g.settings.rebootSilent) { DestroyWindow(g.wnd); return; }
             if (Ask(Fmt(L"설치 결과: %s\n\n%d초 뒤 재부팅합니다. 재부팅하지 않으려면 '재부팅 취소'를 누르세요.", result.c_str(), g.settings.rebootAfter),
                     MB_OKCANCEL | MB_ICONINFORMATION, L"재부팅", L"재부팅 취소") == IDCANCEL) {
@@ -477,6 +530,7 @@ static void Installed(InstallJob* job)
         AppendLog(L"재부팅을 예약하지 못했습니다: " + err);
         note += L"\n\n재부팅을 예약하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요.";
     }
+    if (g.settings.autoExit) { Finish(rc); return; }
     if (autoRun) {   // unattended: no box that waits for a click; the next preview's status line starts with it
         wstring flat = result + note;
         for (size_t at; (at = flat.find(L"\n\n")) != wstring::npos; ) flat.replace(at, 2, L" ");
@@ -524,6 +578,31 @@ static void Layout(int w, int h)
     MoveWindow(g.installBtn, w - btnW - m, bottomTop, btnW, rowH, TRUE);
 }
 
+// The list keeps a row's tooltip up anywhere on that row: close it when the mouse leaves the cell.
+// The row comes from the row height, not a hit test: while a tooltip is up the list counts the rows the tip covers as its own row.
+// TTM_POP alone does not do: the list shows the tip again on the next mouse move. Off and on resets it to wait for a fresh hover.
+static LRESULT CALLBACK ListProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR)
+{
+    static int hotRow = -1, hotCol = -1;
+    if (m == WM_MOUSEMOVE || m == WM_MOUSELEAVE) {
+        int row = -1, col = -1, n = ListView_GetItemCount(h);
+        if (m == WM_MOUSEMOVE && n > 0) {
+            int y = (short)HIWORD(l), top = ListView_GetTopIndex(h);
+            RECT r = {};
+            ListView_GetItemRect(h, top, &r, LVIR_BOUNDS);
+            int height = r.bottom - r.top;
+            if (height > 0 && y >= r.top && top + (y - r.top) / height < n) row = top + (y - r.top) / height;
+            LVHITTESTINFO hit = {};
+            hit.pt.x = (short)LOWORD(l); hit.pt.y = y;
+            if (row >= 0 && ListView_SubItemHitTest(h, &hit) >= 0) col = hit.iSubItem;
+        }
+        HWND tip = ListView_GetToolTips(h);
+        if ((row != hotRow || col != hotCol) && tip) { SendMessageW(tip, TTM_ACTIVATE, FALSE, 0); SendMessageW(tip, TTM_ACTIVATE, TRUE, 0); }
+        hotRow = row; hotCol = col;
+    }
+    return DefSubclassProc(h, m, w, l);
+}
+
 static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
@@ -545,6 +624,9 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         g.fileBtn = make(L"BUTTON", L"팩 파일...", WS_TABSTOP, 0, IDC_FILE);
         g.list = make(WC_LISTVIEWW, L"", WS_TABSTOP | LVS_REPORT | LVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, IDC_LIST);
         ListView_SetExtendedListViewStyle(g.list, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_INFOTIP);
+        SetWindowSubclass(g.list, ListProc, 1, 0);
+        // 1 px wide small images: one indent unit per pixel, so a device row's iIndent of 20 moves its check box by 20 px.
+        ListView_SetImageList(g.list, ImageList_Create(1, 1, ILC_COLOR32, 1, 0), LVSIL_SMALL);
         // No 고급 button here, so 고른 드라이버 stays a column (keyboard users can read it); the reason is in the tooltip.
         const wchar_t* cols[] = { L"장치", L"상태", L"판단", L"고른 드라이버 (날짜, 버전)" };
         int widths[] = { 320, 110, 150, 420 };
@@ -558,6 +640,10 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         g.log = make(L"EDIT", L"", WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, WS_EX_CLIENTEDGE, IDC_LOG);
         g.status = make(L"STATIC", L"", 0, 0, IDC_STATUS);
         g.installBtn = make(L"BUTTON", L"설치", WS_TABSTOP, 0, IDC_INSTALL);
+        if (g.settings.autoExit) {
+            g.exitCode = ERROR_CANCELLED;   // unless Finish says otherwise: the window was closed by hand
+            StartLogFile();
+        }
         wstring os = TargetOs::Current().Str();
         AppendLog(L"drvsetupxp " APP_VERSION L" · " + os + (IsAdmin() ? L"" : L" · 관리자 아님: 설치할 수 없습니다"));
         if (IsWow64()) AppendLog(L"주의: 64비트 Windows에서는 x64 빌드로 설치하세요 (32비트 빌드는 드라이버 찾기만 됩니다).");
@@ -644,15 +730,17 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         if (g.busy && MessageBoxW(wnd, L"작업 중입니다. 그래도 닫을까요?", L"PackLoom", MB_YESNO | MB_ICONWARNING) != IDYES) return 0;
         break;
     case WM_DESTROY:
-        PostQuitMessage(0);
+        PostQuitMessage(g.exitCode);
         return 0;
     }
     return DefWindowProcW(wnd, msg, wp, lp);
 }
 
-static int RunWindow(const vector<wstring>& args)
+// all = the arguments with their options, for the elevated copy.
+static int RunWindow(const vector<wstring>& args, const vector<wstring>& all)
 {
     if (!args.empty()) g.settings.source = args[0];
+    if (g.settings.source.empty() && IsDir(Join(ExeDir(), L"drivers"))) g.settings.source = Join(ExeDir(), L"drivers");   // as drvsetup.exe
     g.autoPending = g.settings.autoInstall && !g.settings.source.empty();
     // Vista+: ask for administrator rights up front, as drvsetup.exe does (XP users are usually admins).
     OSVERSIONINFOW v = { sizeof(v) };
@@ -662,8 +750,22 @@ static int RunWindow(const vector<wstring>& args)
         wchar_t exe[MAX_PATH * 2];
         GetModuleFileNameW(nullptr, exe, ARRAYSIZE(exe));
         wstring params;
-        for (auto& a : args) params += L"\"" + a + L"\" ";
-        if ((INT_PTR)ShellExecuteW(nullptr, L"runas", exe, params.c_str(), nullptr, SW_SHOWNORMAL) > 32) return 0;
+        for (auto& a : all) params += Q(a) + L" ";
+        SHELLEXECUTEINFOW run = { sizeof(run) };
+        run.fMask = SEE_MASK_NOCLOSEPROCESS;
+        run.lpVerb = L"runas";
+        run.lpFile = exe;
+        run.lpParameters = params.c_str();
+        run.nShow = SW_SHOWNORMAL;
+        if (ShellExecuteExW(&run)) {
+            DWORD code = 0;
+            if (g.settings.autoExit && run.hProcess) {   // the caller waits for us, so wait for the elevated copy
+                WaitForSingleObject(run.hProcess, INFINITE);
+                GetExitCodeProcess(run.hProcess, &code);
+            }
+            if (run.hProcess) CloseHandle(run.hProcess);
+            return (int)code;
+        }
     }
     INITCOMMONCONTROLSEX icc = { sizeof(icc), ICC_LISTVIEW_CLASSES };
     InitCommonControlsEx(&icc);
@@ -684,13 +786,14 @@ static int RunWindow(const vector<wstring>& args)
     HWND wnd = CreateWindowExW(0, wc.lpszClassName, L"PackLoom - 드라이버 설치", WS_OVERLAPPEDWINDOW,
                                CW_USEDEFAULT, CW_USEDEFAULT, 1100, 700, nullptr, nullptr, inst, nullptr);
     ShowWindow(wnd, SW_SHOWNORMAL);
+    if (g.settings.autoExit && g.settings.source.empty()) { AppendLog(L"드라이버 소스를 지정하지 않았습니다."); Finish(2); }
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0)) {
         if (IsDialogMessageW(wnd, &msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    return 0;
+    return g.exitCode;
 }
 
 // --------------------------------------------------------------------- main ---
@@ -699,6 +802,7 @@ int wmain(int argc, wchar_t** argv)
 {
     vector<wstring> args(argv + 1, argv + argc);
     g.settings = LoadSettings();
+    const vector<wstring> all = args;
     args = TakeOptions(args, g.settings);
     wstring cmd = args.empty() ? L"" : Upper(args[0]);
     vector<wstring> rest(args.size() > 1 ? args.begin() + 1 : args.end(), args.end());
@@ -710,5 +814,5 @@ int wmain(int argc, wchar_t** argv)
     // The window: drop the console Windows made for us when started from Explorer.
     DWORD procs[2];
     if (GetConsoleProcessList(procs, 2) == 1) FreeConsole();
-    return RunWindow(args);
+    return RunWindow(args, all);
 }

@@ -294,6 +294,7 @@ namespace DrvInstaller
                     }
                     if (matches.Count == 0) { missing.Add(d.Name); continue; }
                     found.Add(ids);
+                    if (IsDisk(d)) continue;   // a filter at best: its candidates are reported, none is chosen
                     if (mode == PickMode.All) { foreach (var x in matches) picked.Add(x.i); if (pick != null) pick.Chosen = 0; continue; }
                     var pool = mode == PickMode.Installed && d.DriverVersion != null && matches.Any(x => x.c.Version == d.DriverVersion)
                              ? matches.Where(x => x.c.Version == d.DriverVersion).ToList() : matches;
@@ -822,6 +823,12 @@ namespace DrvInstaller
             if (report.Count != 1 || report[0].Candidates.Count != 2 || report[0].Candidates[0].Row != 1
                 || report[0].Chosen != 1 || report[0].Candidates[report[0].Chosen].Row != 0 || report[0].Candidates[0].MatchedId == null)
                 return "pick report: " + string.Join(" / ", report.Select(x => x.Chosen + ":" + string.Join(",", x.Candidates.Select(c => c.Row + "=" + c.MatchedId))));
+            string[] ccIds = back.Devices[0].CompatibleIds;
+            back.Devices[0].CompatibleIds = ccIds.Concat(new[] { "GenDisk" }).ToArray();
+            report.Clear();
+            bool diskPicked = pick(PickMode.Best) + pick(PickMode.All) != "" || PickForPcs(recs, new[] { back }, PickMode.Best, x => { }, report).Count != 0;
+            back.Devices[0].CompatibleIds = ccIds;
+            if (diskPicked || report[0].Chosen != -1 || report[0].Candidates.Count != 2) return "a disk drive got a driver by itself";
 
             var log = new List<string>();
             string out1 = Path.Combine(root, "made", "one.zip"), out2 = Path.Combine(root, "made", "two.zip");

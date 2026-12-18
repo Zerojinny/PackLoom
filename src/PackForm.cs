@@ -1054,7 +1054,7 @@ namespace DrvInstaller
                 var item = new ListViewItem(new[]
                 {
                     (p.Device.Name ?? p.Device.HardwareIds.FirstOrDefault()) + (_changed.Contains(p) ? Wb.BadgeSep + "직접 바꿈" : ""),
-                    r != null ? FileName(r.Record.Path) : "드라이버 없음",
+                    r != null ? FileName(r.Record.Path) : p.Candidates.Count > 0 ? "자동으로 고르지 않음" : "드라이버 없음",
                     r != null ? r.Provider : "", r != null ? Version(r.DriverVer) : "", pcs + "/" + allPcs,
                 }) { Tag = p, Checked = p.Chosen >= 0 && _ticked[p.Candidates[p.Chosen].Row] };
                 if (p.Chosen < 0) item.ForeColor = Dark.Bad;
@@ -1184,7 +1184,7 @@ namespace DrvInstaller
                 Line(_whyCap, p == null ? "" : "고른 이유");
                 if (p == null) why = "";
                 else if (p.Candidates.Count == 0) why = "소스에 이 장치에 맞는 INF가 없습니다.";
-                else if (cand < 0) why = "후보를 누르면 그 INF로 바꿉니다.";
+                else if (cand < 0) why = (DriverService.IsDisk(p.Device) ? "디스크는 Windows 기본 드라이버로 동작하므로 자동으로 고르지 않습니다. " : "") + "후보를 누르면 그 INF로 바꿉니다.";
                 else
                 {
                     var c = p.Candidates[cand];

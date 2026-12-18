@@ -686,7 +686,7 @@ namespace DrvInstaller
             {
                 string o, inf = Path.Combine(root, rel.Replace('/', '\\'));
                 long logFrom = SetupLogLength();
-                int rc = Run("pnputil.exe", string.Format("/add-driver \"{0}\" /install", inf), out o);
+                int rc = Run("pnputil.exe", string.Format("/add-driver \"{0}\" /install", inf), out o, AutoExit ? AutoExitInfMs : 0);
                 sb.AppendLine(string.Format("== {0} (exit {1})", rel, rc)).AppendLine(o.TrimEnd());
                 if (rc != 0 && rc != 3010) sb.Append(SetupLogErrors(logFrom, Path.GetFileName(inf)));
                 if (rc == 0 || rc == 3010) System.Threading.Interlocked.Increment(ref InstalledInfs);
@@ -850,11 +850,16 @@ namespace DrvInstaller
             return a.Version > b.Version;
         }
 
+        // Every disk drive has the ID "GenDisk", and Windows' own disk.inf runs them all: a disk INF in a pack is a filter
+        // (CRU's write blocker matches GenDisk, so every disk; Windows might not start after it). Only a person may pick one.
+        internal static bool IsDisk(DeviceInfo d) { return IdIndex(d.HardwareIds, "GenDisk") >= 0 || IdIndex(d.CompatibleIds, "GenDisk") >= 0; }
+
         // SDIO's default filter (missing + better, one per device): a device that is missing
         // its driver takes the best match; a working one only a better-ranked driver whose
         // catalog is signed for this Windows. "Newer date" alone is off by default in SDIO.
         static bool ShouldInstall(DeviceInfo d, DriverChoice ch, out string reason)
         {
+            if (IsDisk(d)) { reason = "disk drive: never picked automatically"; return false; }
             // SDIO isMissing: any problem but "disabled" (22), or the basic display driver.
             if (d.HasProblem && d.ErrorCode != 22) { reason = "device has a problem (code " + d.ErrorCode + ")"; return true; }
             if (d.MatchingId == null) { reason = "no driver installed"; return true; }
@@ -1251,13 +1256,19 @@ namespace DrvInstaller
         public static bool RebootSilent;   // drvsetup.exe: when a restart is scheduled, close without the OK/Cancel box
         public static int InstalledInfs;   // pnputil adds that worked (exit 0 or 3010); callers reset it
 
-        // "/auto", "/reboot:N" and "/rebootsilent" (sets RebootSilent) out of the arguments (they beat the ini); the rest is returned.
+        // drvsetup.exe /auto: the automatic install always ends (done, failed or cancelled) by closing the window, with a log
+        // file and an exit code. Not set by the ini's AutoInstall=1: someone started that by hand, so its window stays open.
+        public static bool AutoExit;
+        const int AutoExitInfMs = 15 * 60 * 1000;   // one INF: an unsigned driver's Windows prompt would wait for ever
+        public const int TimedOut = 1460, Cancelled = 1223;   // ERROR_TIMEOUT, ERROR_CANCELLED
+
+        // "/auto" (sets AutoExit too), "/reboot:N" and "/rebootsilent" (sets RebootSilent) out of the arguments (they beat the ini); the rest is returned.
         public static string[] TakeAutoArgs(string[] args, ref bool auto, ref int rebootAfter)
         {
             var rest = new List<string>();
             int n;
             foreach (var a in args)
-                if (a.Equals("/auto", StringComparison.OrdinalIgnoreCase)) auto = true;
+                if (a.Equals("/auto", StringComparison.OrdinalIgnoreCase)) auto = AutoExit = true;
                 else if (a.StartsWith("/reboot:", StringComparison.OrdinalIgnoreCase) && int.TryParse(a.Substring(8), out n)) rebootAfter = n;
                 else if (a.Equals("/rebootsilent", StringComparison.OrdinalIgnoreCase)) RebootSilent = true;
                 else rest.Add(a);
@@ -1274,6 +1285,14 @@ namespace DrvInstaller
 
         // The driver source (folder or pack) the GUI used last; it opens with it next time.
         public static string LastSource = "";
+
+        // drvsetup.exe with no source set: the drivers folder beside the exe, "" when there is none. Not saved to the
+        // ini (an empty LastSource stays empty), so it is still found when a USB stick gets another drive letter.
+        public static string DefaultSource()
+        {
+            string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "drivers");
+            return Directory.Exists(dir) ? dir : "";
+        }
         public static bool LightTheme;   // ini Theme=light|dark (GUI colors; default dark)
 
         public static void RememberSource(string source)
@@ -1900,7 +1919,8 @@ namespace DrvInstaller
             }
         }
 
-        static int Run(string exe, string args, out string output)
+        // timeoutMs > 0: the process is killed after that long, and TimedOut returned.
+        static int Run(string exe, string args, out string output, int timeoutMs = 0)
         {
             var psi = new ProcessStartInfo(exe, args);
             psi.RedirectStandardOutput = true;
@@ -1912,12 +1932,16 @@ namespace DrvInstaller
             var oem = Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
             psi.StandardOutputEncoding = oem;
             psi.StandardErrorEncoding = oem;
+            bool killed = false;
             using (var p = Process.Start(psi))
+            using (timeoutMs <= 0 ? null : new System.Threading.Timer(delegate { try { if (!p.HasExited) { killed = true; p.Kill(); } } catch (Exception) { } }, null, timeoutMs, System.Threading.Timeout.Infinite))
             {
                 var err = p.StandardError.ReadToEndAsync(); // read both at once: a full stderr pipe would block
                 output = p.StandardOutput.ReadToEnd() + err.Result;
                 p.WaitForExit();
-                return p.ExitCode;
+                if (!killed) return p.ExitCode;
+                output += string.Format("\r\ntimed out after {0} s, stopped", timeoutMs / 1000);
+                return TimedOut;
             }
         }
 
@@ -2058,6 +2082,8 @@ namespace DrvInstaller
                 Tuple.Create("missing driver takes any match", pick(TestDevice(null, null, null, 28), new[] { X }), X, true),
                 Tuple.Create("disabled device is not missing", pick(running(A, Id, 22), new[] { C }), C, false),
             };
+            Func<uint, DeviceInfo> disk = error => { var d = TestDevice(null, null, null, error); d.CompatibleIds = new[] { "gendisk" }; return d; };
+            if (pick(disk(0), new[] { A }).Install || pick(disk(28), new[] { A }).Install) { msg = "selftest FAIL: a disk drive got a driver by itself"; return false; }
             foreach (var p in picks)
                 if (p.Item2.Inf != p.Item3 || p.Item2.Install != p.Item4)
                 {
@@ -2141,13 +2167,17 @@ namespace DrvInstaller
                     || !allInfs.Contains("a.inf 0x800B0100") || allInfs.Contains("b.inf") || allInfs.Contains("SWD")
                     || SetupLogErrors(setupLog, "b.inf").IndexOf("idb: Failed", StringComparison.Ordinal) < 0)
                 { msg = "selftest FAIL: setupapi log [" + oneInf + "] [" + allInfs + "]"; return false; }
-                bool wasSilent = RebootSilent;
-                RebootSilent = false;
+                bool wasSilent = RebootSilent, wasExit = AutoExit;
+                RebootSilent = AutoExit = false;
                 var rest = TakeAutoArgs(new[] { "/AUTO", "D:\\src", "/reboot:30", "/reboot:x", "/RebootSilent", "/all" }, ref auto, ref reboot);
-                bool silent = RebootSilent;
+                bool silent = RebootSilent, exits = AutoExit;
                 RebootSilent = wasSilent;
-                if (!auto || reboot != 30 || !silent || !rest.SequenceEqual(new[] { "D:\\src", "/reboot:x", "/all" }))
+                AutoExit = wasExit;
+                if (!auto || !exits || reboot != 30 || !silent || !rest.SequenceEqual(new[] { "D:\\src", "/reboot:x", "/all" }))
                 { msg = "selftest FAIL: /auto /reboot:N args " + auto + " " + reboot + " [" + string.Join(", ", rest) + "]"; return false; }
+                string slowOut;
+                int slow = Run("ping.exe", "-n 20 127.0.0.1", out slowOut, 500);
+                if (slow != TimedOut) { msg = "selftest FAIL: process timeout " + slow; return false; }
                 string sel2 = Path.Combine(root, "sel", "b" + SelectionExt);
                 SaveSelection(sel2, @"d:\X Y", new[] { "A/B.inf", "c/d.inf" });
                 List<string> selSrcs;

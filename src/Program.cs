@@ -63,6 +63,7 @@ namespace DrvInstaller
             Console.WriteLine("      AutoInstallDelay=N (drvsetup.exe, default 10): seconds to cancel its automatic install before it starts; 0 = at once");
             Console.WriteLine("      RebootAfter=N: as /reboot:N for every install (-1 = never)");
             Console.WriteLine("      RebootSilent=1 (drvsetup.exe /rebootsilent): drvsetup.exe closes without its OK/Cancel box once a restart is scheduled");
+            Console.WriteLine("  drvsetup.exe /auto [/reboot:N] <folder|pack>: install without questions, then always close (done or failed); log in logs\\ beside the exe, else %TEMP%");
             Console.WriteLine("      where SDIO's indexes\\<pack>.bin is looked for: Auto = pack folder, then its parent; Same = pack folder only");
         }
 

@@ -312,7 +312,7 @@ static wstring NewTempDir(const wchar_t* prefix)
 }
 
 // Quoting that survives trailing backslashes ("C:\").
-static wstring Q(const wstring& s)
+wstring Q(const wstring& s)
 {
     wstring r = L"\"";
     size_t bs = 0;
@@ -809,6 +809,9 @@ static bool Better(const InfCandidate& a, long long sa, const InfCandidate& b, l
 
 static bool ShouldInstall(const DeviceInfo& d, const DriverChoice& ch, wstring& reason)
 {
+    // Every disk drive has the ID "GenDisk", and Windows' own disk.inf runs them all: a disk INF in a pack is a filter
+    // (CRU's write blocker matches GenDisk, so every disk; Windows might not start after it). Only a person may pick one.
+    if (IdIndex(d.hardwareIds, L"GenDisk") >= 0 || IdIndex(d.compatibleIds, L"GenDisk") >= 0) { reason = L"disk drive: never picked automatically"; return false; }
     if (d.HasProblem() && d.errorCode != 22) { reason = Fmt(L"device has a problem (code %u)", d.errorCode); return true; }
     if (!d.hasMatchingId) { reason = L"no driver installed"; return true; }
     if (IEq(d.matchingId, L"PCI\\CC_0300")) { reason = L"basic display driver only"; return true; }
@@ -1347,6 +1350,26 @@ static int InstallInf(const wstring& inf, const vector<wstring>& ids)
     return rc == 0 && reboot ? 3010 : rc;
 }
 
+struct InfRun { wstring inf; vector<wstring> ids; int rc = 0; };
+static DWORD WINAPI InfThread(LPVOID arg) { InfRun* r = (InfRun*)arg; r->rc = InstallInf(r->inf, r->ids); return 0; }
+
+// InstallInf that gives up after timeoutMs (an unsigned driver's Windows prompt waits for ever): the thread
+// can't be stopped safely, so it is left behind with its InfRun until the process ends.
+static int InstallInfFor(const wstring& inf, const vector<wstring>& ids, DWORD timeoutMs)
+{
+    if (timeoutMs == INFINITE) return InstallInf(inf, ids);
+    InfRun* r = new InfRun();
+    r->inf = inf;
+    r->ids = ids;
+    HANDLE t = CreateThread(nullptr, 0, InfThread, r, 0, nullptr);
+    if (!t) { delete r; return (int)GetLastError(); }
+    bool done = WaitForSingleObject(t, timeoutMs) == WAIT_OBJECT_0;
+    CloseHandle(t);
+    int rc = done ? r->rc : ERROR_TIMEOUT;
+    if (done) delete r;
+    return rc;
+}
+
 static int Worse(int worst, int rc)
 {
     if (rc == 3010) return worst == 0 ? rc : worst;
@@ -1428,7 +1451,7 @@ int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, c
             bool vista;
             wstring logPath = SetupLogPath(vista);
             ULONGLONG from = FileSize(logPath);
-            int rc = InstallInf(inf, idsOf[p]);
+            int rc = InstallInfFor(inf, idsOf[p], s.infTimeoutMs);
             wstring msg = Fmt(L"== %s (exit %d)", in.c_str(), rc);
             if (rc == 0) msg += L"\r\n   installed";
             else if (rc == 3010) msg += L"\r\n   installed, restart needed";
@@ -1440,6 +1463,10 @@ int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, c
             log(ctx, msg);
             if (rc == 0 || rc == 3010) installed++;
             worst = Worse(worst, rc);
+            if (rc == ERROR_TIMEOUT && s.infTimeoutMs != INFINITE) {
+                log(ctx, L"   timed out; the remaining drivers are left out (that install still holds Windows' installer)");
+                return worst;
+            }
         }
         if (!temp.empty()) {
             if (s.deleteExtracted) DeleteTree(temp);
@@ -1707,6 +1734,11 @@ bool SelfTest(wstring& msg)
         { L"missing driver takes any match", TestDevice(nullptr, 28), { X }, L"X", true },
         { L"disabled device is not missing", running(A, 22), { C }, L"C", false },
     };
+    for (unsigned error : { 0u, 28u }) {
+        DeviceInfo disk = TestDevice(nullptr, error);
+        disk.compatibleIds = { L"gendisk" };
+        picks.push_back({ L"disk drives are left to a person", disk, { A }, L"A", false });
+    }
     for (auto& p : picks) {
         vector<DeviceInfo> one(1, p.dev);
         auto ch = ChooseDrivers(one, p.cands);

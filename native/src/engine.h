@@ -135,11 +135,12 @@ int RunCapture(const wstring& cmdline, std::string* output, DWORD timeoutMs = IN
 
 // Install the chosen INFs (paths as ListRecords gives them) from a source; log gets one block per INF.
 // Returns 0, 3010 (restart needed) or the first failure code. installed = INFs that went in.
-struct InstallSettings { wstring extractFolder; bool deleteExtracted = false; };
+struct InstallSettings { wstring extractFolder; bool deleteExtracted = false; DWORD infTimeoutMs = INFINITE; };   // timeout: ERROR_TIMEOUT, the rest is left out
 int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, const InstallSettings& s,
                     void (*log)(void*, const wstring&), void* ctx, int& installed);
 wstring SetupLogErrors(const std::string& text, const wstring* infName);   // parsed failure lines
 bool IsAdmin();
+wstring Q(const wstring& s);   // one quoted command-line argument
 bool IsWow64();
 bool Reboot(int seconds, const wstring& message, wstring& error);
 bool CancelReboot();

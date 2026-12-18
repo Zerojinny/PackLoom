@@ -6,6 +6,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -32,7 +33,18 @@ namespace DrvInstaller
             bool auto = installOnly && DriverService.AutoInstall;
             int rebootAfter = installOnly ? DriverService.RebootAfter : -1;
             if (installOnly) args = DriverService.TakeAutoArgs(args, ref auto, ref rebootAfter);
-            if (installOnly) { Application.Run(new MainForm(args.Length > 0 ? args[0] : "", true) { _autoInstall = auto, _rebootAfter = rebootAfter }); return; }
+            if (installOnly)
+            {
+                var setup = new MainForm(args.Length > 0 ? args[0] : "", true) { _autoInstall = auto, _rebootAfter = rebootAfter };
+                if (DriverService.AutoExit)
+                {
+                    setup.StartLogFile();
+                    Environment.ExitCode = DriverService.Cancelled;   // unless Finish says otherwise: the window was closed by hand
+                    Application.ThreadException += (s, e) => { setup.Log("예기치 않은 오류: " + e.Exception); Environment.Exit(1); };   // no crash box that waits
+                }
+                Application.Run(setup);
+                return;
+            }
             // driverpack_creator.exe: the driver pack window is the main one, the install window opens from it
             // (/install: open it at once, as after the install window's 관리자로 다시 실행).
             bool install = args.Contains("/install", StringComparer.OrdinalIgnoreCase);
@@ -94,9 +106,10 @@ namespace DrvInstaller
         bool _filling;             // FillDevices sets Checked itself: don't treat that as the user's click
         internal bool _autoInstall;        // drvsetup.exe: then install the ticked devices without asking
         bool _autoRun;                     // the install now running is that automatic one
-        string _installResult;             // /auto shows no result box: the rescan after it leads its status line with this
-        // drvsetup /auto runs unattended: a failure goes to the status line and the log, never a box that waits for a click.
+        string _installResult;             // an automatic install shows no result box: the rescan after it leads its status line with this
+        // An automatic install (/auto, AutoInstall=1) runs unattended: a failure goes to the status line and the log, never a box that waits for a click.
         bool Unattended { get { return _autoInstall || _autoRun; } }
+        string _logFile;                   // /auto: the log also goes here, line by line
         internal int _rebootAfter = -1;    // drvsetup.exe: restart this many seconds after an install that added a driver
 
         // Laid out as the pack window (UI 시안 B): a top bar, the device list on the left, the table,
@@ -123,6 +136,7 @@ namespace DrvInstaller
 
             // ---- top bar: title, source, extract folder, search, theme (drvsetup: the source and 설정) ----
             _source.Text = initialSource.Length > 0 ? initialSource : DriverService.LastSource;   // last used source
+            if (installOnly && _source.Text.Length == 0) _source.Text = DriverService.DefaultSource();
             _source.TextChanged += delegate { ShowSource(); };
             Dark.AddMenu(_sourceMenu, "폴더...", BrowseFolder);
             Dark.AddMenu(_sourceMenu, "팩 파일...", BrowseFile);
@@ -448,6 +462,7 @@ namespace DrvInstaller
                 {   // no 드라이버 찾기 button here: find the drivers after every scan (at start, after an install)
                     string src = _source.Text.Trim().Trim('"');
                     if (src.Length > 0 && DriverService.SourceExists(src)) Preview();
+                    else if (_autoInstall) Fail("드라이버 소스를 찾을 수 없습니다", src.Length > 0 ? src : "지정한 소스가 없습니다.", "설정에서 드라이버 소스를 고르세요.", 2);
                 }
             }
             catch (Exception ex)
@@ -499,9 +514,18 @@ namespace DrvInstaller
                 if (_autoInstall)
                 {
                     _autoInstall = false;   // once, at start
-                    if (_ticked.Count == 0) { Log("자동 설치: 설치할 드라이버가 없어 끝냅니다."); Close(); }   // unattended: nothing to wait for
-                    else if (!_admin) Log("자동 설치: 관리자 권한이 아니어서 설치하지 않았습니다.");
+                    if (_ticked.Count == 0)
+                    {   // unattended: nothing to wait for
+                        Log("자동 설치: 설치할 드라이버가 없어 끝냅니다.");
+                        Finish(!anyInf || errors.Count > 0 ? 1 : 0);   // an empty or unreadable source is no success
+                    }
+                    else if (!_admin)
+                    {
+                        Log("자동 설치: 관리자 권한이 아니어서 설치하지 않았습니다.");
+                        if (DriverService.AutoExit) Finish(2);
+                    }
                     else if (ConfirmAutoInstall()) Install(true);
+                    else if (DriverService.AutoExit) { Log("자동 설치를 취소했습니다."); Finish(DriverService.Cancelled); }
                     else { Log("자동 설치를 취소했습니다."); _status.Text = "자동 설치를 취소했습니다. 체크를 확인하고 '설치'를 누르면 설치합니다."; }
                 }
             }
@@ -574,13 +598,19 @@ namespace DrvInstaller
             lock (DriverService.KeptDirs) kept = string.Join("\n", DriverService.KeptDirs);
             Log("  → " + result + (kept.Length > 0 ? "\n  풀어놓은 드라이버(남겨 둠): " + kept.Replace("\n", ", ") : ""));
             SetBusy(false, result);
+            if (DriverService.AutoExit)
+            {
+                if (_rebootAfter >= 0 && DriverService.InstalledInfs > 0) ScheduleReboot(result);
+                Finish(rc);
+                return;
+            }
             if (_rebootAfter >= 0 && DriverService.InstalledInfs > 0)
             {
                 if (ScheduleReboot(result)) return;
                 result += "\n\n재부팅을 예약하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요.";
             }
             // The rescan below rewrites the status line, and drvsetup.exe has no log: say it here,
-            // or, unattended (/auto), at the head of the rescan's status line instead of a box that waits for a click.
+            // or, unattended (AutoInstall=1), at the head of the rescan's status line instead of a box that waits for a click.
             if (Unattended) _installResult = result.Replace("\n\n", " ");
             else Dark.Message(this, "설치 결과: " + result + (kept.Length > 0 ? "\n\n풀어놓은 드라이버는 남겨 두었습니다:\n" + kept : ""), "드라이버 설치",
                          MessageBoxButtons.OK, rc == 0 || rc == 3010 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
@@ -595,6 +625,7 @@ namespace DrvInstaller
             int rc = DriverService.Reboot(_rebootAfter, out o);
             if (rc != 0) { Log("재부팅을 예약하지 못했습니다: " + o.Trim()); return false; }   // the caller's result box says so
             Log(string.Format("  → {0}초 뒤 재부팅합니다.", _rebootAfter));
+            if (DriverService.AutoExit) return true;   // the caller closes the window
             if (DriverService.RebootSilent) { Close(); return true; }   // ini RebootSilent=1: no box, Windows' countdown goes on
             if (Dark.Message(this, string.Format("설치 결과: {0}\n\n{1}초 뒤 재부팅합니다. 재부팅하지 않으려면 '재부팅 취소'를 누르세요.", result, _rebootAfter),
                              "드라이버 설치", MessageBoxButtons.OKCancel, MessageBoxIcon.Information, yes: "재부팅", no: "재부팅 취소") == DialogResult.Cancel)
@@ -779,7 +810,7 @@ namespace DrvInstaller
                 grid.Controls.Add(extract, 1, 1);
                 grid.Controls.Add(extractBtn, 2, 1);
                 grid.RowCount = 2;
-                wide(note("풀 폴더를 비우면 " + DriverService.DefaultExtractFolder), 0);
+                wide(note("소스를 비우면 drvsetup.exe 옆의 drivers 폴더, 풀 폴더를 비우면 " + DriverService.DefaultExtractFolder), 0);
                 wide(deleteExtracted, 0);
                 wide(autoInstall, 0);
                 wide(line(new Control[] { label("설치 전"), delay, label("초 동안 취소할 수 있게 기다림 (0 = 바로 설치)") }), 20);
@@ -805,9 +836,10 @@ namespace DrvInstaller
                         catch (Exception ex) { problem = "드라이버를 풀어놓을 폴더를 만들 수 없습니다:\n" + dir + "\n\n" + ex.Message; }
                     if (problem != null) { Dark.Message(dlg, problem, "설정", MessageBoxButtons.OK, MessageBoxIcon.Information); continue; }
 
+                    if (src.Length == 0) src = DriverService.DefaultSource();
                     bool newSource = !string.Equals(src, _source.Text.Trim().Trim('"'), StringComparison.OrdinalIgnoreCase);
                     _source.Text = src;
-                    if (src.Length > 0) DriverService.LastSource = src;
+                    DriverService.LastSource = IsDefaultSource(src) ? "" : src;
                     _extract.Text = DriverService.ExtractFolder = dir;
                     DriverService.DeleteExtracted = deleteExtracted.Checked;
                     _deleteExtracted.Checked = deleteExtracted.Checked;
@@ -943,7 +975,7 @@ namespace DrvInstaller
             if (_classFont == null) _classFont = new Font(_devices.Font, FontStyle.Bold);
             // Device Manager style: a row per device class, its devices under it; one class picked on the left needs no class row.
             bool grouped = _navKey == NeedKey || _navKey == ProblemKey || _navKey == AllKey;
-            string indent = grouped ? "    " : "";
+            int indent = grouped ? (int)(20 * DeviceDpi / 96f) : 0;   // IndentCount, in the 1 px row-height images: the check box steps in under its class row
             int count = 0;
             DriverChoice c;
             foreach (var g in _scan.Where(d => shown(d) && (q.Length == 0 || d.Name.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0
@@ -963,13 +995,13 @@ namespace DrvInstaller
                                          + (d.DriverInf != null && d.DriverVersion != null ? d.DriverVersion + " → " : "") + c.Inf.Version : null;
                     var item = new ListViewItem(new[]
                     {
-                        indent + d.Name.Trim() + (has && !_installOnly ? "\n" + indent + infLine : ""),
+                        d.Name.Trim() + (has && !_installOnly ? "\n" + infLine : ""),
                         Status(d),
                         has ? string.Format("{0} ({1:yyyy-MM-dd}, {2})", c.Inf.Path, c.Inf.Date, c.Inf.Version)
                             : d.HasProblem && _previewedSource != null ? "소스에 맞는 드라이버 없음" : "",
                         has ? (c.Install ? "설치 권장" : "지금 드라이버 유지 권장") : "",
                         d.HardwareIds.Length > 0 ? d.HardwareIds[0] : d.DeviceId
-                    }) { Tag = d, Checked = _ticked.Contains(d) };
+                    }) { Tag = d, Checked = _ticked.Contains(d), IndentCount = indent };
                     if (has) item.ToolTipText = _installOnly ? infLine + "\r\n" + ShortReason(d, c) : c.Reason;
                     if (d.HasProblem) item.ForeColor = Dark.Bad;
                     else if (has && c.Install) item.ForeColor = Dark.Info;
@@ -993,6 +1025,7 @@ namespace DrvInstaller
         static string ShortReason(DeviceInfo d, DriverChoice c)
         {
             string r = c.Reason ?? "";
+            if (r.StartsWith("disk drive")) return "디스크는 Windows 드라이버를 유지 (자동으로 고르지 않음)";
             if (r.StartsWith("device has a problem")) return "장치에 문제가 있어 설치 (코드 " + d.ErrorCode + ")";
             if (r.StartsWith("no driver installed")) return "드라이버가 없어 설치";
             if (r.StartsWith("basic display driver")) return "기본 디스플레이 드라이버만 있어 설치";
@@ -1064,17 +1097,20 @@ namespace DrvInstaller
             return _scan.Count > 0 ? HwidSet.FromDevices(_scan) : DriverService.PresentHardwareIds();
         }
 
+        static bool IsDefaultSource(string src) { return string.Equals(src.TrimEnd('\\'), DriverService.DefaultSource(), StringComparison.OrdinalIgnoreCase); }
+
         string SourceOrComplain()
         {
             string src = _source.Text.Trim().Trim('"');
             if (src.Length == 0 || !DriverService.SourceExists(src))
             {
-                Dark.Message(this, "드라이버 폴더나 드라이버 팩 파일(.zip/.7z/.wim)을 먼저 고르세요.\n창에 끌어다 놓아도 됩니다.\n"
+                if (Unattended) Fail("드라이버 소스를 찾을 수 없습니다", src, "설정에서 드라이버 소스를 고르세요.", 2);   // it went away meanwhile
+                else Dark.Message(this, "드라이버 폴더나 드라이버 팩 파일(.zip/.7z/.wim)을 먼저 고르세요.\n창에 끌어다 놓아도 됩니다.\n"
                                     + "WIM의 다른 이미지는 경로 뒤에 :2 처럼 번호를 붙입니다.",
                                 "소스 없음", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return null;
             }
-            DriverService.RememberSource(src);
+            if (!(_installOnly && DriverService.LastSource.Length == 0 && IsDefaultSource(src))) DriverService.RememberSource(src);
             return src;
         }
 
@@ -1089,17 +1125,48 @@ namespace DrvInstaller
         }
 
         // A failure: why in the log, what failed and what to do in the status line; drvsetup.exe has no log, so a box says why.
-        void Fail(string what, string why, string next)
+        // /auto ends here, with that exit code.
+        void Fail(string what, string why, string next, int exitCode = 1)
         {
             Log(what + ": " + why);
             SetBusy(false, what + ". " + next);
-            if (_installOnly && !Unattended) Dark.Message(this, what + ":\n" + why + "\n\n" + next, "드라이버 설치", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            bool unattended = Unattended;
+            _autoInstall = false;   // given up: a source picked later by hand must not start it
+            if (DriverService.AutoExit) Finish(exitCode);
+            else if (_installOnly && !unattended) Dark.Message(this, what + ":\n" + why + "\n\n" + next, "드라이버 설치", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
-        void Log(string text)
+        internal void Log(string text)
         {
-            text = text.Replace("\r\n", "\n").Replace("\n", "\r\n");
-            _log.AppendText(string.Format("[{0:HH:mm:ss}] {1}\r\n", DateTime.Now, text));
+            text = string.Format("[{0:HH:mm:ss}] {1}\r\n", DateTime.Now, text.Replace("\r\n", "\n").Replace("\n", "\r\n"));
+            _log.AppendText(text);
+            if (_logFile != null) try { File.AppendAllText(_logFile, text, Encoding.UTF8); } catch (Exception) { }
+        }
+
+        // /auto: logs\drvsetup_<PC>_<time>.log beside the exe, or in %TEMP% when that can't be written (a read-only share).
+        internal void StartLogFile()
+        {
+            string name = string.Format("drvsetup_{0}_{1:yyyyMMdd_HHmmss}.log", Environment.MachineName, DateTime.Now);
+            foreach (var dir in new[] { Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs"), Path.GetTempPath() })
+                try
+                {
+                    Directory.CreateDirectory(dir);
+                    File.AppendAllText(Path.Combine(dir, name), "", Encoding.UTF8);
+                    _logFile = Path.Combine(dir, name);
+                    break;
+                }
+                catch (Exception) { }
+            Log(string.Format("[시작] {0:yyyy-MM-dd} {1}, 소스: {2}", DateTime.Now, Environment.MachineName, _source.Text));
+        }
+
+        void Finish(int exitCode)
+        {
+            if (DriverService.AutoExit)
+            {
+                Log("[종료] 종료 코드 " + exitCode);
+                Environment.ExitCode = exitCode;
+            }
+            Close();
         }
 
         static string Status(DeviceInfo d)

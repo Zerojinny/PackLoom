@@ -201,16 +201,21 @@ namespace DrvInstaller
             look.Fill = fill;
             list.Resize += delegate { fill(); };
             list.HandleCreated += delegate { fill(); };
+            int hotCol = -1;
             list.MouseMove += (s, e) =>
             {
+                // The row comes from the row height, not HitTest: while a tooltip is up the list counts the rows the tip covers as its own row.
+                int at = RowAt(list, e.Y);
                 var hit = list.HitTest(e.Location);
-                int at = hit.Item == null ? -1 : hit.Item.Index;
+                int col = at < 0 || hit.Item == null || hit.SubItem == null ? -1 : hit.Item.SubItems.IndexOf(hit.SubItem);
+                if (at != look.Hot || col != hotCol) PopTip(list);   // the row's tooltip goes away as soon as the mouse leaves the cell
+                hotCol = col;
                 if (at == look.Hot) return;
                 Repaint(list, look.Hot);
                 look.Hot = at;
                 Repaint(list, at);
             };
-            list.MouseLeave += delegate { Repaint(list, look.Hot); look.Hot = -1; };
+            list.MouseLeave += delegate { hotCol = -1; PopTip(list); Repaint(list, look.Hot); look.Hot = -1; };
             list.DrawColumnHeader += (s, e) =>
             {
                 if (e.Bounds.Width <= 0) return;
@@ -240,7 +245,10 @@ namespace DrvInstaller
                 var back = sel ? Dark.RowSel : item.Index == look.Hot ? Dark.NavOn : group ? Dark.Panel : list.BackColor;
                 using (var b = new SolidBrush(back)) e.Graphics.FillRectangle(b, bounds);
                 using (var pen = new Pen(Dark.Line)) e.Graphics.DrawLine(pen, bounds.Left, bounds.Bottom - 1, bounds.Right, bounds.Bottom - 1);
-                var text = new Rectangle(bounds.Left + (int)(12 * k), bounds.Top, bounds.Width - (int)(16 * k), bounds.Height - 1);
+                // IndentCount moves the first cell, check box too: in units of the row-height image list's width (1 px), where
+                // the ListView itself moves its check box, so the click still lands on it (the device rows under a class row).
+                int indent = e.ColumnIndex == 0 && list.SmallImageList != null ? item.IndentCount * list.SmallImageList.ImageSize.Width : 0;
+                var text = new Rectangle(bounds.Left + indent + (int)(12 * k), bounds.Top, bounds.Width - indent - (int)(16 * k), bounds.Height - 1);
                 var images = list.CheckBoxes ? Dark.Checks(list) : list.StateImageList;
                 int state = list.CheckBoxes ? (item.Checked ? 1 : 0) : item.StateImageIndex;
                 if (e.ColumnIndex == 0)
@@ -248,8 +256,9 @@ namespace DrvInstaller
                     if (images != null && state >= 0)
                     {
                         var img = images.Images[state];
-                        e.Graphics.DrawImage(img, bounds.Left + (int)(8 * k), bounds.Top + (bounds.Height - img.Height) / 2);
-                        text = new Rectangle(bounds.Left + (int)(8 * k) + img.Width + (int)(12 * k), text.Top, text.Right - bounds.Left - img.Width - (int)(20 * k), text.Height);
+                        int left = bounds.Left + indent;
+                        e.Graphics.DrawImage(img, left + (int)(8 * k), bounds.Top + (bounds.Height - img.Height) / 2);
+                        text = new Rectangle(left + (int)(8 * k) + img.Width + (int)(12 * k), text.Top, text.Right - left - img.Width - (int)(20 * k), text.Height);
                     }
                     if (sel) using (var mark = new SolidBrush(Dark.Accent)) e.Graphics.FillRectangle(mark, text.Left - (int)(6 * k), bounds.Top, Math.Max(2, (int)(2 * k)), bounds.Height - 1);
                 }
@@ -313,6 +322,28 @@ namespace DrvInstaller
         {
             if (index < 0 || index >= (list.VirtualMode ? list.VirtualListSize : list.Items.Count)) return;
             try { list.Invalidate(list.GetItemRect(index)); } catch (ArgumentException) { }
+        }
+
+        static int RowAt(ListView list, int y)
+        {
+            int n = list.VirtualMode ? list.VirtualListSize : list.Items.Count;
+            if (n == 0 || !list.IsHandleCreated) return -1;
+            int top = (int)Dark.SendMessage(list.Handle, 0x1027 /* LVM_GETTOPINDEX */, IntPtr.Zero, IntPtr.Zero);
+            var r = list.GetItemRect(Math.Max(0, Math.Min(top, n - 1)));
+            if (y < r.Top || r.Height <= 0) return -1;
+            int i = top + (y - r.Top) / r.Height;
+            return i < n ? i : -1;
+        }
+
+        // The list keeps the item tooltip up anywhere on its row: close it when the mouse leaves the cell.
+        static void PopTip(ListView list)
+        {
+            if (!list.IsHandleCreated) return;
+            IntPtr tip = Dark.SendMessage(list.Handle, 0x104E /* LVM_GETTOOLTIPS */, IntPtr.Zero, IntPtr.Zero);
+            if (tip == IntPtr.Zero) return;
+            // TTM_POP alone does not do: the list shows the tip again on the next mouse move. Off and on resets it to wait for a fresh hover.
+            Dark.SendMessage(tip, 0x0401 /* TTM_ACTIVATE */, IntPtr.Zero, IntPtr.Zero);
+            Dark.SendMessage(tip, 0x0401 /* TTM_ACTIVATE */, (IntPtr)1, IntPtr.Zero);
         }
     }
 
