@@ -42,7 +42,7 @@ struct DeviceInfo {
 
 struct InfModel {
     vector<wstring> fields;   // install section, hardware ID, compatible IDs...
-    wstring picked;           // "<install>.nt" when that section exists
+    wstring picked;           // install section used: see PickInstall
     int feature = 0xFF;
 };
 

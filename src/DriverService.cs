@@ -55,7 +55,7 @@ namespace DrvInstaller
     public sealed class InfModel
     {
         public string[] Fields;        // install section, hardware ID, compatible IDs... ("" = gap)
-        public string Picked;          // install section actually used: "<install>.nt" when it exists (SDIO)
+        public string Picked;          // install section actually used: see PickInstall
         public int Feature = 0xFF;     // FeatureScore of that section
         public string Desc = "";       // device description, [Strings] resolved ("AMD PCI")
     }
@@ -119,8 +119,7 @@ namespace DrvInstaller
                         int eq = line.IndexOf('=');
                         if (eq < 0) continue;
                         string[] ids = Inf.Fields(Inf.Value(line));   // install-section, hw-id, compatible-ids...
-                        // SDIO: the install section is "<section>.nt" when that exists.
-                        string picked = sections.ContainsKey(ids[0] + ".nt") ? ids[0] + ".nt" : ids[0];
+                        string picked = PickInstall(sections, ids[0], pos == 0 ? "" : man.Decorations[pos - 1]);
                         list.Add(new InfModel { Fields = ids, Picked = picked, Feature = FeatureScore(sections, picked),
                                                 Desc = Resolve(strings, line.Substring(0, eq).Trim().Trim('"')) });
                     }
@@ -156,6 +155,17 @@ namespace DrvInstaller
                 }
             }
             return d;
+        }
+
+        // The install section Windows uses for a model line: "<install>.NTamd64" (the models section's
+        // architecture; undecorated or plain NT = x86), then "<install>.NT", then "<install>".
+        static string PickInstall(Dictionary<string, List<string>> sections, string install, string decoration)
+        {
+            string arch = decoration.Split('.')[0].Trim();
+            if (arch.Length == 0 || arch.Equals("NT", StringComparison.OrdinalIgnoreCase)) arch = "NTx86";
+            foreach (var s in new[] { install + "." + arch, install + ".nt" })
+                if (sections.ContainsKey(s)) return s;
+            return install;
         }
 
         static int FeatureScore(Dictionary<string, List<string>> sections, string install)
@@ -1487,7 +1497,7 @@ namespace DrvInstaller
             string tmp = file + ".tmp";
             using (var w = new StreamWriter(new GZipStream(File.Create(tmp), CompressionLevel.Optimal), new UTF8Encoding(false)))
             {
-                IndexLine(w, "drvidx", "3", pack.Length.ToString(CultureInfo.InvariantCulture),
+                IndexLine(w, "drvidx", "4", pack.Length.ToString(CultureInfo.InvariantCulture),
                           pack.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture));
                 foreach (var r in records)
                 {
@@ -1527,7 +1537,7 @@ namespace DrvInstaller
                     string[] h = (r.ReadLine() ?? "").Split('\t');
                     // Only the size decides freshness: copying packs to another PC or drive often changes
                     // their write time (h[3], kept for reference), and a rebuilt pack almost never keeps its size.
-                    if (h.Length != 4 || h[0] != "drvidx" || h[1] != "3"
+                    if (h.Length != 4 || h[0] != "drvidx" || h[1] != "4"
                         || h[2] != pack.Length.ToString(CultureInfo.InvariantCulture))
                         return null;
                     var records = new List<InfRecord>();
@@ -2058,6 +2068,10 @@ namespace DrvInstaller
             var X = cand("X", Specific, "01/01/2025", true, false, "");
             var U = cand("U", Specific, "01/01/2025", false, true, "");
             var F = cand("F", Id, "01/01/2018", true, true, "[Inst]\r\nFeatureScore=0x00");
+            var G = cand("G", Id, "01/01/2018", true, true, "[Inst]\r\n[Inst.NT]\r\nFeatureScore=0x20\r\n[Inst.NTx86]\r\nFeatureScore=0x10\r\n[Inst.NTAMD64]\r\nFeatureScore=0x00");
+            if (G.ModelRanks[0] != 0) { msg = "selftest FAIL: FeatureScore of the .NTamd64 install section"; return false; }
+            var nt = InfRecord.Parse("nt.inf", TestInf(",NT.6.1", "[Dev.NT.6.1]", "%D%=Inst, " + Id, "[Inst.NT]\r\n[Inst.NTx86]\r\nFeatureScore=0x10"));
+            if (nt.Manufacturers[0].Sections[1][0].Feature != 0x10) { msg = "selftest FAIL: install section of an NT.6.1 models section"; return false; }
             Func<DeviceInfo, InfCandidate[], DriverChoice> pick = (d, cs) => ChooseDrivers(new[] { d }, cs).Single();
             // A device whose current driver is the given INF, matched on the given ID.
             Func<InfCandidate, string, uint, DeviceInfo> running = (cur, id, error) =>

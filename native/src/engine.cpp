@@ -526,6 +526,17 @@ static wstring Resolve(const std::map<wstring, wstring>& strings, const wstring&
     return it == strings.end() ? value : it->second;
 }
 
+// The install section Windows uses for a model line: "<install>.NTamd64" (the models section's
+// architecture; undecorated or plain NT = x86), then "<install>.NT", then "<install>".
+static wstring PickInstall(const Sections& sections, const wstring& install, const wstring& decoration)
+{
+    wstring arch = Trim(decoration.substr(0, decoration.find(L'.')));
+    if (arch.empty() || IEq(arch, L"NT")) arch = L"NTx86";
+    for (auto& s : { install + L"." + arch, install + L".nt" })
+        if (sections.count(Upper(s))) return s;
+    return install;
+}
+
 static int FeatureScore(const Sections& sections, const wstring& install)
 {
     int feature = 0xFF;
@@ -569,7 +580,7 @@ InfRecord InfRecord::Parse(const wstring& path, const wstring& text)
                 if (line.find(L'=') == wstring::npos) continue;
                 InfModel m;
                 m.fields = Fields(Value(line));
-                m.picked = sections.count(Upper(m.fields[0] + L".nt")) ? m.fields[0] + L".nt" : m.fields[0];
+                m.picked = PickInstall(sections, m.fields[0], pos == 0 ? L"" : man.decorations[pos - 1]);
                 m.feature = FeatureScore(sections, m.picked);
                 list.push_back(m);
             }
@@ -1129,7 +1140,7 @@ static bool LoadIndex(const wstring& file, ULONGLONG packSize, vector<InfRecord>
             b = t + 1;
         }
         if (first) {
-            if (f.size() != 4 || f[0] != L"drvidx" || f[1] != L"3" || f[2] != Fmt(L"%llu", packSize)) return false;
+            if (f.size() != 4 || f[0] != L"drvidx" || f[1] != L"4" || f[2] != Fmt(L"%llu", packSize)) return false;
             first = false;
             continue;
         }
@@ -1714,6 +1725,10 @@ bool SelfTest(wstring& msg)
                  C = cand(L"C", Id, L"01/01/2021", true, true, L""), X = cand(L"X", Specific, L"01/01/2025", true, false, L""),
                  U = cand(L"U", Specific, L"01/01/2025", false, true, L""), F = cand(L"F", Id, L"01/01/2018", true, true, L"[Inst]\r\nFeatureScore=0x00"),
                  unsignedCur = cand(L"u", Id, L"01/01/2006", false, false, L"");
+    InfCandidate G = cand(L"G", Id, L"01/01/2018", true, true, L"[Inst]\r\n[Inst.NT]\r\nFeatureScore=0x20\r\n[Inst.NTx86]\r\nFeatureScore=0x10\r\n[Inst.NTAMD64]\r\nFeatureScore=0x00");
+    if (G.modelRanks.empty() || G.modelRanks[0] != 0) { msg = L"selftest FAIL: FeatureScore of the .NTamd64 install section"; return false; }
+    InfRecord nt = InfRecord::Parse(L"nt.inf", TestInf(L",NT.6.1", { L"[Dev.NT.6.1]", L"%D%=Inst, " + Id, L"[Inst.NT]\r\n[Inst.NTx86]\r\nFeatureScore=0x10" }));
+    if (nt.manufacturers[0].sections[1][0].feature != 0x10) { msg = L"selftest FAIL: install section of an NT.6.1 models section"; return false; }
     auto running = [&](const InfCandidate& cur, unsigned error) {
         DeviceInfo d = TestDevice(Id.c_str(), error);
         wstring m;
