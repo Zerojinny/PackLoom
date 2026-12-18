@@ -201,13 +201,37 @@ enum { WM_APP_LOG = WM_APP + 1, WM_APP_PREVIEWED, WM_APP_INSTALLED };
 
 struct App {
     HWND wnd = nullptr, source, folderBtn, fileBtn, list, log, installBtn, status;
-    HFONT font = nullptr;
+    HFONT font = nullptr, bold = nullptr;   // bold: the class rows
     Settings settings;
     Preview preview;
     wstring previewed;          // the source the list shows
     bool busy = false;
     bool autoPending = false;   // /auto or AutoInstall: install right after the first preview
+    bool filling = false;       // ticks being set by code, not by the user
+    wstring installResult;      // /auto shows no result box: the next preview's status line starts with it
 } g;
+
+// MessageBox with its buttons renamed for the action ("설치" / "취소"); a CBT hook, so it works on XP too.
+static HHOOK g_hook;
+static const wchar_t *g_yes, *g_no;
+static LRESULT CALLBACK RenameButtons(int code, WPARAM wp, LPARAM lp)
+{
+    LRESULT r = CallNextHookEx(g_hook, code, wp, lp);
+    if (code == HCBT_ACTIVATE) {
+        HWND box = (HWND)wp;
+        SetDlgItemTextW(box, IDYES, g_yes); SetDlgItemTextW(box, IDOK, g_yes);
+        SetDlgItemTextW(box, IDNO, g_no); SetDlgItemTextW(box, IDCANCEL, g_no);
+        UnhookWindowsHookEx(g_hook);
+        g_hook = nullptr;
+    }
+    return r;
+}
+static int Ask(const wstring& text, UINT flags, const wchar_t* yes, const wchar_t* no)
+{
+    g_yes = yes; g_no = no;
+    g_hook = SetWindowsHookExW(WH_CBT, RenameButtons, nullptr, GetCurrentThreadId());
+    return MessageBoxW(g.wnd, text.c_str(), L"PackLoom", flags);
+}
 
 static void PostLog(const wstring& s) { PostMessageW(g.wnd, WM_APP_LOG, 0, (LPARAM)new wstring(s)); }
 static void LogFromWorker(void*, const wstring& s) { PostLog(s); }
@@ -251,32 +275,127 @@ static DWORD WINAPI PreviewThread(LPVOID arg)
 static void StartPreview()
 {
     wstring src = SourceText();
-    if (src.empty() || !SourceExists(src)) { MessageBoxW(g.wnd, (L"소스를 찾을 수 없습니다:\n" + src).c_str(), L"PackLoom", MB_ICONWARNING); g.autoPending = false; return; }
+    if (src.empty() || !SourceExists(src)) {
+        const wchar_t* next = L"폴더... 또는 팩 파일...로 소스를 다시 고르세요.";
+        AppendLog(L"소스를 찾을 수 없습니다: " + src);
+        if (g.autoPending) SetWindowTextW(g.status, (L"소스를 찾을 수 없습니다. " + wstring(next)).c_str());   // unattended: no box that waits
+        else MessageBoxW(g.wnd, (L"소스를 찾을 수 없습니다:\n" + src + L"\n\n" + next).c_str(), L"PackLoom", MB_ICONWARNING);
+        g.autoPending = false;
+        g.installResult.clear();
+        return;
+    }
     SetBusy(true, L"장치를 검색하고 소스를 읽는 중...");
     AppendLog(L"[드라이버 찾기] " + src);
     ListView_DeleteAllItems(g.list);
     CloseHandle(CreateThread(nullptr, 0, PreviewThread, new wstring(src), 0, nullptr));
 }
 
+static wstring StatusText(const DeviceInfo& d)
+{
+    if (!d.HasProblem()) return L"정상";
+    if (d.errorCode == 28) return L"드라이버 없음 (28)";
+    return Fmt(L"문제 (코드 %u)", d.errorCode);
+}
+
+// The engine's English reason in a few Korean words (as drvsetup.exe's MainForm.ShortReason).
+static wstring ShortReason(const DriverChoice& c)
+{
+    const wstring& r = c.reason;
+    auto starts = [&](const wchar_t* p) { return r.compare(0, wcslen(p), p) == 0; };
+    if (starts(L"device has a problem")) return Fmt(L"장치에 문제가 있어 설치 (코드 %u)", c.device->errorCode);
+    if (starts(L"no driver installed")) return L"드라이버가 없어 설치";
+    if (starts(L"basic display driver")) return L"기본 디스플레이 드라이버만 있어 설치";
+    if (starts(L"current driver's rank unknown")) return L"지금 드라이버를 알 수 없어 유지";
+    if (starts(L"current driver ranks same or better")) return L"지금 드라이버가 같거나 더 맞아 유지";
+    if (starts(L"better rank, but catalog not signed")) return L"더 맞지만 이 Windows용 서명이 없어 유지";
+    if (starts(L"better rank than current driver")) return L"지금 드라이버보다 더 맞아 설치";
+    size_t cut = r.find(L" [");
+    return cut != wstring::npos && cut > 0 ? r.substr(0, cut) : r;
+}
+
+// "x.inf · 10.0.1 → 11.2.3" for the tooltip ("pack.7z|dir/x.inf" -> x.inf).
+static wstring InfLine(const DriverChoice& c)
+{
+    const wstring& p = c.inf->path;
+    size_t cut = p.find_last_of(L"/\\|");
+    const DeviceInfo& d = *c.device;
+    return (cut == wstring::npos ? p : p.substr(cut + 1)) + L" · "
+         + (!d.driverInf.empty() && !d.driverVersion.empty() ? d.driverVersion + L" → " : L"") + c.inf->version.Str();
+}
+
+static LPARAM RowParam(int i)   // a choice's index, -1 = a class row
+{
+    LVITEMW it = {};
+    it.mask = LVIF_PARAM;
+    it.iItem = i;
+    ListView_GetItem(g.list, &it);
+    return it.lParam;
+}
+
+static int AddRow(int row, const wstring& text, LPARAM param, const vector<wstring>& cells)
+{
+    LVITEMW it = {};
+    it.mask = LVIF_TEXT | LVIF_PARAM;
+    it.iItem = row;
+    it.pszText = const_cast<wchar_t*>(text.c_str());
+    it.lParam = param;
+    int i = ListView_InsertItem(g.list, &it);
+    for (size_t k = 0; k < cells.size(); k++) ListView_SetItemText(g.list, i, (int)k + 1, const_cast<wchar_t*>(cells[k].c_str()));
+    return i;
+}
+
+// A class row is ticked when every device under it is.
+static void SyncClassTicks()
+{
+    bool was = g.filling;
+    g.filling = true;
+    int n = ListView_GetItemCount(g.list);
+    for (int i = 0; i < n; i++) {
+        if (RowParam(i) >= 0) continue;
+        bool all = true;
+        for (int j = i + 1; j < n && RowParam(j) >= 0; j++) all = all && ListView_GetCheckState(g.list, j);
+        ListView_SetCheckState(g.list, i, all);
+    }
+    g.filling = was;
+}
+
+static int CompareText(const wstring& a, const wstring& b)
+{
+    return CompareStringW(LOCALE_USER_DEFAULT, NORM_IGNORECASE, a.c_str(), -1, b.c_str(), -1) - CSTR_EQUAL;
+}
+
+// As drvsetup.exe: a row per device class ("디스플레이 어댑터 (2)") with its devices under it, one line each;
+// the INF, versions and a short reason are in the tooltip (LVN_GETINFOTIP).
 static void FillList()
 {
+    g.filling = true;
     ListView_DeleteAllItems(g.list);
+    auto& ch = g.preview.choices;
+    vector<size_t> order(ch.size());
+    std::map<wstring, size_t> counts;
+    for (size_t i = 0; i < ch.size(); i++) { order[i] = i; counts[ch[i].device->className]++; }
+    std::stable_sort(order.begin(), order.end(), [&](size_t x, size_t y) {
+        const DriverChoice &a = ch[x], &b = ch[y];
+        int c = CompareText(a.device->className, b.device->className);
+        if (c) return c < 0;
+        if (a.install != b.install) return a.install;
+        if (a.device->HasProblem() != b.device->HasProblem()) return a.device->HasProblem();
+        return CompareText(a.device->name, b.device->name) < 0;
+    });
     int row = 0;
-    for (auto& c : g.preview.choices) {
-        LVITEMW it = {};
-        it.mask = LVIF_TEXT | LVIF_PARAM;
-        it.iItem = row;
-        wstring name = c.device->name;
-        it.pszText = &name[0];
-        it.lParam = (LPARAM)(&c - &g.preview.choices[0]);
-        int i = ListView_InsertItem(g.list, &it);
-        wstring verdict = c.install ? L"설치" : L"유지", inf = c.inf->Str(), reason = c.reason;
-        ListView_SetItemText(g.list, i, 1, &verdict[0]);
-        ListView_SetItemText(g.list, i, 2, &inf[0]);
-        ListView_SetItemText(g.list, i, 3, &reason[0]);
+    const wstring* cls = nullptr;
+    for (size_t k : order) {
+        const DriverChoice& c = ch[k];
+        if (!cls || *cls != c.device->className) {
+            cls = &c.device->className;
+            AddRow(row++, Fmt(L"%s (%zu)", cls->c_str(), counts[*cls]), -1, {});
+        }
+        int i = AddRow(row++, L"    " + c.device->name, (LPARAM)k,
+                       { StatusText(*c.device), c.install ? L"설치 권장" : L"지금 드라이버 유지 권장", c.inf->Str() });
         ListView_SetCheckState(g.list, i, c.install);
-        row++;
     }
+    SyncClassTicks();
+    g.filling = false;
 }
 
 struct InstallJob { wstring source; vector<DriverChoice> chosen; InstallSettings settings; int rc = 0, installed = 0; };
@@ -298,11 +417,9 @@ static void StartInstall(bool ask)
     job->settings.deleteExtracted = g.settings.deleteExtracted;
     int n = ListView_GetItemCount(g.list);
     for (int i = 0; i < n; i++) {
-        LVITEMW it = {};
-        it.mask = LVIF_PARAM;
-        it.iItem = i;
-        ListView_GetItem(g.list, &it);
-        DriverChoice c = g.preview.choices[(size_t)it.lParam];
+        LPARAM k = RowParam(i);
+        if (k < 0) continue;   // a class row
+        DriverChoice c = g.preview.choices[(size_t)k];
         c.install = ListView_GetCheckState(g.list, i) != 0;   // the user's ticks decide
         job->chosen.push_back(c);
     }
@@ -313,8 +430,16 @@ static void StartInstall(bool ask)
         else MessageBoxW(g.wnd, L"체크한 장치가 없습니다.", L"PackLoom", MB_ICONINFORMATION);
         return;
     }
-    if (!IsAdmin()) { delete job; MessageBoxW(g.wnd, L"드라이버를 설치하려면 관리자 권한이 필요합니다.", L"PackLoom", MB_ICONWARNING); g.autoPending = false; return; }
-    if (ask && MessageBoxW(g.wnd, Fmt(L"체크한 장치 %zu개에 드라이버를 설치합니다. 계속할까요?", ticked).c_str(), L"PackLoom", MB_YESNO | MB_ICONQUESTION) != IDYES) {
+    if (!IsAdmin()) {
+        delete job;
+        const wchar_t* next = L"관리자 계정으로 drvsetupxp를 다시 실행하세요.";
+        AppendLog(L"드라이버를 설치하려면 관리자 권한이 필요합니다.");
+        if (g.autoPending) SetWindowTextW(g.status, (L"관리자 권한이 없어 설치하지 못했습니다. " + wstring(next)).c_str());
+        else MessageBoxW(g.wnd, (L"드라이버를 설치하려면 관리자 권한이 필요합니다.\n\n" + wstring(next)).c_str(), L"PackLoom", MB_ICONWARNING);
+        g.autoPending = false;
+        return;
+    }
+    if (ask && Ask(Fmt(L"체크한 장치 %zu개에 드라이버를 설치합니다. 계속할까요?", ticked), MB_YESNO | MB_ICONQUESTION, L"설치", L"취소") != IDYES) {
         delete job;
         return;
     }
@@ -325,7 +450,9 @@ static void StartInstall(bool ask)
 
 static void Installed(InstallJob* job)
 {
+    bool ok = job->rc == 0 || job->rc == 3010;
     wstring result = job->rc == 0 ? L"완료" : job->rc == 3010 ? L"완료 (재부팅 필요)" : Fmt(L"실패 또는 일부 실패 (코드 %d)", job->rc);
+    wstring note = ok ? L"" : L"\n\n로그의 실패 줄을 보고, 드라이버 소스 파일과 풀어놓을 폴더의 빈 공간을 확인한 뒤 '설치'를 다시 누르세요.";
     AppendLog(L"  → " + result);
     SetBusy(false, result);
     bool autoRun = g.autoPending;
@@ -337,16 +464,25 @@ static void Installed(InstallJob* job)
         if (Reboot(g.settings.rebootAfter, L"drvinst: 드라이버 설치 후 재부팅", err)) {
             AppendLog(Fmt(L"  → %d초 뒤 재부팅합니다.", g.settings.rebootAfter));
             if (g.settings.rebootSilent) { DestroyWindow(g.wnd); return; }
-            if (MessageBoxW(g.wnd, Fmt(L"설치 결과: %s\n\n%d초 뒤 재부팅합니다. 재부팅하지 않으려면 '취소'를 누르세요.", result.c_str(), g.settings.rebootAfter).c_str(),
-                            L"PackLoom", MB_OKCANCEL | MB_ICONINFORMATION) == IDCANCEL)
-                AppendLog(CancelReboot() ? L"  → 재부팅을 취소했습니다." : L"  → 재부팅 취소 실패 (이미 시작됨?)");
+            if (Ask(Fmt(L"설치 결과: %s\n\n%d초 뒤 재부팅합니다. 재부팅하지 않으려면 '재부팅 취소'를 누르세요.", result.c_str(), g.settings.rebootAfter),
+                    MB_OKCANCEL | MB_ICONINFORMATION, L"재부팅", L"재부팅 취소") == IDCANCEL) {
+                if (CancelReboot()) AppendLog(L"  → 재부팅을 취소했습니다.");
+                else {
+                    AppendLog(L"  → 재부팅 취소 실패 (이미 시작됨?)");
+                    MessageBoxW(g.wnd, L"재부팅을 취소하지 못했습니다. 이미 시작됐을 수 있으니 열려 있는 작업을 바로 저장하세요.", L"PackLoom", MB_ICONWARNING);
+                }
+            }
             return;
         }
         AppendLog(L"재부팅을 예약하지 못했습니다: " + err);
+        note += L"\n\n재부팅을 예약하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요.";
     }
-    (void)autoRun;
-    MessageBoxW(g.wnd, (L"설치 결과: " + result).c_str(), L"PackLoom",
-                MB_OK | (result[0] == L'완' ? MB_ICONINFORMATION : MB_ICONWARNING));
+    if (autoRun) {   // unattended: no box that waits for a click; the next preview's status line starts with it
+        wstring flat = result + note;
+        for (size_t at; (at = flat.find(L"\n\n")) != wstring::npos; ) flat.replace(at, 2, L" ");
+        g.installResult = flat;
+    }
+    else MessageBoxW(g.wnd, (L"설치 결과: " + result + note).c_str(), L"PackLoom", MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONWARNING));
     StartPreview();   // show what changed
 }
 
@@ -396,6 +532,8 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         NONCLIENTMETRICSW ncm = { sizeof(ncm) };
         SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0);
         g.font = CreateFontIndirectW(&ncm.lfMessageFont);
+        ncm.lfMessageFont.lfWeight = FW_BOLD;
+        g.bold = CreateFontIndirectW(&ncm.lfMessageFont);
         HINSTANCE inst = ((CREATESTRUCTW*)lp)->hInstance;
         auto make = [&](const wchar_t* cls, const wchar_t* text, DWORD style, DWORD ex, int id) {
             HWND h = CreateWindowExW(ex, cls, text, WS_CHILD | WS_VISIBLE | style, 0, 0, 10, 10, wnd, (HMENU)(INT_PTR)id, inst, nullptr);
@@ -406,9 +544,10 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         g.folderBtn = make(L"BUTTON", L"폴더...", WS_TABSTOP, 0, IDC_FOLDER);
         g.fileBtn = make(L"BUTTON", L"팩 파일...", WS_TABSTOP, 0, IDC_FILE);
         g.list = make(WC_LISTVIEWW, L"", WS_TABSTOP | LVS_REPORT | LVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, IDC_LIST);
-        ListView_SetExtendedListViewStyle(g.list, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
-        const wchar_t* cols[] = { L"장치", L"판단", L"고른 드라이버 (날짜, 버전)", L"이유" };
-        int widths[] = { 230, 45, 360, 600 };
+        ListView_SetExtendedListViewStyle(g.list, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_INFOTIP);
+        // No 고급 button here, so 고른 드라이버 stays a column (keyboard users can read it); the reason is in the tooltip.
+        const wchar_t* cols[] = { L"장치", L"상태", L"판단", L"고른 드라이버 (날짜, 버전)" };
+        int widths[] = { 320, 110, 150, 420 };
         for (int i = 0; i < 4; i++) {
             LVCOLUMNW c = {};
             c.mask = LVCF_TEXT | LVCF_WIDTH;
@@ -444,6 +583,39 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         case IDC_INSTALL: StartInstall(true); return 0;
         }
         break;
+    case WM_NOTIFY: {
+        NMHDR* h = (NMHDR*)lp;
+        if (h->hwndFrom != g.list) break;
+        if (h->code == LVN_ITEMCHANGED) {
+            NMLISTVIEW* nm = (NMLISTVIEW*)lp;
+            if (g.filling || !(nm->uChanged & LVIF_STATE) || !((nm->uNewState ^ nm->uOldState) & LVIS_STATEIMAGEMASK)) return 0;
+            if (nm->lParam < 0) {   // a class row: tick or clear its devices
+                bool on = ListView_GetCheckState(g.list, nm->iItem) != 0;
+                g.filling = true;
+                int n = ListView_GetItemCount(g.list);
+                for (int j = nm->iItem + 1; j < n && RowParam(j) >= 0; j++) ListView_SetCheckState(g.list, j, on);
+                g.filling = false;
+            }
+            SyncClassTicks();
+            return 0;
+        }
+        if (h->code == LVN_GETINFOTIPW) {
+            NMLVGETINFOTIPW* tip = (NMLVGETINFOTIPW*)lp;
+            LPARAM k = RowParam(tip->iItem);
+            if (k >= 0 && (size_t)k < g.preview.choices.size()) {
+                const DriverChoice& c = g.preview.choices[(size_t)k];
+                lstrcpynW(tip->pszText, (InfLine(c) + L"\r\n" + ShortReason(c)).c_str(), tip->cchTextMax);
+            }
+            return 0;
+        }
+        if (h->code == NM_CUSTOMDRAW) {
+            NMLVCUSTOMDRAW* cd = (NMLVCUSTOMDRAW*)lp;
+            if (cd->nmcd.dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
+            if (cd->nmcd.dwDrawStage == CDDS_ITEMPREPAINT && (LPARAM)cd->nmcd.lItemlParam < 0) { SelectObject(cd->nmcd.hdc, g.bold); return CDRF_NEWFONT; }
+            return CDRF_DODEFAULT;
+        }
+        break;
+    }
     case WM_APP_LOG: {
         wstring* s = (wstring*)lp;
         AppendLog(*s);
@@ -460,7 +632,8 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         size_t devs, infs = InstallCount(g.preview, devs);
         wstring summary = Fmt(L"설치 권장 %zu개 장치 (INF %zu개), 유지 %zu개, 소스의 맞는 INF %zu개", devs, infs, g.preview.choices.size() - devs, g.preview.hits.size());
         AppendLog(L"  → " + summary);
-        SetBusy(false, summary);
+        SetBusy(false, (g.installResult.empty() ? L"" : L"설치 결과: " + g.installResult + L" · ") + summary);
+        g.installResult.clear();
         if (g.autoPending) StartInstall(false);
         return 0;
     }

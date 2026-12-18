@@ -34,6 +34,8 @@ struct DeviceInfo {
     unsigned errorCode = 0;              // CM problem code; 0 = ok, 28 = no driver, 22 = disabled
     bool HasProblem() const { return errorCode != 0; }
     wstring matchingId, driverInf;       // current driver ("" = none / unknown)
+    wstring driverVersion;               // its DriverVersion as the registry has it ("" = none)
+    wstring className;                   // Device Manager's class name (기타 장치 when the device has none)
     bool hasMatchingId = false;
     long long currentRank = LLONG_MAX;   // SDIO-style score of the current driver, MAX = unknown
 };

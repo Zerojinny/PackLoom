@@ -914,6 +914,17 @@ static void RankCurrentDriver(DeviceInfo& d, const TargetOs& os, std::map<wstrin
     if (i >= 0 || j >= 0) d.currentRank = (0xFFLL << 16) + (i >= 0 ? i : 0x2000 + j);
 }
 
+// The class name Device Manager shows ("디스플레이 어댑터"); a device with no class is 기타 장치, as in the C# tools.
+static wstring ClassDescription(GUID guid)
+{
+    static const GUID other = { 0x4d36e97e, 0xe325, 0x11ce, { 0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18 } };
+    if (guid == GUID_NULL) guid = other;
+    wchar_t text[LINE_LEN];
+    if (SetupDiGetClassDescriptionW(&guid, text, ARRAYSIZE(text), nullptr) && text[0]) return text;
+    if (guid != other) return ClassDescription(GUID_NULL);
+    return L"기타 장치";
+}
+
 vector<DeviceInfo> Scan(const TargetOs& os)
 {
     vector<DeviceInfo> list;
@@ -939,9 +950,11 @@ vector<DeviceInfo> Scan(const TargetOs& os)
                 d.matchingId = RegString(key, L"MatchingDeviceId");
                 d.hasMatchingId = !d.matchingId.empty();
                 d.driverInf = RegString(key, L"InfPath");
+                d.driverVersion = RegString(key, L"DriverVersion");
                 RegCloseKey(key);
             }
         }
+        d.className = ClassDescription(dev.ClassGuid);
         list.push_back(d);
     }
     SetupDiDestroyDeviceInfoList(set);
