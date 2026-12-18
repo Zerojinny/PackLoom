@@ -94,6 +94,9 @@ namespace DrvInstaller
         bool _filling;             // FillDevices sets Checked itself: don't treat that as the user's click
         bool _autoPreview;         // drvsetup.exe: preview the source once the first scan is done
         internal bool _autoInstall;        // drvsetup.exe: then install the ticked devices without asking
+        bool _autoRun;                     // the install now running is that automatic one
+        // drvsetup /auto runs unattended: a failure goes to the status line and the log, never a box that waits for a click.
+        bool Unattended { get { return _autoInstall || _autoRun; } }
         internal int _rebootAfter = -1;    // drvsetup.exe: restart this many seconds after an install that added a driver
 
         // Laid out as the pack window (UI 시안 B): a top bar, the device list on the left, the table,
@@ -513,6 +516,7 @@ namespace DrvInstaller
         // auto = drvsetup's automatic install: no questions, and the result box is left out when a reboot follows.
         async void Install(bool auto)
         {
+            _autoRun = auto;
             string src = SourceOrComplain();
             if (src == null) return;
             bool all = _all.Checked;
@@ -569,7 +573,11 @@ namespace DrvInstaller
             lock (DriverService.KeptDirs) kept = string.Join("\n", DriverService.KeptDirs);
             Log("  → " + result + (kept.Length > 0 ? "\n  풀어놓은 드라이버(남겨 둠): " + kept.Replace("\n", ", ") : ""));
             SetBusy(false, result);
-            if (_rebootAfter >= 0 && DriverService.InstalledInfs > 0 && ScheduleReboot(result)) return;
+            if (_rebootAfter >= 0 && DriverService.InstalledInfs > 0)
+            {
+                if (ScheduleReboot(result)) return;
+                result += "\n\n재부팅을 예약하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요.";
+            }
             // The rescan below rewrites the status line, and drvsetup.exe has no log: say it here.
             Dark.Message(this, "설치 결과: " + result + (kept.Length > 0 ? "\n\n풀어놓은 드라이버는 남겨 두었습니다:\n" + kept : ""), "드라이버 설치",
                          MessageBoxButtons.OK, rc == 0 || rc == 3010 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
@@ -582,13 +590,7 @@ namespace DrvInstaller
         {
             string o;
             int rc = DriverService.Reboot(_rebootAfter, out o);
-            if (rc != 0)
-            {   // the result box the caller shows next says it too, so drvsetup.exe (no log) shows it
-                Log("재부팅을 예약하지 못했습니다: " + o.Trim());
-                Dark.Message(this, "재부팅을 예약하지 못했습니다:\n" + o.Trim() + "\n\n드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요.",
-                             "드라이버 설치", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return false;
-            }
+            if (rc != 0) { Log("재부팅을 예약하지 못했습니다: " + o.Trim()); return false; }   // the caller's result box says so
             Log(string.Format("  → {0}초 뒤 재부팅합니다.", _rebootAfter));
             if (DriverService.RebootSilent) { Close(); return true; }   // ini RebootSilent=1: no box, Windows' countdown goes on
             if (Dark.Message(this, string.Format("설치 결과: {0}\n\n{1}초 뒤 재부팅합니다. 재부팅하지 않으려면 '재부팅 취소'를 누르세요.", result, _rebootAfter),
@@ -613,9 +615,10 @@ namespace DrvInstaller
             try { if (dir.Length > 0) Directory.CreateDirectory(dir); }
             catch (Exception ex)
             {
-                Dark.Message(this, "드라이버를 풀어놓을 폴더를 만들 수 없습니다:\n" + dir + "\n\n" + ex.Message + "\n\n"
-                                   + (_installOnly ? "설정에서" : "'풀 폴더' 단추로") + " 쓸 수 있는 다른 폴더를 고르세요.",
-                             "드라이버 설치", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                string next = (_installOnly ? "설정에서" : "'풀 폴더' 단추로") + " 쓸 수 있는 다른 폴더를 고르세요.";
+                if (Unattended) Fail("드라이버를 풀어놓을 폴더를 만들 수 없습니다", dir + ": " + ex.Message, next);
+                else Dark.Message(this, "드라이버를 풀어놓을 폴더를 만들 수 없습니다:\n" + dir + "\n\n" + ex.Message + "\n\n" + next,
+                                  "드라이버 설치", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
             if (dir == DriverService.ExtractFolder && _deleteExtracted.Checked == DriverService.DeleteExtracted) return true;
@@ -1087,7 +1090,7 @@ namespace DrvInstaller
         {
             Log(what + ": " + why);
             SetBusy(false, what + ". " + next);
-            if (_installOnly) Dark.Message(this, what + ":\n" + why + "\n\n" + next, "드라이버 설치", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (_installOnly && !Unattended) Dark.Message(this, what + ":\n" + why + "\n\n" + next, "드라이버 설치", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         void Log(string text)
