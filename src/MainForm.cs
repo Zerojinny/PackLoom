@@ -92,7 +92,6 @@ namespace DrvInstaller
         readonly HashSet<DeviceInfo> _ticked = new HashSet<DeviceInfo>();   // devices whose chosen INF will be installed
         string _previewedSource;   // the source _choices came from
         bool _filling;             // FillDevices sets Checked itself: don't treat that as the user's click
-        bool _autoPreview;         // drvsetup.exe: preview the source once the first scan is done
         internal bool _autoInstall;        // drvsetup.exe: then install the ticked devices without asking
         bool _autoRun;                     // the install now running is that automatic one
         string _installResult;             // /auto shows no result box: the rescan after it leads its status line with this
@@ -181,7 +180,6 @@ namespace DrvInstaller
             }
             top.Padding = new Padding(px(16), px(10), px(16), px(10));
             Wb.Edges(top, AnchorStyles.Bottom);
-            _autoPreview = installOnly;
             ShowSource();
             ShowExtract();
 
@@ -328,7 +326,7 @@ namespace DrvInstaller
             _all.Text = "전체 추출 (/all)";
             _all.AutoSize = true;
             _all.Font = Wb.Ui(this, 12);
-            Setup(_preview, "미리보기 (설치 안 함)", Preview);
+            Setup(_preview, "드라이버 찾기", Preview);   // drvsetup.exe has no such button: it finds them after every scan
             Setup(_install, "설치", Install);
             _install.MinimumSize = new Size(px(110), 0);
             Setup(_elevate, "관리자로 다시 실행", Elevate);
@@ -342,7 +340,7 @@ namespace DrvInstaller
             Setup(_advancedBtn, "고급 ▸", ToggleAdvanced);
             if (installOnly) _all.Visible = false;   // with 고급
             var dot = new Dot { Size = new Size(px(8), px(16)) };
-            var bottomItems = new Control[] { dot, _status, _progress, installOnly ? null : _logBtn, installOnly ? _advancedBtn : null, _all, _preview, _install, _elevate };
+            var bottomItems = new Control[] { dot, _status, _progress, installOnly ? null : _logBtn, installOnly ? _advancedBtn : null, _all, installOnly ? null : _preview, _install, _elevate };
             var bottom = Dark.Row(bottomItems.Length);
             bottom.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 100);
             for (int i = 0; i < bottomItems.Length; i++)
@@ -386,7 +384,7 @@ namespace DrvInstaller
 
             Shown += delegate
             {
-                if (!_admin) Log("관리자 권한이 아닙니다. 검색과 미리보기는 되지만, 설치하려면 '관리자로 다시 실행'을 누르세요.");
+                if (!_admin) Log("관리자 권한이 아닙니다. 장치 검색과 드라이버 찾기는 되지만, 설치하려면 '관리자로 다시 실행'을 누르세요.");
                 Rescan();
             };
             SetBusy(false, "");
@@ -444,13 +442,12 @@ namespace DrvInstaller
                 FillDevices();
                 int problems = _scan.Count(d => d.HasProblem);
                 SetBusy(false, (installed != null ? "설치 결과: " + installed + " · " : "")
-                               + string.Format("장치 {0}개, 문제 장치 {1}개. '미리보기'를 누르면 드라이버를 설치할 장치가 표시됩니다.", _scan.Count, problems));
-                if (_autoPreview)
-                {
-                    _autoPreview = false;   // only at start, not after each install's rescan
+                               + string.Format("장치 {0}개, 문제 장치 {1}개. ", _scan.Count, problems)
+                               + (_installOnly ? "설정에서 드라이버 소스를 고르면 설치할 장치가 표시됩니다." : "'드라이버 찾기'를 누르면 드라이버를 설치할 장치가 표시됩니다."));
+                if (_installOnly)
+                {   // no 드라이버 찾기 button here: find the drivers after every scan (at start, after an install)
                     string src = _source.Text.Trim().Trim('"');
                     if (src.Length > 0 && DriverService.SourceExists(src)) Preview();
-                    else Log("드라이버 소스를 고르고 '미리보기'를 누르면 설치할 드라이버가 표시됩니다.");
                 }
             }
             catch (Exception ex)
@@ -479,7 +476,7 @@ namespace DrvInstaller
                     matching = h.Count;
                     return DriverService.ChooseDrivers(present.Devices, h);
                 });
-                Log(string.Format("[미리보기] {0}  (기준: {1})", src, present.Os));
+                Log(string.Format("[드라이버 찾기] {0}  (기준: {1})", src, present.Os));
                 foreach (var e in errors) Log("  건너뜀(읽을 수 없는 팩): " + e);
                 foreach (var c in choices.OrderBy(c => !c.Install).ThenBy(c => c.Inf.Path))
                     Log(string.Format("  {0} {1}\r\n      ← {2}: {3}", c.Install ? "설치" : "유지", c.Inf, c.Device.Name.Trim(), c.Reason));
@@ -510,8 +507,8 @@ namespace DrvInstaller
             }
             catch (Exception ex)
             {
-                Fail("미리보기를 하지 못했습니다", ex.Message,
-                     (_installOnly ? "설정에서 드라이버 소스를 확인하고" : "드라이버 소스 경로를 확인하고") + " '미리보기'를 다시 누르세요.");
+                Fail("드라이버를 찾지 못했습니다", ex.Message,
+                     _installOnly ? "설정에서 드라이버 소스를 확인하세요." : "드라이버 소스 경로를 확인하고 '드라이버 찾기'를 다시 누르세요.");
             }
         }
 
@@ -532,7 +529,7 @@ namespace DrvInstaller
             {
                 if (!string.Equals(_previewedSource, src, StringComparison.OrdinalIgnoreCase))
                 {   // the ticks belong to a preview of this source: make one first
-                    Log("먼저 미리보기로 설치할 장치를 확인합니다. 체크를 확인한 뒤 '설치'를 다시 누르세요.");
+                    Log("먼저 드라이버를 찾아 설치할 장치를 확인합니다. 체크를 확인한 뒤 '설치'를 다시 누르세요.");
                     Preview();
                     return;
                 }
@@ -1044,7 +1041,7 @@ namespace DrvInstaller
             _inNow.Text = d.DriverInf == null ? "없음"
                         : d.DriverInf + (d.DriverDate == DateTime.MinValue ? "" : string.Format("\n{0:yyyy-MM-dd} · {1}", d.DriverDate, d.DriverVersion));
             _inDriver.Text = has ? string.Format("{0}\n{1:yyyy-MM-dd} · {2}", c.Inf.Path, c.Inf.Date, c.Inf.Version)
-                           : _previewedSource == null ? "미리보기를 누르면 소스에서 고릅니다" : "소스에 맞는 드라이버 없음";
+                           : _previewedSource == null ? "'드라이버 찾기'를 누르면 소스에서 고릅니다" : "소스에 맞는 드라이버 없음";
             _inWhy.Text = has ? (c.Install ? "설치 권장: " : "지금 드라이버 유지 권장: ") + c.Reason : "";
             _inWhy.ForeColor = has && c.Install ? Dark.Info : Dark.Text;
             var ids = d.HardwareIds.Concat(d.CompatibleIds).ToList();
