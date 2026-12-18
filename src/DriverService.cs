@@ -864,6 +864,10 @@ namespace DrvInstaller
         // (CRU's write blocker matches GenDisk, so every disk; Windows might not start after it). Only a person may pick one.
         internal static bool IsDisk(DeviceInfo d) { return IdIndex(d.HardwareIds, "GenDisk") >= 0 || IdIndex(d.CompatibleIds, "GenDisk") >= 0; }
 
+        // Windows calls it fine, yet no driver runs it (a Bluetooth service nothing handles). Without a hardware ID no INF
+        // could match it (a driver's own child devices), so it doesn't count.
+        internal static bool HasNoDriver(DeviceInfo d) { return !d.HasProblem && d.MatchingId == null && d.DriverInf == null && d.HardwareIds.Length > 0; }
+
         // SDIO's default filter (missing + better, one per device): a device that is missing
         // its driver takes the best match; a working one only a better-ranked driver whose
         // catalog is signed for this Windows. "Newer date" alone is off by default in SDIO.
@@ -2098,6 +2102,11 @@ namespace DrvInstaller
             };
             Func<uint, DeviceInfo> disk = error => { var d = TestDevice(null, null, null, error); d.CompatibleIds = new[] { "gendisk" }; return d; };
             if (pick(disk(0), new[] { A }).Install || pick(disk(28), new[] { A }).Install) { msg = "selftest FAIL: a disk drive got a driver by itself"; return false; }
+            var bare = TestDevice(null, null, null);
+            var noId = TestDevice(null, null, null);
+            noId.HardwareIds = new string[0];
+            if (!HasNoDriver(bare) || HasNoDriver(noId) || HasNoDriver(TestDevice(null, null, null, 28)) || HasNoDriver(TestDevice(Id, "1-1-2020", "1.0")))
+            { msg = "selftest FAIL: devices without a driver"; return false; }
             foreach (var p in picks)
                 if (p.Item2.Inf != p.Item3 || p.Item2.Install != p.Item4)
                 {

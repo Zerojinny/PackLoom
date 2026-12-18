@@ -61,7 +61,7 @@ namespace DrvInstaller
     // now, the one chosen and why, its IDs) and the log; bottom = status and install.
     sealed class MainForm : Form
     {
-        const string NeedKey = "*need", ProblemKey = "*problem", AllKey = "*all";
+        const string NeedKey = "*need", ProblemKey = "*problem", NoDriverKey = "*nodriver", AllKey = "*all";
         // The source and extract folder are kept in text boxes that are never on the form: the 소스 and
         // 풀 폴더 buttons show them (UI 시안 B, as the pack window), and Install/Elevate read them.
         readonly TextBox _source = new TextBox();
@@ -233,7 +233,7 @@ namespace DrvInstaller
             _devices.FullRowSelect = true;
             _devices.HideSelection = false;
             // drvsetup.exe sizes its columns itself (고급 opens two); here they keep the mock's shares.
-            Wb.Table(_devices, new[] { 4 }, new[] { 2, 4 }, installOnly ? new float[0] : new[] { .30f, .13f, .25f, .13f, .19f });
+            Wb.Table(_devices, new[] { 4 }, new[] { 2, 4 }, installOnly ? new float[0] : new[] { .28f, .16f, .25f, .13f, .18f });
             if (!installOnly) _devices.SmallImageList = new ImageList { ImageSize = new Size(1, px(54)) };   // two-line rows: the name, then the INF and versions
             _devices.Columns.Add("장치", px(280));
             _devices.Columns.Add("상태", px(120));
@@ -248,9 +248,15 @@ namespace DrvInstaller
                 var d = item.Tag as DeviceInfo;
                 if (d == null)
                 {   // a class row (Device Manager style) ticks or clears its whole class
-                    var rows = ClassRows(item).Where(i => _choices.ContainsKey((DeviceInfo)i.Tag)).ToList();
-                    if (rows.Count == 0) { e.NewValue = CheckState.Unchecked; return; }
                     bool tick = e.NewValue == CheckState.Checked;
+                    var all = ClassRows(item).Where(HasChoice).ToList();
+                    var rows = tick ? all.Where(i => !DriverService.IsDisk((DeviceInfo)i.Tag)).ToList() : all;
+                    if (rows.Count == 0)
+                    {
+                        e.NewValue = CheckState.Unchecked;
+                        if (all.Count > 0) _status.Text = DisksByHand;
+                        return;
+                    }
                     BeginInvoke((Action)(() => { foreach (var i in rows) i.Checked = tick; }));
                     return;
                 }
@@ -263,14 +269,15 @@ namespace DrvInstaller
             {
                 ShowInspector(_devices.SelectedItems.Count == 1 ? _devices.SelectedItems[0].Tag as DeviceInfo : null);
             };
-            Func<List<ListViewItem>> tickable = () => _devices.Items.Cast<ListViewItem>().Where(i => i.Tag is DeviceInfo && _choices.ContainsKey((DeviceInfo)i.Tag)).ToList();
-            Dark.HeaderCheck(_devices, () => { var l = tickable(); int n = l.Count(i => i.Checked); return n == 0 ? 0 : n == l.Count ? 1 : 2; });
+            Func<List<ListViewItem>> tickable = () => _devices.Items.Cast<ListViewItem>().Where(i => i.Tag is DeviceInfo && HasChoice(i)).ToList();
+            Dark.HeaderCheck(_devices, () => { var l = tickable(); return !l.Any(i => i.Checked) ? 0 : AllTicked(l) ? 1 : 2; });
             _devices.ColumnClick += (s, e) =>
             {
                 if (e.Column != 0 || UseWaitCursor) return;
                 var l = tickable();
-                bool tick = l.Any(i => !i.Checked);
-                foreach (var i in l) i.Checked = tick;
+                bool tick = !AllTicked(l);
+                if (tick && l.Count > 0 && l.All(i => DriverService.IsDisk((DeviceInfo)i.Tag))) _status.Text = DisksByHand;
+                foreach (var i in l) if (!tick || !DriverService.IsDisk((DeviceInfo)i.Tag)) i.Checked = tick;
             };
             var center = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Margin = new Padding(0) };
             center.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -508,6 +515,8 @@ namespace DrvInstaller
                     _choices[c.Device] = c;
                     if (c.Install) _ticked.Add(c.Device);
                 }
+                foreach (var d in _scan.Where(NoDriver))
+                    Log("  드라이버 없음: " + d.Name.Trim() + " (Windows에서는 정상, 소스에도 맞는 드라이버 없음) " + d.HardwareIds[0]);
                 _previewedSource = src;
                 FillDevices();
                 SetBusy(false, summary + (choices.Any(c => c.Install) ? ". 체크한 장치만 설치합니다." : ""));
@@ -937,6 +946,9 @@ namespace DrvInstaller
             return d.HasProblem || _ticked.Contains(d) || (_choices.TryGetValue(d, out c) && c.Install);
         }
 
+        // Told apart from "설치할 장치": nothing is wrong with it and there is nothing to install for it.
+        bool NoDriver(DeviceInfo d) { return DriverService.HasNoDriver(d) && !_choices.ContainsKey(d); }
+
         static string ClassOf(DeviceInfo d) { bool guessed; return DriverService.DeviceClass(d, out guessed); }
 
         void RefreshNav()
@@ -945,6 +957,7 @@ namespace DrvInstaller
             {
                 new NavItem { Key = NeedKey, Text = "설치할 장치", Count = _scan.Count(Needed).ToString() },
                 new NavItem { Key = ProblemKey, Text = "문제 장치", Count = _scan.Count(d => d.HasProblem).ToString(), Warn = _scan.Any(d => d.HasProblem) },
+                new NavItem { Key = NoDriverKey, Text = "드라이버 없음", Count = _scan.Count(NoDriver).ToString() },
                 new NavItem { Key = AllKey, Text = "모든 장치", Count = _scan.Count.ToString() },
             };
             items.AddRange(_scan.GroupBy(ClassOf, StringComparer.CurrentCultureIgnoreCase).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)
@@ -968,13 +981,14 @@ namespace DrvInstaller
             var nav = (NavItem)_nav.SelectedItem;
             string q = _search.Text.Trim();
             Func<DeviceInfo, bool> shown = _navKey == NeedKey ? Needed : _navKey == ProblemKey ? (Func<DeviceInfo, bool>)(d => d.HasProblem)
+                                         : _navKey == NoDriverKey ? NoDriver
                                          : _navKey == AllKey ? (Func<DeviceInfo, bool>)(d => true) : d => string.Equals(ClassOf(d), _navKey, StringComparison.CurrentCultureIgnoreCase);
             _filling = true;
             _devices.BeginUpdate();
             _devices.Items.Clear();
             if (_classFont == null) _classFont = new Font(_devices.Font, FontStyle.Bold);
             // Device Manager style: a row per device class, its devices under it; one class picked on the left needs no class row.
-            bool grouped = _navKey == NeedKey || _navKey == ProblemKey || _navKey == AllKey;
+            bool grouped = _navKey == NeedKey || _navKey == ProblemKey || _navKey == NoDriverKey || _navKey == AllKey;
             int indent = grouped ? (int)(20 * DeviceDpi / 96f) : 0;   // IndentCount, in the 1 px row-height images: the check box steps in under its class row
             int count = 0;
             DriverChoice c;
@@ -998,7 +1012,7 @@ namespace DrvInstaller
                         d.Name.Trim() + (has && !_installOnly ? "\n" + infLine : ""),
                         Status(d),
                         has ? string.Format("{0} ({1:yyyy-MM-dd}, {2})", c.Inf.Path, c.Inf.Date, c.Inf.Version)
-                            : d.HasProblem && _previewedSource != null ? "소스에 맞는 드라이버 없음" : "",
+                            : (d.HasProblem || NoDriver(d)) && _previewedSource != null ? "소스에 맞는 드라이버 없음" : "",
                         has ? (c.Install ? "설치 권장" : "지금 드라이버 유지 권장") : "",
                         d.HardwareIds.Length > 0 ? d.HardwareIds[0] : d.DeviceId
                     }) { Tag = d, Checked = _ticked.Contains(d), IndentCount = indent };
@@ -1016,6 +1030,13 @@ namespace DrvInstaller
             _filling = false;
             _title.Text = nav.Text;
             _count.Text = string.Format("{0}개", count);
+            if (_installOnly && _previewedSource != null)
+            {   // no list on the left to show them in: told beside the count, named in the tooltip
+                var none = _scan.Where(NoDriver).Select(d => d.Name.Trim()).ToList();
+                if (none.Count > 0) _count.Text += string.Format("  ·  드라이버 없음 {0}개", none.Count);
+                _tips.SetToolTip(_count, none.Count == 0 ? null : "Windows에서는 정상이지만 드라이버가 없고, 소스에도 맞는 드라이버가 없는 장치:\n"
+                                 + string.Join("\n", none.Take(15)) + (none.Count > 15 ? "\n..." : ""));
+            }
             Dark.RefreshHeader(_devices);
             ShowInspector(null);
             UpdateInstallStatus();
@@ -1043,6 +1064,18 @@ namespace DrvInstaller
             for (int i = head.Index + 1; i < _devices.Items.Count && _devices.Items[i].Tag is DeviceInfo; i++) yield return _devices.Items[i];
         }
 
+        const string DisksByHand = "디스크는 한꺼번에 체크되지 않습니다. 필요하면 장치를 하나씩 체크하세요.";
+
+        bool HasChoice(ListViewItem row) { return _choices.ContainsKey((DeviceInfo)row.Tag); }
+
+        // Ticking a class or the whole list leaves disks out (see DriverService.IsDisk), so "all" is every other row; with disks only, every one.
+        static bool AllTicked(List<ListViewItem> rows)
+        {
+            var most = rows.Where(i => !DriverService.IsDisk((DeviceInfo)i.Tag)).ToList();
+            if (most.Count == 0) most = rows;
+            return most.Count > 0 && most.All(i => i.Checked);
+        }
+
         // A class row is ticked when every device in it that has a driver to install is.
         void SyncClassTicks()
         {
@@ -1051,8 +1084,7 @@ namespace DrvInstaller
             foreach (ListViewItem head in _devices.Items)
             {
                 if (head.Tag is DeviceInfo) continue;
-                var rows = ClassRows(head).Where(i => _choices.ContainsKey((DeviceInfo)i.Tag)).ToList();
-                bool all = rows.Count > 0 && rows.All(i => i.Checked);
+                bool all = AllTicked(ClassRows(head).Where(HasChoice).ToList());
                 if (head.Checked != all) head.Checked = all;
             }
             _filling = was;
@@ -1171,7 +1203,7 @@ namespace DrvInstaller
 
         static string Status(DeviceInfo d)
         {
-            if (!d.HasProblem) return "정상";
+            if (!d.HasProblem) return DriverService.HasNoDriver(d) ? "드라이버 없음" : "정상";
             if (d.ErrorCode == 28) return "드라이버 없음 (28)";
             return string.Format("문제 (코드 {0})", d.ErrorCode);
         }

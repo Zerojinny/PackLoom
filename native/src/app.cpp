@@ -336,7 +336,7 @@ static void StartPreview()
 
 static wstring StatusText(const DeviceInfo& d)
 {
-    if (!d.HasProblem()) return L"정상";
+    if (!d.HasProblem()) return HasNoDriver(d) ? L"드라이버 없음" : L"정상";
     if (d.errorCode == 28) return L"드라이버 없음 (28)";
     return Fmt(L"문제 (코드 %u)", d.errorCode);
 }
@@ -390,7 +390,9 @@ static int AddRow(int row, const wstring& text, LPARAM param, const vector<wstri
     return i;
 }
 
-// A class row is ticked when every device under it is.
+static bool IsDiskRow(int i) { return IsDisk(*g.preview.choices[(size_t)RowParam(i)].device); }
+
+// A class row is ticked when every device under it is. Ticking a class leaves disks out, so they count only in a class of disks alone.
 static void SyncClassTicks()
 {
     bool was = g.filling;
@@ -398,9 +400,13 @@ static void SyncClassTicks()
     int n = ListView_GetItemCount(g.list);
     for (int i = 0; i < n; i++) {
         if (RowParam(i) >= 0) continue;
-        bool all = true;
-        for (int j = i + 1; j < n && RowParam(j) >= 0; j++) all = all && ListView_GetCheckState(g.list, j);
-        ListView_SetCheckState(g.list, i, all);
+        bool others = false, all = true, disks = true;
+        for (int j = i + 1; j < n && RowParam(j) >= 0; j++) {
+            bool on = ListView_GetCheckState(g.list, j) != 0;
+            if (IsDiskRow(j)) disks = disks && on;
+            else { others = true; all = all && on; }
+        }
+        ListView_SetCheckState(g.list, i, others ? all : disks);
     }
     g.filling = was;
 }
@@ -678,9 +684,11 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             if (nm->lParam < 0) {   // a class row: tick or clear its devices
                 bool on = ListView_GetCheckState(g.list, nm->iItem) != 0;
                 g.filling = true;
-                int n = ListView_GetItemCount(g.list);
-                for (int j = nm->iItem + 1; j < n && RowParam(j) >= 0; j++) ListView_SetCheckState(g.list, j, on);
+                int n = ListView_GetItemCount(g.list), set = 0;
+                for (int j = nm->iItem + 1; j < n && RowParam(j) >= 0; j++)
+                    if (!on || !IsDiskRow(j)) { ListView_SetCheckState(g.list, j, on); set++; }
                 g.filling = false;
+                if (!set) SetWindowTextW(g.status, L"디스크는 한꺼번에 체크되지 않습니다. 필요하면 장치를 하나씩 체크하세요.");
             }
             SyncClassTicks();
             return 0;
@@ -717,6 +725,13 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         for (auto& e : g.preview.errors) AppendLog(L"건너뜀: " + e);
         size_t devs, infs = InstallCount(g.preview, devs);
         wstring summary = Fmt(L"설치 권장 %zu개 장치 (INF %zu개), 유지 %zu개, 소스의 맞는 INF %zu개", devs, infs, g.preview.choices.size() - devs, g.preview.hits.size());
+        size_t none = 0;
+        for (auto& d : g.preview.devices) {
+            if (!HasNoDriver(d) || std::any_of(g.preview.choices.begin(), g.preview.choices.end(), [&](const DriverChoice& c) { return c.device == &d; })) continue;
+            none++;
+            AppendLog(L"드라이버 없음: " + d.name + L" (Windows에서는 정상, 소스에도 맞는 드라이버 없음) " + d.hardwareIds[0]);
+        }
+        if (none) summary += Fmt(L", 드라이버 없음 %zu개", none);
         AppendLog(L"  → " + summary);
         SetBusy(false, (g.installResult.empty() ? L"" : L"설치 결과: " + g.installResult + L" · ") + summary);
         g.installResult.clear();

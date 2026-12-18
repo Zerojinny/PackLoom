@@ -39,6 +39,8 @@ struct DeviceInfo {
     bool hasMatchingId = false;
     long long currentRank = LLONG_MAX;   // SDIO-style score of the current driver, MAX = unknown
 };
+bool IsDisk(const DeviceInfo& d);        // never picked automatically, nor by ticking a whole class
+bool HasNoDriver(const DeviceInfo& d);   // works without a driver, as far as Windows is concerned
 
 struct InfModel {
     vector<wstring> fields;   // install section, hardware ID, compatible IDs...

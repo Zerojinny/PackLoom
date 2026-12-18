@@ -818,11 +818,16 @@ static bool Better(const InfCandidate& a, long long sa, const InfCandidate& b, l
     return b.version < a.version;
 }
 
+// Every disk drive has the ID "GenDisk", and Windows' own disk.inf runs them all: a disk INF in a pack is a filter
+// (CRU's write blocker matches GenDisk, so every disk; Windows might not start after it). Only a person may pick one.
+bool IsDisk(const DeviceInfo& d) { return IdIndex(d.hardwareIds, L"GenDisk") >= 0 || IdIndex(d.compatibleIds, L"GenDisk") >= 0; }
+
+// Windows calls it fine, yet no driver runs it. Without a hardware ID no INF could match it, so it doesn't count.
+bool HasNoDriver(const DeviceInfo& d) { return !d.HasProblem() && !d.hasMatchingId && d.driverInf.empty() && !d.hardwareIds.empty(); }
+
 static bool ShouldInstall(const DeviceInfo& d, const DriverChoice& ch, wstring& reason)
 {
-    // Every disk drive has the ID "GenDisk", and Windows' own disk.inf runs them all: a disk INF in a pack is a filter
-    // (CRU's write blocker matches GenDisk, so every disk; Windows might not start after it). Only a person may pick one.
-    if (IdIndex(d.hardwareIds, L"GenDisk") >= 0 || IdIndex(d.compatibleIds, L"GenDisk") >= 0) { reason = L"disk drive: never picked automatically"; return false; }
+    if (IsDisk(d)) { reason = L"disk drive: never picked automatically"; return false; }
     if (d.HasProblem() && d.errorCode != 22) { reason = Fmt(L"device has a problem (code %u)", d.errorCode); return true; }
     if (!d.hasMatchingId) { reason = L"no driver installed"; return true; }
     if (IEq(d.matchingId, L"PCI\\CC_0300")) { reason = L"basic display driver only"; return true; }
@@ -1749,6 +1754,12 @@ bool SelfTest(wstring& msg)
         { L"missing driver takes any match", TestDevice(nullptr, 28), { X }, L"X", true },
         { L"disabled device is not missing", running(A, 22), { C }, L"C", false },
     };
+    DeviceInfo noId = TestDevice(nullptr);
+    noId.hardwareIds.clear();
+    if (!HasNoDriver(TestDevice(nullptr)) || HasNoDriver(noId) || HasNoDriver(TestDevice(nullptr, 28)) || HasNoDriver(TestDevice(Id.c_str(), 0))) {
+        msg = L"selftest FAIL: devices without a driver";
+        return false;
+    }
     for (unsigned error : { 0u, 28u }) {
         DeviceInfo disk = TestDevice(nullptr, error);
         disk.compatibleIds = { L"gendisk" };
