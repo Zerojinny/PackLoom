@@ -234,6 +234,113 @@ wstring ExeDir()
     return DirOf(buf);
 }
 
+// ---------------------------------------------------------------- language ---
+
+// src\Lang.cs: the Korean text is the key, lang\en.txt is in the exe (RCDATA 704), lang\<code>.txt beside it wins.
+static std::map<wstring, wstring> g_texts;
+
+static wstring Unescape(const wstring& s)
+{
+    wstring r;
+    for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] != L'\\' || i + 1 == s.size()) { r += s[i]; continue; }
+        wchar_t c = s[++i];
+        r += c == L'n' ? L'\n' : c == L'r' ? L'\r' : c;
+    }
+    return r;
+}
+
+// "%04d-%s" -> "%04d%s". Arguments are read in the text's order, so a translation must have the same ones in the same order.
+static wstring PrintfSpecs(const wstring& s)
+{
+    wstring r;
+    for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] != L'%') continue;
+        size_t end = s.find_first_of(L"%diouxXeEfgGaAcCsSpn", i + 1);
+        if (end == wstring::npos) return r + L"?";
+        r += s.substr(i, end - i + 1);
+        i = end;
+    }
+    return r;
+}
+
+static void ReadTexts(const wstring& text, std::map<wstring, wstring>& into, int* keys = nullptr)
+{
+    wstring key;
+    for (size_t at = 0; at < text.size();) {
+        size_t end = text.find(L'\n', at);
+        if (end == wstring::npos) end = text.size();
+        wstring line = text.substr(at, end - at);
+        at = end + 1;
+        if (line.empty()) continue;
+        if (line[0] == L'<') { key = Trim(Unescape(Trim(line.substr(1)))); if (keys) ++*keys; continue; }
+        if (line[0] != L'>' || key.empty()) continue;
+        wstring to = Trim(Unescape(Trim(line.substr(1))));
+        if (!to.empty() && PrintfSpecs(key) == PrintfSpecs(to)) into[key] = to;
+        key.clear();
+    }
+}
+
+static wstring BuiltInTexts()
+{
+    HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(704), MAKEINTRESOURCEW(10));
+    HGLOBAL h = r ? LoadResource(nullptr, r) : nullptr;
+    const char* p = h ? (const char*)LockResource(h) : nullptr;
+    return p ? DecodeText(std::string(p, SizeofResource(nullptr, r))) : wstring();
+}
+
+// "en", "zh-TW": it becomes a file name, so nothing else is let through ("auto" isn't one).
+static bool IsLanguageCode(const wstring& s)
+{
+    size_t dash = s.find(L'-'), n = dash == wstring::npos ? s.size() : dash;
+    if (n < 2 || n > 3 || (dash != wstring::npos && dash + 1 == s.size())) return false;
+    for (size_t i = 0; i < s.size(); i++) {
+        wchar_t c = s[i];
+        bool letter = (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z');
+        if (!letter && (i < n || !(c == L'-' || (c >= L'0' && c <= L'9')))) return false;
+    }
+    return true;
+}
+
+void LoadLanguage(const wstring& setting)
+{
+    const wstring dir = Join(ExeDir(), L"lang");
+    auto file = [&](const wstring& code) { return Join(dir, code + L".txt"); };
+    wstring code = setting;
+    if (!IsLanguageCode(code)) {
+        LCID ui = MAKELCID(GetUserDefaultUILanguage(), SORT_DEFAULT);
+        wchar_t lang[16] = L"", country[16] = L"";
+        GetLocaleInfoW(ui, LOCALE_SISO639LANGNAME, lang, ARRAYSIZE(lang));
+        GetLocaleInfoW(ui, LOCALE_SISO3166CTRYNAME, country, ARRAYSIZE(country));
+        code = wstring(lang) + L"-" + country;
+        if (!IsFile(file(code))) code = lang;
+        if (!IEq(code, L"ko") && !IsFile(file(code))) code = L"en";
+    }
+    g_texts.clear();
+    bool ko = IEq(code, L"ko");
+    if (!ko) ReadTexts(BuiltInTexts(), g_texts);   // English underneath, for what another language lacks
+    std::string bytes;
+    if (!ko && ReadWholeFile(file(L"en"), bytes)) ReadTexts(DecodeText(bytes), g_texts);
+    if (!IEq(code, L"en") && ReadWholeFile(file(code), bytes)) ReadTexts(DecodeText(bytes), g_texts);
+}
+
+const wchar_t* T(const wchar_t* ko)
+{
+    // White space around the text is the code's and is kept. Results stay put in "done", so the pointer lasts;
+    // the window and the worker thread both come here.
+    static std::map<wstring, wstring> done;
+    static struct Gate { CRITICAL_SECTION cs; Gate() { InitializeCriticalSection(&cs); } } gate;
+    const wstring all = ko, core = Trim(all);
+    auto hit = g_texts.find(core);
+    if (hit == g_texts.end()) return ko;
+    EnterCriticalSection(&gate.cs);
+    wstring& out = done[all];
+    if (out.empty()) { size_t at = all.find(core); out = all.substr(0, at) + hit->second + all.substr(at + core.size()); }
+    const wchar_t* p = out.c_str();
+    LeaveCriticalSection(&gate.cs);
+    return p;
+}
+
 wstring ErrText(DWORD code)
 {
     wchar_t buf[512] = L"";
@@ -941,7 +1048,7 @@ static wstring ClassDescription(GUID guid)
     wchar_t text[LINE_LEN];
     if (SetupDiGetClassDescriptionW(&guid, text, ARRAYSIZE(text), nullptr) && text[0]) return text;
     if (guid != other) return ClassDescription(GUID_NULL);
-    return L"기타 장치";
+    return T(L"기타 장치");
 }
 
 vector<DeviceInfo> Scan(const TargetOs& os)
@@ -1696,6 +1803,15 @@ static const unsigned char kGzSample[] = { 0x1f,0x8b,0x08,0x00,0x00,0x00,0x00,0x
 
 bool SelfTest(wstring& msg)
 {
+    std::map<wstring, wstring> texts;
+    ReadTexts(L"# x\r\n<가\\n%04d %s\r\n>a\\n%04d %s\r\n<나 %s %d\n>%d %s\n<다\n>100%\n<라\n> b ", texts);
+    if (texts.size() != 2 || texts[L"가\n%04d %s"] != L"a\n%04d %s" || texts[L"라"] != L"b") { msg = L"selftest FAIL: language file"; return false; }
+    if (IsLanguageCode(L"auto") || IsLanguageCode(L"..\\x") || !IsLanguageCode(L"zh-TW")) { msg = L"selftest FAIL: language code"; return false; }
+    int keys = 0;
+    texts.clear();
+    ReadTexts(BuiltInTexts(), texts, &keys);
+    if (!keys || (int)texts.size() != keys) { msg = Fmt(L"selftest FAIL: en.txt, %d of %d texts usable", (int)texts.size(), keys); return false; }
+
     const wstring Id = L"PCI\\VEN_1234&DEV_5678";
     TargetOs os;
     os.arch = L"amd64"; os.major = 10; os.minor = 0; os.build = 19045; os.productType = 1;

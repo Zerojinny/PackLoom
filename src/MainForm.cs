@@ -40,7 +40,7 @@ namespace DrvInstaller
                 {
                     setup.StartLogFile();
                     Environment.ExitCode = DriverService.Cancelled;   // unless Finish says otherwise: the window was closed by hand
-                    Application.ThreadException += (s, e) => { setup.Log("예기치 않은 오류: " + e.Exception); Environment.Exit(1); };   // no crash box that waits
+                    Application.ThreadException += (s, e) => { setup.Log(Lang.T("예기치 않은 오류: ") + e.Exception); Environment.Exit(1); };   // no crash box that waits
                 }
                 Application.Run(setup);
                 return;
@@ -61,15 +61,17 @@ namespace DrvInstaller
     // now, the one chosen and why, its IDs) and the log; bottom = status and install.
     sealed class MainForm : Form
     {
+        static string T(string ko) { return Lang.T(ko); }
+
         const string NeedKey = "*need", ProblemKey = "*problem", NoDriverKey = "*nodriver", AllKey = "*all";
         // The source and extract folder are kept in text boxes that are never on the form: the 소스 and
         // 풀 폴더 buttons show them (UI 시안 B, as the pack window), and Install/Elevate read them.
         readonly TextBox _source = new TextBox();
-        readonly WbButton _sourceBtn = new WbButton { Prefix = "소스", Arrow = true };
+        readonly WbButton _sourceBtn = new WbButton { Prefix = T("소스"), Arrow = true };
         readonly ContextMenuStrip _sourceMenu = new ContextMenuStrip();
         readonly TextBox _search = new TextBox();
         readonly TextBox _extract = new TextBox();   // where packs are extracted to install; empty = DriverService.DefaultExtractFolder
-        readonly WbButton _extractBtn = new WbButton { Prefix = "풀 폴더", Arrow = true };
+        readonly WbButton _extractBtn = new WbButton { Prefix = T("풀 폴더"), Arrow = true };
         readonly ContextMenuStrip _extractMenu = new ContextMenuStrip();
         readonly ToolStripMenuItem _deleteMenu;
         readonly CheckBox _deleteExtracted = new CheckBox();   // not on the form either: 설치 후 삭제 in the 풀 폴더 menu
@@ -91,7 +93,7 @@ namespace DrvInstaller
         readonly ListView _devices = new ListView();
         Font _classFont;   // the device class rows
         readonly bool _installOnly;   // drvsetup.exe: one-line rows, the INF and the reason in the tooltip
-        readonly Label _inKind = new Label { AutoSize = true, Text = "선택한 장치", ForeColor = Dark.Muted }, _inName = new Label { AutoSize = true },
+        readonly Label _inKind = new Label { AutoSize = true, Text = T("선택한 장치"), ForeColor = Dark.Muted }, _inName = new Label { AutoSize = true },
                        _inSub = new Label { AutoSize = true, ForeColor = Dark.Muted },
                        _inNow = new Label { AutoSize = true }, _inDriver = new Label { AutoSize = true }, _inWhy = new Label { AutoSize = true },
                        _inIds = new Label { AutoSize = true, ForeColor = Dark.Muted };
@@ -117,7 +119,7 @@ namespace DrvInstaller
         public MainForm(string initialSource, bool installOnly = false)
         {
             _installOnly = installOnly;
-            Text = "PackLoom - 드라이버 설치" + (_admin ? " (관리자)" : "");
+            Text = T("PackLoom - 드라이버 설치") + (_admin ? T(" (관리자)") : "");
             Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 9.75f);   // the mock's 13 px
             float k = DeviceDpi / 96f;
             Func<int, int> px = n => (int)(n * k);
@@ -138,19 +140,19 @@ namespace DrvInstaller
             _source.Text = initialSource.Length > 0 ? initialSource : DriverService.LastSource;   // last used source
             if (installOnly && _source.Text.Length == 0) _source.Text = DriverService.DefaultSource();
             _source.TextChanged += delegate { ShowSource(); };
-            Dark.AddMenu(_sourceMenu, "폴더...", BrowseFolder);
-            Dark.AddMenu(_sourceMenu, "팩 파일...", BrowseFile);
+            Dark.AddMenu(_sourceMenu, T("폴더..."), BrowseFolder);
+            Dark.AddMenu(_sourceMenu, T("팩 파일..."), BrowseFile);
             Dark.MenuButton(_sourceBtn, _sourceMenu);
             _extract.Text = DriverService.ExtractFolder;
             _extract.TextChanged += delegate { ShowExtract(); };
-            Dark.AddMenu(_extractMenu, "폴더 고르기...", () =>
+            Dark.AddMenu(_extractMenu, T("폴더 고르기..."), () =>
             {
-                var picked = Dark.PickFolder(this, "설치할 드라이버를 풀어놓을 폴더 (설치 후 지움)", DriverService.BrowseStart(_extract.Text));
+                var picked = Dark.PickFolder(this, T("설치할 드라이버를 풀어놓을 폴더 (설치 후 지움)"), DriverService.BrowseStart(_extract.Text));
                 if (picked != null) _extract.Text = picked;
             });
-            Dark.AddMenu(_extractMenu, "기본 폴더 쓰기 (" + DriverService.DefaultExtractFolder + ")", () => _extract.Text = "");
+            Dark.AddMenu(_extractMenu, string.Format(T("기본 폴더 쓰기 ({0})"), DriverService.DefaultExtractFolder), () => _extract.Text = "");
             _extractMenu.Items.Add(new ToolStripSeparator());
-            _deleteMenu = Dark.AddMenu(_extractMenu, "설치 후 삭제", () => _deleteExtracted.Checked = !_deleteExtracted.Checked);
+            _deleteMenu = Dark.AddMenu(_extractMenu, T("설치 후 삭제"), () => _deleteExtracted.Checked = !_deleteExtracted.Checked);
             _extractMenu.Opening += delegate { _deleteMenu.Checked = _deleteExtracted.Checked; };
             Dark.MenuButton(_extractBtn, _extractMenu);
             _deleteExtracted.Checked = DriverService.DeleteExtracted;
@@ -158,23 +160,23 @@ namespace DrvInstaller
             {
                 DriverService.DeleteExtracted = _deleteExtracted.Checked;
                 string msg;
-                try { DriverService.SaveSettings(DriverService.SettingsFile); msg = "저장함: 설치 후 삭제 " + (_deleteExtracted.Checked ? "켬" : "끔") + " → " + DriverService.SettingsFile; }
-                catch (Exception ex) { msg = "설정을 저장하지 못했습니다(이번 실행에만 적용): " + ex.Message; }
+                try { DriverService.SaveSettings(DriverService.SettingsFile); msg = (_deleteExtracted.Checked ? T("저장함: 설치 후 삭제 켬") : T("저장함: 설치 후 삭제 끔")) + " → " + DriverService.SettingsFile; }
+                catch (Exception ex) { msg = T("설정을 저장하지 못했습니다(이번 실행에만 적용): ") + ex.Message; }
                 Log(msg);
                 _status.Text = msg;   // drvsetup.exe shows no log
                 ShowExtract();
             };
-            _search.AccessibleName = "찾기";
-            _search.HandleCreated += delegate { SendMessage(_search.Handle, 0x1501 /* EM_SETCUEBANNER */, (IntPtr)1, "장치 이름, 하드웨어 ID"); };
+            _search.AccessibleName = T("찾기");
+            _search.HandleCreated += delegate { SendMessage(_search.Handle, 0x1501 /* EM_SETCUEBANNER */, (IntPtr)1, T("장치 이름, 하드웨어 ID")); };
             _search.TextChanged += delegate { FillDevices(); };
             var search = new SearchBox(_search) { Size = new Size(px(240), px(34)) };
-            Setup(_settingsBtn, "설정", EditSetupSettings);
+            Setup(_settingsBtn, T("설정"), EditSetupSettings);
             Setup(_themeBtn, "", () =>
             {
                 Dark.Toggle();
                 DriverService.LightTheme = Dark.Light;
                 try { DriverService.SaveSettings(DriverService.SettingsFile); }
-                catch (Exception ex) { Log("테마를 저장하지 못했습니다(이번 실행에만 적용): " + ex.Message); }
+                catch (Exception ex) { Log(T("테마를 저장하지 못했습니다(이번 실행에만 적용): ") + ex.Message); }
                 UpdateThemeButton();
             });
             UpdateThemeButton();
@@ -205,10 +207,10 @@ namespace DrvInstaller
                 _navKey = item == null ? NeedKey : item.Key;
                 FillDevices();
             };
-            Setup(_rescan, "장치 다시 검색", Rescan);
+            Setup(_rescan, T("장치 다시 검색"), Rescan);
             _rescan.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             _rescan.Margin = new Padding(0, px(12), 0, 0);
-            var navCaption = new Label { Text = "장치", AutoSize = true, ForeColor = Dark.Muted, Font = Wb.Ui(this, 11, FontStyle.Bold), Margin = new Padding(px(8), 0, 0, px(8)) };
+            var navCaption = new Label { Text = T("장치"), AutoSize = true, ForeColor = Dark.Muted, Font = Wb.Ui(this, 11, FontStyle.Bold), Margin = new Padding(px(8), 0, 0, px(8)) };
             _nav.Margin = new Padding(0);
             var left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Margin = new Padding(0), Padding = new Padding(px(10), px(14), px(10), px(12)) };
             left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -235,11 +237,11 @@ namespace DrvInstaller
             // drvsetup.exe sizes its columns itself (고급 opens two); here they keep the mock's shares.
             Wb.Table(_devices, new[] { 4 }, new[] { 2, 4 }, installOnly ? new float[0] : new[] { .28f, .16f, .25f, .13f, .18f });
             if (!installOnly) _devices.SmallImageList = new ImageList { ImageSize = new Size(1, px(54)) };   // two-line rows: the name, then the INF and versions
-            _devices.Columns.Add("장치", px(280));
-            _devices.Columns.Add("상태", px(120));
-            _devices.Columns.Add("고른 드라이버", px(300));
-            _devices.Columns.Add("판단", px(150));
-            _devices.Columns.Add("하드웨어 ID", px(360));
+            _devices.Columns.Add(T("장치"), px(280));
+            _devices.Columns.Add(T("상태"), px(120));
+            _devices.Columns.Add(T("고른 드라이버"), px(300));
+            _devices.Columns.Add(T("판단"), px(150));
+            _devices.Columns.Add(T("하드웨어 ID"), px(360));
             _devices.KeyDown += CopySelectedDevices;
             _devices.ItemCheck += (s, e) =>
             {
@@ -293,7 +295,7 @@ namespace DrvInstaller
             _inNow.Font = _inDriver.Font = _inWhy.Font = Wb.Ui(this, 12);
             _inWhy.ForeColor = Dark.Text3;
             var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Margin = new Padding(0), Padding = new Padding(px(16)), AutoScroll = true };
-            foreach (var c in new Control[] { _inKind, _inName, _inSub, Cap("지금 드라이버"), _inNow, Cap("고른 드라이버"), _inDriver, Cap("고른 이유"), _inWhy, Cap("하드웨어 ID"), _inIds })
+            foreach (var c in new Control[] { _inKind, _inName, _inSub, Cap(T("지금 드라이버")), _inNow, Cap(T("고른 드라이버")), _inDriver, Cap(T("고른 이유")), _inWhy, Cap(T("하드웨어 ID")), _inIds })
             {
                 if (!(c.Tag is string)) { c.MaximumSize = new Size(wide, 0); c.Margin = new Padding(0, 0, 0, px(2)); }
                 right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -334,23 +336,23 @@ namespace DrvInstaller
             _log.WordWrap = false;
             _log.Font = new Font("Consolas", 9f);
             _log.Margin = new Padding(0);
-            Setup(_logBtn, "로그 ▸", () =>
+            Setup(_logBtn, T("로그 ▸"), () =>
             {
                 var rows = ((TableLayoutPanel)_log.Parent).RowStyles;
                 bool open = rows[2].Height == 0;
                 rows[2] = new RowStyle(SizeType.Absolute, open ? 150 * k : 0);
-                _logBtn.Text = open ? "로그 ▾" : "로그 ▸";
+                _logBtn.Text = open ? T("로그 ▾") : T("로그 ▸");
                 if (open) { _log.SelectionStart = _log.TextLength; _log.ScrollToCaret(); }
             });
 
             // ---- bottom bar: status dot and line, the log; preview and install ----
-            _all.Text = "전체 추출 (/all)";
+            _all.Text = T("전체 추출 (/all)");
             _all.AutoSize = true;
             _all.Font = Wb.Ui(this, 12);
-            Setup(_preview, "드라이버 찾기", Preview);   // drvsetup.exe has no such button: it finds them after every scan
-            Setup(_install, "설치", Install);
+            Setup(_preview, T("드라이버 찾기"), Preview);   // drvsetup.exe has no such button: it finds them after every scan
+            Setup(_install, T("설치"), Install);
             _install.MinimumSize = new Size(px(110), 0);
-            Setup(_elevate, "관리자로 다시 실행", Elevate);
+            Setup(_elevate, T("관리자로 다시 실행"), Elevate);
             _elevate.Visible = !_admin;
             _progress.Size = new Size(px(110), px(6));
             _status.Font = Wb.Ui(this, 13);
@@ -358,7 +360,7 @@ namespace DrvInstaller
             _status.AutoEllipsis = true;
             _status.TextAlign = ContentAlignment.MiddleLeft;
             _status.Height = px(38);
-            Setup(_advancedBtn, "고급 ▸", ToggleAdvanced);
+            Setup(_advancedBtn, T("고급 ▸"), ToggleAdvanced);
             if (installOnly) _all.Visible = false;   // with 고급
             var dot = new Dot { Size = new Size(px(8), px(16)) };
             var bottomItems = new Control[] { dot, _status, _progress, installOnly ? null : _logBtn, installOnly ? _advancedBtn : null, _all, installOnly ? null : _preview, _install, _elevate };
@@ -405,7 +407,7 @@ namespace DrvInstaller
 
             Shown += delegate
             {
-                if (!_admin) Log("관리자 권한이 아닙니다. 장치 검색과 드라이버 찾기는 되지만, 설치하려면 '관리자로 다시 실행'을 누르세요.");
+                if (!_admin) Log(T("관리자 권한이 아닙니다. 장치 검색과 드라이버 찾기는 되지만, 설치하려면 '관리자로 다시 실행'을 누르세요."));
                 Rescan();
             };
             SetBusy(false, "");
@@ -424,7 +426,7 @@ namespace DrvInstaller
         {
             _themeBtn.Glyph = Dark.Light ? (Action<Graphics, Rectangle, Color>)Wb.Moon : Wb.Sun;
             _themeBtn.Invalidate();
-            _themeBtn.AccessibleName = Dark.Light ? "다크 모드로 바꾸기" : "라이트 모드로 바꾸기";
+            _themeBtn.AccessibleName = Dark.Light ? T("다크 모드로 바꾸기") : T("라이트 모드로 바꾸기");
             _tips.SetToolTip(_themeBtn, _themeBtn.AccessibleName);
         }
 
@@ -432,9 +434,9 @@ namespace DrvInstaller
         void ShowExtract()
         {
             string dir = _extract.Text.Trim().Trim('"');
-            string name = dir.Length == 0 ? "기본" : LastName(dir);
-            _extractBtn.Text = (name.Length > 0 ? name : dir) + (_deleteExtracted.Checked ? " · 설치 후 삭제" : "");
-            _tips.SetToolTip(_extractBtn, "설치할 드라이버를 풀어놓을 폴더: " + (dir.Length > 0 ? dir : DriverService.DefaultExtractFolder + " (기본)"));
+            string name = dir.Length == 0 ? T("기본") : LastName(dir);
+            _extractBtn.Text = (name.Length > 0 ? name : dir) + (_deleteExtracted.Checked ? T(" · 설치 후 삭제") : "");
+            _tips.SetToolTip(_extractBtn, T("설치할 드라이버를 풀어놓을 폴더: ") + (dir.Length > 0 ? dir : DriverService.DefaultExtractFolder + T(" (기본)")));
         }
 
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
@@ -453,7 +455,7 @@ namespace DrvInstaller
         {
             string installed = _installResult;   // taken once, so a failed scan doesn't leave it for a later one
             _installResult = null;
-            SetBusy(true, "장치 검색 중...");
+            SetBusy(true, T("장치 검색 중..."));
             try
             {
                 _scan = await Task.Run(() => DriverService.Scan());
@@ -462,20 +464,20 @@ namespace DrvInstaller
                 _previewedSource = null;
                 FillDevices();
                 int problems = _scan.Count(d => d.HasProblem);
-                SetBusy(false, (installed != null ? "설치 결과: " + installed + " · " : "")
-                               + string.Format("장치 {0}개, 문제 장치 {1}개. ", _scan.Count, problems)
-                               + (_installOnly ? "설정에서 드라이버 소스를 고르면 설치할 장치가 표시됩니다." : "'드라이버 찾기'를 누르면 드라이버를 설치할 장치가 표시됩니다."));
+                SetBusy(false, (installed != null ? T("설치 결과: ") + installed + " · " : "")
+                               + string.Format(T("장치 {0}개, 문제 장치 {1}개. "), _scan.Count, problems)
+                               + (_installOnly ? T("설정에서 드라이버 소스를 고르면 설치할 장치가 표시됩니다.") : T("'드라이버 찾기'를 누르면 드라이버를 설치할 장치가 표시됩니다.")));
                 if (_installOnly)
                 {   // no 드라이버 찾기 button here: find the drivers after every scan (at start, after an install)
                     string src = _source.Text.Trim().Trim('"');
                     if (src.Length > 0 && DriverService.SourceExists(src)) Preview();
-                    else if (_autoInstall) Fail("드라이버 소스를 찾을 수 없습니다", src.Length > 0 ? src : "지정한 소스가 없습니다.", "설정에서 드라이버 소스를 고르세요.", 2);
+                    else if (_autoInstall) Fail(T("드라이버 소스를 찾을 수 없습니다"), src.Length > 0 ? src : T("지정한 소스가 없습니다."), T("설정에서 드라이버 소스를 고르세요."), 2);
                 }
             }
             catch (Exception ex)
             {
-                Fail("장치를 검색하지 못했습니다", ex.Message,
-                     _installOnly ? "창을 닫고 관리자로 다시 실행해 보세요." : "'장치 다시 검색'을 누르세요.");
+                Fail(T("장치를 검색하지 못했습니다"), ex.Message,
+                     _installOnly ? T("창을 닫고 관리자로 다시 실행해 보세요.") : T("'장치 다시 검색'을 누르세요."));
             }
         }
 
@@ -483,7 +485,7 @@ namespace DrvInstaller
         {
             string src = SourceOrComplain();
             if (src == null) return;
-            SetBusy(true, "매칭되는 드라이버 찾는 중...");
+            SetBusy(true, T("매칭되는 드라이버 찾는 중..."));
             try
             {
                 var present = PresentIds();
@@ -498,14 +500,14 @@ namespace DrvInstaller
                     matching = h.Count;
                     return DriverService.ChooseDrivers(present.Devices, h);
                 });
-                Log(string.Format("[드라이버 찾기] {0}  (기준: {1})", src, present.Os));
-                foreach (var e in errors) Log("  건너뜀(읽을 수 없는 팩): " + e);
+                Log(string.Format(T("[드라이버 찾기] {0}  (기준: {1})"), src, present.Os));
+                foreach (var e in errors) Log(T("  건너뜀(읽을 수 없는 팩): ") + e);
                 foreach (var c in choices.OrderBy(c => !c.Install).ThenBy(c => c.Inf.Path))
-                    Log(string.Format("  {0} {1}\r\n      ← {2}: {3}", c.Install ? "설치" : "유지", c.Inf, c.Device.Name.Trim(), c.Reason));
+                    Log(string.Format("  {0} {1}\r\n      ← {2}: {3}", c.Install ? T("설치") : T("유지"), c.Inf, c.Device.Name.Trim(), c.Reason));
                 int infs = choices.Where(c => c.Install).Select(c => c.Inf.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-                string summary = !anyInf ? "이 소스에 .inf가 없습니다"
-                               : choices.Count == 0 ? "이 PC 하드웨어에 맞는 드라이버가 없습니다"
-                               : string.Format("설치할 INF {0}개 (장치 {1}개), 지금 드라이버 유지 장치 {2}개, 소스에서 맞는 INF {3}개",
+                string summary = !anyInf ? T("이 소스에 .inf가 없습니다")
+                               : choices.Count == 0 ? T("이 PC 하드웨어에 맞는 드라이버가 없습니다")
+                               : string.Format(T("설치할 INF {0}개 (장치 {1}개), 지금 드라이버 유지 장치 {2}개, 소스에서 맞는 INF {3}개"),
                                                infs, choices.Count(c => c.Install), choices.Count(c => !c.Install), matching);
                 Log("  → " + summary);
                 _choices.Clear();
@@ -516,32 +518,32 @@ namespace DrvInstaller
                     if (c.Install) _ticked.Add(c.Device);
                 }
                 foreach (var d in _scan.Where(NoDriver))
-                    Log("  드라이버 없음: " + d.Name.Trim() + " (Windows에서는 정상, 소스에도 맞는 드라이버 없음) " + d.HardwareIds[0]);
+                    Log(string.Format(T("  드라이버 없음: {0} (Windows에서는 정상, 소스에도 맞는 드라이버 없음) {1}"), d.Name.Trim(), d.HardwareIds[0]));
                 _previewedSource = src;
                 FillDevices();
-                SetBusy(false, summary + (choices.Any(c => c.Install) ? ". 체크한 장치만 설치합니다." : ""));
+                SetBusy(false, summary + (choices.Any(c => c.Install) ? T(". 체크한 장치만 설치합니다.") : ""));
                 if (_autoInstall)
                 {
                     _autoInstall = false;   // once, at start
                     if (_ticked.Count == 0)
                     {   // unattended: nothing to wait for
-                        Log("자동 설치: 설치할 드라이버가 없어 끝냅니다.");
+                        Log(T("자동 설치: 설치할 드라이버가 없어 끝냅니다."));
                         Finish(!anyInf || errors.Count > 0 ? 1 : 0);   // an empty or unreadable source is no success
                     }
                     else if (!_admin)
                     {
-                        Log("자동 설치: 관리자 권한이 아니어서 설치하지 않았습니다.");
+                        Log(T("자동 설치: 관리자 권한이 아니어서 설치하지 않았습니다."));
                         if (DriverService.AutoExit) Finish(2);
                     }
                     else if (ConfirmAutoInstall()) Install(true);
-                    else if (DriverService.AutoExit) { Log("자동 설치를 취소했습니다."); Finish(DriverService.Cancelled); }
-                    else { Log("자동 설치를 취소했습니다."); _status.Text = "자동 설치를 취소했습니다. 체크를 확인하고 '설치'를 누르면 설치합니다."; }
+                    else if (DriverService.AutoExit) { Log(T("자동 설치를 취소했습니다.")); Finish(DriverService.Cancelled); }
+                    else { Log(T("자동 설치를 취소했습니다.")); _status.Text = T("자동 설치를 취소했습니다. 체크를 확인하고 '설치'를 누르면 설치합니다."); }
                 }
             }
             catch (Exception ex)
             {
-                Fail("드라이버를 찾지 못했습니다", ex.Message,
-                     _installOnly ? "설정에서 드라이버 소스를 확인하세요." : "드라이버 소스 경로를 확인하고 '드라이버 찾기'를 다시 누르세요.");
+                Fail(T("드라이버를 찾지 못했습니다"), ex.Message,
+                     _installOnly ? T("설정에서 드라이버 소스를 확인하세요.") : T("드라이버 소스 경로를 확인하고 '드라이버 찾기'를 다시 누르세요."));
             }
         }
 
@@ -557,31 +559,31 @@ namespace DrvInstaller
             List<string> infs = null;
             string question;
             if (all)
-                question = string.Format("다음 소스의 드라이버를 모두 드라이버 저장소에 넣고 설치합니다(전체 추출).\n\n{0}\n\n계속할까요?", src);
+                question = string.Format(T("다음 소스의 드라이버를 모두 드라이버 저장소에 넣고 설치합니다(전체 추출).\n\n{0}\n\n계속할까요?"), src);
             else
             {
                 if (!string.Equals(_previewedSource, src, StringComparison.OrdinalIgnoreCase))
                 {   // the ticks belong to a preview of this source: make one first
-                    Log("먼저 드라이버를 찾아 설치할 장치를 확인합니다. 체크를 확인한 뒤 '설치'를 다시 누르세요.");
+                    Log(T("먼저 드라이버를 찾아 설치할 장치를 확인합니다. 체크를 확인한 뒤 '설치'를 다시 누르세요."));
                     Preview();
                     return;
                 }
                 infs = _ticked.Select(d => _choices[d].Inf.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 if (infs.Count == 0)
                 {
-                    Dark.Message(this, "체크한 장치가 없습니다. 설치할 장치를 체크하세요.", "드라이버 설치",
+                    Dark.Message(this, T("체크한 장치가 없습니다. 설치할 장치를 체크하세요."), T("드라이버 설치"),
                                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
-                question = string.Format("체크한 장치 {0}개에 드라이버(INF {1}개)를 설치합니다.\n\n{2}\n\n계속할까요?",
+                question = string.Format(T("체크한 장치 {0}개에 드라이버(INF {1}개)를 설치합니다.\n\n{2}\n\n계속할까요?"),
                                          _ticked.Count, infs.Count, string.Join("\n", infs.Take(15)) + (infs.Count > 15 ? "\n..." : ""));
             }
             if (!UseExtractFolder()) return;
-            if (!auto && Dark.Message(this, question, "드라이버 설치", MessageBoxButtons.YesNo, MessageBoxIcon.Question, yes: "설치", no: "취소") != DialogResult.Yes)
+            if (!auto && Dark.Message(this, question, T("드라이버 설치"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, yes: T("설치"), no: T("취소")) != DialogResult.Yes)
                 return;
 
-            SetBusy(true, "설치 중... (큰 드라이버 팩은 몇 분 걸릴 수 있습니다)");
-            Log(string.Format("[설치] {0}{1}", src, all ? " (/all)" : string.Format(" (체크한 장치 {0}개, INF {1}개)", _ticked.Count, infs.Count)));
+            SetBusy(true, T("설치 중... (큰 드라이버 팩은 몇 분 걸릴 수 있습니다)"));
+            Log(string.Format(T("[설치] {0}{1}"), src, all ? " (/all)" : string.Format(T(" (체크한 장치 {0}개, INF {1}개)"), _ticked.Count, infs.Count)));
             int rc;
             string output = "";
             lock (DriverService.KeptDirs) DriverService.KeptDirs.Clear();
@@ -598,14 +600,14 @@ namespace DrvInstaller
             }
             catch (Exception ex)
             {
-                Fail("설치하지 못했습니다", ex.Message,
-                     "드라이버 소스 파일과 풀어놓을 폴더의 빈 공간을 확인하고 '설치'를 다시 누르세요.");
+                Fail(T("설치하지 못했습니다"), ex.Message,
+                     T("드라이버 소스 파일과 풀어놓을 폴더의 빈 공간을 확인하고 '설치'를 다시 누르세요."));
                 return;
             }
             Log(output.TrimEnd());
             string result = Describe(rc), kept;
             lock (DriverService.KeptDirs) kept = string.Join("\n", DriverService.KeptDirs);
-            Log("  → " + result + (kept.Length > 0 ? "\n  풀어놓은 드라이버(남겨 둠): " + kept.Replace("\n", ", ") : ""));
+            Log("  → " + result + (kept.Length > 0 ? T("\n  풀어놓은 드라이버(남겨 둠): ") + kept.Replace("\n", ", ") : ""));
             SetBusy(false, result);
             if (DriverService.AutoExit)
             {
@@ -616,12 +618,12 @@ namespace DrvInstaller
             if (_rebootAfter >= 0 && DriverService.InstalledInfs > 0)
             {
                 if (ScheduleReboot(result)) return;
-                result += "\n\n재부팅을 예약하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요.";
+                result += T("\n\n재부팅을 예약하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요.");
             }
             // The rescan below rewrites the status line, and drvsetup.exe has no log: say it here,
             // or, unattended (AutoInstall=1), at the head of the rescan's status line instead of a box that waits for a click.
             if (Unattended) _installResult = result.Replace("\n\n", " ");
-            else Dark.Message(this, "설치 결과: " + result + (kept.Length > 0 ? "\n\n풀어놓은 드라이버는 남겨 두었습니다:\n" + kept : ""), "드라이버 설치",
+            else Dark.Message(this, T("설치 결과: ") + result + (kept.Length > 0 ? T("\n\n풀어놓은 드라이버는 남겨 두었습니다:\n") + kept : ""), T("드라이버 설치"),
                          MessageBoxButtons.OK, rc == 0 || rc == 3010 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
             Rescan(); // show which problem devices got fixed
         }
@@ -632,19 +634,19 @@ namespace DrvInstaller
         {
             string o;
             int rc = DriverService.Reboot(_rebootAfter, out o);
-            if (rc != 0) { Log("재부팅을 예약하지 못했습니다: " + o.Trim()); return false; }   // the caller's result box says so
-            Log(string.Format("  → {0}초 뒤 재부팅합니다.", _rebootAfter));
+            if (rc != 0) { Log(T("재부팅을 예약하지 못했습니다: ") + o.Trim()); return false; }   // the caller's result box says so
+            Log(string.Format(T("  → {0}초 뒤 재부팅합니다."), _rebootAfter));
             if (DriverService.AutoExit) return true;   // the caller closes the window
             if (DriverService.RebootSilent) { Close(); return true; }   // ini RebootSilent=1: no box, Windows' countdown goes on
-            if (Dark.Message(this, string.Format("설치 결과: {0}\n\n{1}초 뒤 재부팅합니다. 재부팅하지 않으려면 '재부팅 취소'를 누르세요.", result, _rebootAfter),
-                             "드라이버 설치", MessageBoxButtons.OKCancel, MessageBoxIcon.Information, yes: "재부팅", no: "재부팅 취소") == DialogResult.Cancel)
+            if (Dark.Message(this, string.Format(T("설치 결과: {0}\n\n{1}초 뒤 재부팅합니다. 재부팅하지 않으려면 '재부팅 취소'를 누르세요."), result, _rebootAfter),
+                             T("드라이버 설치"), MessageBoxButtons.OKCancel, MessageBoxIcon.Information, yes: T("재부팅"), no: T("재부팅 취소")) == DialogResult.Cancel)
             {
-                if (DriverService.CancelReboot() == 0) Log("  → 재부팅을 취소했습니다.");
+                if (DriverService.CancelReboot() == 0) Log(T("  → 재부팅을 취소했습니다."));
                 else
                 {
-                    Log("  → 재부팅 취소 실패 (이미 시작됨?)");
-                    Dark.Message(this, "재부팅을 취소하지 못했습니다. 이미 시작됐을 수 있으니 열려 있는 작업을 바로 저장하세요.",
-                                 "드라이버 설치", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    Log(T("  → 재부팅 취소 실패 (이미 시작됨?)"));
+                    Dark.Message(this, T("재부팅을 취소하지 못했습니다. 이미 시작됐을 수 있으니 열려 있는 작업을 바로 저장하세요."),
+                                 T("드라이버 설치"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
                 Rescan();
             }
@@ -658,18 +660,18 @@ namespace DrvInstaller
             try { if (dir.Length > 0) Directory.CreateDirectory(dir); }
             catch (Exception ex)
             {
-                string next = (_installOnly ? "설정에서" : "'풀 폴더' 단추로") + " 쓸 수 있는 다른 폴더를 고르세요.";
-                if (Unattended) Fail("드라이버를 풀어놓을 폴더를 만들 수 없습니다", dir + ": " + ex.Message, next);
-                else Dark.Message(this, "드라이버를 풀어놓을 폴더를 만들 수 없습니다:\n" + dir + "\n\n" + ex.Message + "\n\n" + next,
-                                  "드라이버 설치", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                string next = _installOnly ? T("설정에서 쓸 수 있는 다른 폴더를 고르세요.") : T("'풀 폴더' 단추로 쓸 수 있는 다른 폴더를 고르세요.");
+                if (Unattended) Fail(T("드라이버를 풀어놓을 폴더를 만들 수 없습니다"), dir + ": " + ex.Message, next);
+                else Dark.Message(this, T("드라이버를 풀어놓을 폴더를 만들 수 없습니다:\n") + dir + "\n\n" + ex.Message + "\n\n" + next,
+                                  T("드라이버 설치"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
             if (dir == DriverService.ExtractFolder && _deleteExtracted.Checked == DriverService.DeleteExtracted) return true;
             DriverService.ExtractFolder = dir;
             DriverService.DeleteExtracted = _deleteExtracted.Checked;
             try { DriverService.SaveSettings(DriverService.SettingsFile); }
-            catch (Exception ex) { Log("설정을 저장하지 못했습니다(이번 실행에만 적용): " + ex.Message); }
-            Log("드라이버를 풀어놓을 폴더: " + (dir.Length > 0 ? dir : DriverService.DefaultExtractFolder + " (기본)") + (_deleteExtracted.Checked ? ", 설치 후 삭제" : ", 설치 후 남겨 둠"));
+            catch (Exception ex) { Log(T("설정을 저장하지 못했습니다(이번 실행에만 적용): ") + ex.Message); }
+            Log(T("드라이버를 풀어놓을 폴더: ") + (dir.Length > 0 ? dir : DriverService.DefaultExtractFolder + T(" (기본)")) + (_deleteExtracted.Checked ? T(" (설치 후 삭제)") : T(" (설치 후 남겨 둠)")));
             return true;
         }
 
@@ -691,18 +693,18 @@ namespace DrvInstaller
             }
             catch (Win32Exception)
             {
-                Log("관리자 권한 요청이 취소되었습니다.");
+                Log(T("관리자 권한 요청이 취소되었습니다."));
             }
         }
 
         void ShowSource()
         {
             string src = _source.Text.Trim();
-            _sourceShow.Text = src.Length > 0 ? src : "설정에서 드라이버 폴더나 팩 파일을 고르세요";
+            _sourceShow.Text = src.Length > 0 ? src : T("설정에서 드라이버 폴더나 팩 파일을 고르세요");
             _sourceShow.ForeColor = src.Length > 0 ? Dark.Text : Dark.Muted;
-            string name = src.Length == 0 ? "없음" : LastName(src.Trim('"'));
+            string name = src.Length == 0 ? T("없음") : LastName(src.Trim('"'));
             _sourceBtn.Text = name.Length > 0 ? name : src;
-            _tips.SetToolTip(_sourceBtn, src.Length > 0 ? src : "드라이버 폴더나 팩 파일을 고르세요 (창에 끌어다 놓아도 됩니다)");
+            _tips.SetToolTip(_sourceBtn, src.Length > 0 ? src : T("드라이버 폴더나 팩 파일을 고르세요 (창에 끌어다 놓아도 됩니다)"));
         }
 
         // "D:\drv\SDIO\" -> "SDIO" (Path.GetFileName throws on some characters a typed path can hold).
@@ -717,7 +719,7 @@ namespace DrvInstaller
         {
             float k = DeviceDpi / 96f;
             _advanced = !_advanced;
-            _advancedBtn.Text = _advanced ? "간단히 ◂" : "고급 ▸";
+            _advancedBtn.Text = _advanced ? T("간단히 ◂") : T("고급 ▸");
             _all.Visible = _advanced;
             if (!_advanced) _all.Checked = false;   // /all never stays on out of sight
             _devices.Columns[3].Width = (int)(170 * k);   // 판단 filled the row while it was the last column
@@ -747,7 +749,7 @@ namespace DrvInstaller
             float k = DeviceDpi / 96f;
             using (var dlg = new Form
             {
-                Text = "PackLoom - 설정", Font = Font, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+                Text = T("PackLoom - 설정"), Font = Font, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
                 StartPosition = FormStartPosition.CenterParent, ClientSize = new Size((int)(620 * k), 100), ShowInTaskbar = false
             })
             {
@@ -761,34 +763,40 @@ namespace DrvInstaller
                 Func<string, TextBox> seconds = t => new TextBox { Text = t, Width = (int)(52 * k), TextAlign = HorizontalAlignment.Right };
                 var source = new TextBox { Text = _source.Text, Anchor = AnchorStyles.Left | AnchorStyles.Right };
                 var extract = new TextBox { Text = _extract.Text, Anchor = AnchorStyles.Left | AnchorStyles.Right };
-                var deleteExtracted = new CheckBox { Text = "설치 후 풀어놓은 드라이버 삭제", AutoSize = true, Checked = _deleteExtracted.Checked };
-                var autoInstall = new CheckBox { Text = "자동 설치: 시작하면 체크된 장치를 묻지 않고 설치", AutoSize = true, Checked = DriverService.AutoInstall };
+                var deleteExtracted = new CheckBox { Text = T("설치 후 풀어놓은 드라이버 삭제"), AutoSize = true, Checked = _deleteExtracted.Checked };
+                var autoInstall = new CheckBox { Text = T("자동 설치: 시작하면 체크된 장치를 묻지 않고 설치"), AutoSize = true, Checked = DriverService.AutoInstall };
                 var delay = seconds(DriverService.AutoInstallDelay.ToString());
-                var reboot = new CheckBox { Text = "자동 재부팅: 드라이버를 설치하면", AutoSize = true, Checked = DriverService.RebootAfter >= 0 };
+                var reboot = new CheckBox { Text = T("자동 재부팅: 드라이버를 설치하면"), AutoSize = true, Checked = DriverService.RebootAfter >= 0 };
                 var rebootSec = seconds((DriverService.RebootAfter >= 0 ? DriverService.RebootAfter : 60).ToString());
-                var notice = new CheckBox { Text = "재부팅 알림 창 표시 (재부팅을 취소할 수 있음)", AutoSize = true, Checked = !DriverService.RebootSilent };
+                var notice = new CheckBox { Text = T("재부팅 알림 창 표시 (재부팅을 취소할 수 있음)"), AutoSize = true, Checked = !DriverService.RebootSilent };
+                // "auto", then each language by its own name; codes[i] goes to the ini.
+                var codes = new[] { "auto" }.Concat(Lang.Available()).ToList();
+                // Margin: the theme (Dark.Combo) makes it 8 px taller after its row is measured, which would clip it (a combo box ignores MinimumSize's height).
+                var language = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = (int)(200 * k), Margin = new Padding(3, 3, 3, (int)(11 * k)), AccessibleName = T("언어") };
+                language.Items.AddRange(codes.Select(c => (object)(c == "auto" ? T("자동 (Windows 언어)") : Lang.NameOf(c))).ToArray());
+                language.SelectedIndex = Math.Max(0, codes.FindIndex(c => c.Equals(DriverService.Language, StringComparison.OrdinalIgnoreCase)));
                 Button folder = new Button(), file = new Button(), extractBtn = new Button(), ok = new Button(), cancel = new Button();
-                Setup(folder, "폴더...", () =>
+                Setup(folder, T("폴더..."), () =>
                 {
-                    var picked = Dark.PickFolder(dlg, "드라이버(.inf)가 들어 있는 폴더를 고르세요", DriverService.BrowseStart(source.Text));
+                    var picked = Dark.PickFolder(dlg, T("드라이버(.inf)가 들어 있는 폴더를 고르세요"), DriverService.BrowseStart(source.Text));
                     if (picked != null) source.Text = picked;
                 });
-                Setup(file, "파일...", () =>
+                Setup(file, T("파일..."), () =>
                 {
                     using (var pick = new OpenFileDialog
                     {
-                        Title = "드라이버 팩 파일", Filter = "드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim|모든 파일 (*.*)|*.*",
+                        Title = T("드라이버 팩 파일"), Filter = T("드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim|모든 파일 (*.*)|*.*"),
                         InitialDirectory = DriverService.BrowseStart(source.Text)
                     })
                         if (pick.ShowDialog(dlg) == DialogResult.OK) source.Text = pick.FileName;
                 });
-                Setup(extractBtn, "폴더...", () =>
+                Setup(extractBtn, T("폴더..."), () =>
                 {
-                    var picked = Dark.PickFolder(dlg, "설치할 드라이버를 풀어놓을 폴더", DriverService.BrowseStart(extract.Text));
+                    var picked = Dark.PickFolder(dlg, T("설치할 드라이버를 풀어놓을 폴더"), DriverService.BrowseStart(extract.Text));
                     if (picked != null) extract.Text = picked;
                 });
-                Setup(ok, "확인", () => { });
-                Setup(cancel, "취소", () => { });
+                Setup(ok, T("확인"), () => { });
+                Setup(cancel, T("취소"), () => { });
                 ok.DialogResult = DialogResult.OK;
                 cancel.DialogResult = DialogResult.Cancel;
                 dlg.AcceptButton = ok;
@@ -811,21 +819,22 @@ namespace DrvInstaller
                     grid.SetColumnSpan(c, 4);
                     grid.RowCount++;
                 };
-                grid.Controls.Add(label("소스"), 0, 0);
+                grid.Controls.Add(label(T("소스")), 0, 0);
                 grid.Controls.Add(source, 1, 0);
                 grid.Controls.Add(folder, 2, 0);
                 grid.Controls.Add(file, 3, 0);
-                grid.Controls.Add(label("풀 폴더"), 0, 1);
+                grid.Controls.Add(label(T("풀 폴더")), 0, 1);
                 grid.Controls.Add(extract, 1, 1);
                 grid.Controls.Add(extractBtn, 2, 1);
                 grid.RowCount = 2;
-                wide(note("소스를 비우면 drvsetup.exe 옆의 drivers 폴더, 풀 폴더를 비우면 " + DriverService.DefaultExtractFolder), 0);
+                wide(note(string.Format(T("소스를 비우면 drvsetup.exe 옆의 drivers 폴더, 풀 폴더를 비우면 {0}"), DriverService.DefaultExtractFolder)), 0);
                 wide(deleteExtracted, 0);
                 wide(autoInstall, 0);
-                wide(line(new Control[] { label("설치 전"), delay, label("초 동안 취소할 수 있게 기다림 (0 = 바로 설치)") }), 20);
-                wide(line(new Control[] { reboot, rebootSec, label("초 뒤 재부팅") }), 0);
+                wide(line(new Control[] { label(T("설치 전")), delay, label(T("초 동안 취소할 수 있게 기다림 (0 = 바로 설치)")) }), 20);
+                wide(line(new Control[] { reboot, rebootSec, label(T("초 뒤 재부팅")) }), 0);
                 wide(notice, 20);
-                wide(note("자동 설치는 다음에 drvsetup을 실행할 때부터 적용됩니다."), 0);
+                wide(line(new Control[] { label(T("언어")), language }), 0);
+                wide(note(T("자동 설치와 언어는 다음에 drvsetup을 실행할 때부터 적용됩니다.")), 0);
                 var buttons = Dark.ButtonBar(k, ok, cancel);
                 dlg.Controls.Add(grid);
                 dlg.Controls.Add(buttons);
@@ -836,14 +845,14 @@ namespace DrvInstaller
                 {
                     string src = source.Text.Trim().Trim('"'), dir = extract.Text.Trim().Trim('"');
                     int wait = 0, rebootAfter = -1;
-                    string problem = src.Length > 0 && !DriverService.SourceExists(src) ? "소스가 없습니다: " + src
-                                   : !int.TryParse(delay.Text.Trim(), out wait) || wait < 0 ? "설치 전 기다릴 시간은 0 이상의 초로 적으세요."
-                                   : reboot.Checked && (!int.TryParse(rebootSec.Text.Trim(), out rebootAfter) || rebootAfter < 0) ? "재부팅까지의 시간은 0 이상의 초로 적으세요."
+                    string problem = src.Length > 0 && !DriverService.SourceExists(src) ? T("소스가 없습니다: ") + src
+                                   : !int.TryParse(delay.Text.Trim(), out wait) || wait < 0 ? T("설치 전 기다릴 시간은 0 이상의 초로 적으세요.")
+                                   : reboot.Checked && (!int.TryParse(rebootSec.Text.Trim(), out rebootAfter) || rebootAfter < 0) ? T("재부팅까지의 시간은 0 이상의 초로 적으세요.")
                                    : null;
                     if (problem == null && dir.Length > 0)
                         try { Directory.CreateDirectory(dir); }
-                        catch (Exception ex) { problem = "드라이버를 풀어놓을 폴더를 만들 수 없습니다:\n" + dir + "\n\n" + ex.Message; }
-                    if (problem != null) { Dark.Message(dlg, problem, "설정", MessageBoxButtons.OK, MessageBoxIcon.Information); continue; }
+                        catch (Exception ex) { problem = T("드라이버를 풀어놓을 폴더를 만들 수 없습니다:\n") + dir + "\n\n" + ex.Message; }
+                    if (problem != null) { Dark.Message(dlg, problem, T("설정"), MessageBoxButtons.OK, MessageBoxIcon.Information); continue; }
 
                     if (src.Length == 0) src = DriverService.DefaultSource();
                     bool newSource = !string.Equals(src, _source.Text.Trim().Trim('"'), StringComparison.OrdinalIgnoreCase);
@@ -856,10 +865,11 @@ namespace DrvInstaller
                     DriverService.AutoInstallDelay = wait;
                     DriverService.RebootAfter = reboot.Checked ? rebootAfter : -1;
                     DriverService.RebootSilent = !notice.Checked;
+                    if (language.SelectedIndex > 0 || DriverService.Language != "auto") DriverService.Language = codes[language.SelectedIndex];
                     _rebootAfter = DriverService.RebootAfter;   // for this run's install too
                     string msg;
-                    try { DriverService.SaveSettings(DriverService.SettingsFile); msg = "설정을 저장했습니다 → " + DriverService.SettingsFile; }
-                    catch (Exception ex) { msg = "설정을 저장하지 못했습니다(이번 실행에만 적용): " + ex.Message; }
+                    try { DriverService.SaveSettings(DriverService.SettingsFile); msg = T("설정을 저장했습니다 → ") + DriverService.SettingsFile; }
+                    catch (Exception ex) { msg = T("설정을 저장하지 못했습니다(이번 실행에만 적용): ") + ex.Message; }
                     Log(msg);
                     _status.Text = msg;   // drvsetup.exe shows no log
                     if (newSource && src.Length > 0) Preview();
@@ -876,17 +886,17 @@ namespace DrvInstaller
             float k = DeviceDpi / 96f;
             using (var dlg = new Form
             {
-                Text = "PackLoom - 자동 설치", Font = Font, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+                Text = T("PackLoom - 자동 설치"), Font = Font, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
                 StartPosition = FormStartPosition.CenterParent, ClientSize = new Size((int)(440 * k), 100), ShowInTaskbar = false
             })
             using (var timer = new System.Windows.Forms.Timer { Interval = 1000 })
             {
                 var text = new Label { AutoSize = true, MaximumSize = new Size((int)(410 * k), 0), Margin = new Padding((int)(14 * k)) };
-                Func<string> say = () => string.Format("체크한 장치 {0}개에 {1}초 뒤 드라이버를 설치합니다.\n설치하지 않으려면 '취소'를 누르세요.", _ticked.Count, left);
+                Func<string> say = () => string.Format(T("체크한 장치 {0}개에 {1}초 뒤 드라이버를 설치합니다.\n설치하지 않으려면 '취소'를 누르세요."), _ticked.Count, left);
                 text.Text = say();
                 Button now = new Button(), cancel = new Button();
-                Setup(now, "지금 설치", () => { });
-                Setup(cancel, "취소", () => { });
+                Setup(now, T("지금 설치"), () => { });
+                Setup(cancel, T("취소"), () => { });
                 now.DialogResult = DialogResult.OK;
                 cancel.DialogResult = DialogResult.Cancel;
                 dlg.AcceptButton = now;
@@ -911,7 +921,7 @@ namespace DrvInstaller
 
         void BrowseFolder()
         {
-            var picked = Dark.PickFolder(this, "드라이버(.inf)가 들어 있는 폴더를 고르세요", DriverService.BrowseStart(_source.Text));
+            var picked = Dark.PickFolder(this, T("드라이버(.inf)가 들어 있는 폴더를 고르세요"), DriverService.BrowseStart(_source.Text));
             if (picked != null) { _source.Text = picked; DriverService.RememberSource(picked); }
         }
 
@@ -919,8 +929,8 @@ namespace DrvInstaller
         {
             using (var dlg = new OpenFileDialog
             {
-                Title = "드라이버 팩 파일",
-                Filter = "드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim|모든 파일 (*.*)|*.*",
+                Title = T("드라이버 팩 파일"),
+                Filter = T("드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim|모든 파일 (*.*)|*.*"),
                 InitialDirectory = DriverService.BrowseStart(_source.Text)
             })
                 if (dlg.ShowDialog(this) == DialogResult.OK) { _source.Text = dlg.FileName; DriverService.RememberSource(dlg.FileName); }
@@ -955,10 +965,10 @@ namespace DrvInstaller
         {
             var items = new List<NavItem>
             {
-                new NavItem { Key = NeedKey, Text = "설치할 장치", Count = _scan.Count(Needed).ToString() },
-                new NavItem { Key = ProblemKey, Text = "문제 장치", Count = _scan.Count(d => d.HasProblem).ToString(), Warn = _scan.Any(d => d.HasProblem) },
-                new NavItem { Key = NoDriverKey, Text = "드라이버 없음", Count = _scan.Count(NoDriver).ToString() },
-                new NavItem { Key = AllKey, Text = "모든 장치", Count = _scan.Count.ToString() },
+                new NavItem { Key = NeedKey, Text = T("설치할 장치"), Count = _scan.Count(Needed).ToString() },
+                new NavItem { Key = ProblemKey, Text = T("문제 장치"), Count = _scan.Count(d => d.HasProblem).ToString(), Warn = _scan.Any(d => d.HasProblem) },
+                new NavItem { Key = NoDriverKey, Text = T("드라이버 없음"), Count = _scan.Count(NoDriver).ToString() },
+                new NavItem { Key = AllKey, Text = T("모든 장치"), Count = _scan.Count.ToString() },
             };
             items.AddRange(_scan.GroupBy(ClassOf, StringComparer.CurrentCultureIgnoreCase).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)
                                 .Select(g => new NavItem { Key = g.Key, Text = g.Key, Count = g.Count().ToString(), Warn = g.Any(d => d.HasProblem) }));
@@ -1012,8 +1022,8 @@ namespace DrvInstaller
                         d.Name.Trim() + (has && !_installOnly ? "\n" + infLine : ""),
                         Status(d),
                         has ? string.Format("{0} ({1:yyyy-MM-dd}, {2})", c.Inf.Path, c.Inf.Date, c.Inf.Version)
-                            : (d.HasProblem || NoDriver(d)) && _previewedSource != null ? "소스에 맞는 드라이버 없음" : "",
-                        has ? (c.Install ? "설치 권장" : "지금 드라이버 유지 권장") : "",
+                            : (d.HasProblem || NoDriver(d)) && _previewedSource != null ? T("소스에 맞는 드라이버 없음") : "",
+                        has ? (c.Install ? T("설치 권장") : T("지금 드라이버 유지 권장")) : "",
                         d.HardwareIds.Length > 0 ? d.HardwareIds[0] : d.DeviceId
                     }) { Tag = d, Checked = _ticked.Contains(d), IndentCount = indent };
                     if (has) item.ToolTipText = _installOnly ? infLine + "\r\n" + ShortReason(d, c) : c.Reason;
@@ -1029,12 +1039,12 @@ namespace DrvInstaller
             if (IsHandleCreated) BeginInvoke((Action)(() => Wb.Fit(_devices)));   // once the scroll bar the rows bring is there
             _filling = false;
             _title.Text = nav.Text;
-            _count.Text = string.Format("{0}개", count);
+            _count.Text = string.Format(T("{0}개"), count);
             if (_installOnly && _previewedSource != null)
             {   // no list on the left to show them in: told beside the count, named in the tooltip
                 var none = _scan.Where(NoDriver).Select(d => d.Name.Trim()).ToList();
-                if (none.Count > 0) _count.Text += string.Format("  ·  드라이버 없음 {0}개", none.Count);
-                _tips.SetToolTip(_count, none.Count == 0 ? null : "Windows에서는 정상이지만 드라이버가 없고, 소스에도 맞는 드라이버가 없는 장치:\n"
+                if (none.Count > 0) _count.Text += string.Format(T("  ·  드라이버 없음 {0}개"), none.Count);
+                _tips.SetToolTip(_count, none.Count == 0 ? null : T("Windows에서는 정상이지만 드라이버가 없고, 소스에도 맞는 드라이버가 없는 장치:\n")
                                  + string.Join("\n", none.Take(15)) + (none.Count > 15 ? "\n..." : ""));
             }
             Dark.RefreshHeader(_devices);
@@ -1046,14 +1056,14 @@ namespace DrvInstaller
         static string ShortReason(DeviceInfo d, DriverChoice c)
         {
             string r = c.Reason ?? "";
-            if (r.StartsWith("disk drive")) return "디스크는 Windows 드라이버를 유지 (자동으로 고르지 않음)";
-            if (r.StartsWith("device has a problem")) return "장치에 문제가 있어 설치 (코드 " + d.ErrorCode + ")";
-            if (r.StartsWith("no driver installed")) return "드라이버가 없어 설치";
-            if (r.StartsWith("basic display driver")) return "기본 디스플레이 드라이버만 있어 설치";
-            if (r.StartsWith("current driver's rank unknown")) return "지금 드라이버를 알 수 없어 유지";
-            if (r.StartsWith("current driver ranks same or better")) return "지금 드라이버가 같거나 더 맞아 유지";
-            if (r.StartsWith("better rank, but catalog not signed")) return "더 맞지만 이 Windows용 서명이 없어 유지";
-            if (r.StartsWith("better rank than current driver")) return "지금 드라이버보다 더 맞아 설치";
+            if (r.StartsWith("disk drive")) return T("디스크는 Windows 드라이버를 유지 (자동으로 고르지 않음)");
+            if (r.StartsWith("device has a problem")) return string.Format(T("장치에 문제가 있어 설치 (코드 {0})"), d.ErrorCode);
+            if (r.StartsWith("no driver installed")) return T("드라이버가 없어 설치");
+            if (r.StartsWith("basic display driver")) return T("기본 디스플레이 드라이버만 있어 설치");
+            if (r.StartsWith("current driver's rank unknown")) return T("지금 드라이버를 알 수 없어 유지");
+            if (r.StartsWith("current driver ranks same or better")) return T("지금 드라이버가 같거나 더 맞아 유지");
+            if (r.StartsWith("better rank, but catalog not signed")) return T("더 맞지만 이 Windows용 서명이 없어 유지");
+            if (r.StartsWith("better rank than current driver")) return T("지금 드라이버보다 더 맞아 설치");
             int cut = r.IndexOf(" [");
             return cut > 0 ? r.Substring(0, cut) : r;
         }
@@ -1064,7 +1074,7 @@ namespace DrvInstaller
             for (int i = head.Index + 1; i < _devices.Items.Count && _devices.Items[i].Tag is DeviceInfo; i++) yield return _devices.Items[i];
         }
 
-        const string DisksByHand = "디스크는 한꺼번에 체크되지 않습니다. 필요하면 장치를 하나씩 체크하세요.";
+        static string DisksByHand { get { return T("디스크는 한꺼번에 체크되지 않습니다. 필요하면 장치를 하나씩 체크하세요."); } }
 
         bool HasChoice(ListViewItem row) { return _choices.ContainsKey((DeviceInfo)row.Tag); }
 
@@ -1095,7 +1105,7 @@ namespace DrvInstaller
         {
             if (d == null)
             {
-                _inName.Text = "장치를 고르세요";
+                _inName.Text = T("장치를 고르세요");
                 _inSub.Text = _inNow.Text = _inDriver.Text = _inWhy.Text = _inIds.Text = "";
                 return;
             }
@@ -1103,24 +1113,24 @@ namespace DrvInstaller
             bool has = _choices.TryGetValue(d, out c);
             _inName.Text = d.Name.Trim();
             _inSub.Text = Status(d) + " · " + ClassOf(d);
-            _inNow.Text = d.DriverInf == null ? "없음"
+            _inNow.Text = d.DriverInf == null ? T("없음")
                         : d.DriverInf + (d.DriverDate == DateTime.MinValue ? "" : string.Format("\n{0:yyyy-MM-dd} · {1}", d.DriverDate, d.DriverVersion));
             _inDriver.Text = has ? string.Format("{0}\n{1:yyyy-MM-dd} · {2}", c.Inf.Path, c.Inf.Date, c.Inf.Version)
-                           : _previewedSource == null ? "'드라이버 찾기'를 누르면 소스에서 고릅니다" : "소스에 맞는 드라이버 없음";
-            _inWhy.Text = has ? (c.Install ? "설치 권장: " : "지금 드라이버 유지 권장: ") + c.Reason : "";
+                           : _previewedSource == null ? T("'드라이버 찾기'를 누르면 소스에서 고릅니다") : T("소스에 맞는 드라이버 없음");
+            _inWhy.Text = has ? (c.Install ? T("설치 권장: ") : T("지금 드라이버 유지 권장: ")) + c.Reason : "";
             _inWhy.ForeColor = has && c.Install ? Dark.Info : Dark.Text;
             var ids = d.HardwareIds.Concat(d.CompatibleIds).ToList();
-            _inIds.Text = string.Join("\n", ids.Take(8)) + (ids.Count > 8 ? string.Format("\n... 외 {0}개 (Ctrl+C로 모두 복사)", ids.Count - 8) : "");
+            _inIds.Text = string.Join("\n", ids.Take(8)) + (ids.Count > 8 ? string.Format(T("\n... 외 {0}개 (Ctrl+C로 모두 복사)"), ids.Count - 8) : "");
         }
 
         void UpdateInstallStatus()
         {
-            _install.Text = "설치";
+            _install.Text = T("설치");
             if (_previewedSource == null) return;
             int infs = _ticked.Select(d => _choices[d].Inf.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-            if (_ticked.Count > 0) _install.Text = string.Format("설치 ({0})", _ticked.Count);
-            _status.Text = string.Format("체크한 장치 {0}개 (INF {1}개)를 설치합니다.{2}", _ticked.Count, infs,
-                                         _navKey == AllKey ? "" : " 다른 장치는 왼쪽 '모든 장치'에서 고를 수 있습니다.");
+            if (_ticked.Count > 0) _install.Text = string.Format(T("설치 ({0})"), _ticked.Count);
+            _status.Text = string.Format(T("체크한 장치 {0}개 (INF {1}개)를 설치합니다.{2}"), _ticked.Count, infs,
+                                         _navKey == AllKey ? "" : T(" 다른 장치는 왼쪽 '모든 장치'에서 고를 수 있습니다."));
         }
 
         // Matching uses the scan already on screen; scan again only if there is none yet.
@@ -1136,10 +1146,9 @@ namespace DrvInstaller
             string src = _source.Text.Trim().Trim('"');
             if (src.Length == 0 || !DriverService.SourceExists(src))
             {
-                if (Unattended) Fail("드라이버 소스를 찾을 수 없습니다", src, "설정에서 드라이버 소스를 고르세요.", 2);   // it went away meanwhile
-                else Dark.Message(this, "드라이버 폴더나 드라이버 팩 파일(.zip/.7z/.wim)을 먼저 고르세요.\n창에 끌어다 놓아도 됩니다.\n"
-                                    + "WIM의 다른 이미지는 경로 뒤에 :2 처럼 번호를 붙입니다.",
-                                "소스 없음", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (Unattended) Fail(T("드라이버 소스를 찾을 수 없습니다"), src, T("설정에서 드라이버 소스를 고르세요."), 2);   // it went away meanwhile
+                else Dark.Message(this, T("드라이버 폴더나 드라이버 팩 파일(.zip/.7z/.wim)을 먼저 고르세요.\n창에 끌어다 놓아도 됩니다.\nWIM의 다른 이미지는 경로 뒤에 :2 처럼 번호를 붙입니다."),
+                                T("소스 없음"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return null;
             }
             if (!(_installOnly && DriverService.LastSource.Length == 0 && IsDefaultSource(src))) DriverService.RememberSource(src);
@@ -1165,7 +1174,7 @@ namespace DrvInstaller
             bool unattended = Unattended;
             _autoInstall = false;   // given up: a source picked later by hand must not start it
             if (DriverService.AutoExit) Finish(exitCode);
-            else if (_installOnly && !unattended) Dark.Message(this, what + ":\n" + why + "\n\n" + next, "드라이버 설치", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            else if (_installOnly && !unattended) Dark.Message(this, what + ":\n" + why + "\n\n" + next, T("드라이버 설치"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         internal void Log(string text)
@@ -1188,14 +1197,14 @@ namespace DrvInstaller
                     break;
                 }
                 catch (Exception) { }
-            Log(string.Format("[시작] {0:yyyy-MM-dd} {1}, 소스: {2}", DateTime.Now, Environment.MachineName, _source.Text));
+            Log(string.Format(T("[시작] {0:yyyy-MM-dd} {1}, 소스: {2}"), DateTime.Now, Environment.MachineName, _source.Text));
         }
 
         void Finish(int exitCode)
         {
             if (DriverService.AutoExit)
             {
-                Log("[종료] 종료 코드 " + exitCode);
+                Log(T("[종료] 종료 코드 ") + exitCode);
                 Environment.ExitCode = exitCode;
             }
             Close();
@@ -1203,16 +1212,16 @@ namespace DrvInstaller
 
         static string Status(DeviceInfo d)
         {
-            if (!d.HasProblem) return DriverService.HasNoDriver(d) ? "드라이버 없음" : "정상";
-            if (d.ErrorCode == 28) return "드라이버 없음 (28)";
-            return string.Format("문제 (코드 {0})", d.ErrorCode);
+            if (!d.HasProblem) return DriverService.HasNoDriver(d) ? T("드라이버 없음") : T("정상");
+            if (d.ErrorCode == 28) return T("드라이버 없음 (28)");
+            return string.Format(T("문제 (코드 {0})"), d.ErrorCode);
         }
 
         static string Describe(int rc)
         {
-            if (rc == 0) return "완료";
-            if (rc == 3010) return "완료 (재부팅 필요)";
-            return string.Format("실패 또는 일부 실패 (pnputil 종료 코드 {0})", rc);
+            if (rc == 0) return T("완료");
+            if (rc == 3010) return T("완료 (재부팅 필요)");
+            return string.Format(T("실패 또는 일부 실패 (pnputil 종료 코드 {0})"), rc);
         }
     }
 }

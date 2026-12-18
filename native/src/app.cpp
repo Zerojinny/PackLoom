@@ -20,7 +20,7 @@
 // ------------------------------------------------------------------ settings ---
 
 struct Settings {
-    wstring file, source, extractFolder;
+    wstring file, source, extractFolder, language;
     bool deleteExtracted = false, autoInstall = false, rebootSilent = false;
     int rebootAfter = -1;
     bool autoExit = false;   // /auto: always ends by closing the window, with a log file and an exit code; not set by the ini's AutoInstall=1
@@ -61,6 +61,7 @@ static Settings LoadSettings()
         else if (IEq(key, L"DeleteExtracted")) s.deleteExtracted = on;
         else if (IEq(key, L"AutoInstall")) s.autoInstall = on;
         else if (IEq(key, L"RebootSilent")) s.rebootSilent = on;
+        else if (IEq(key, L"Language")) s.language = value;
         else if (IEq(key, L"RebootAfter")) s.rebootAfter = value.empty() ? -1 : _wtoi(value.c_str());
     }
     return s;
@@ -276,13 +277,13 @@ static void StartLogFile()
         g.logFile = Join(dir, name);
         break;
     }
-    AppendLog(Fmt(L"[시작] %04d-%02d-%02d %s, 소스: %s", now.wYear, now.wMonth, now.wDay, pc, g.settings.source.c_str()));
+    AppendLog(Fmt(T(L"[시작] %04d-%02d-%02d %s, 소스: %s"), now.wYear, now.wMonth, now.wDay, pc, g.settings.source.c_str()));
 }
 
 // /auto: the end, whatever happened. No more boxes; main returns the code.
 static void Finish(int code)
 {
-    AppendLog(Fmt(L"[종료] 종료 코드 %d", code));
+    AppendLog(Fmt(T(L"[종료] 종료 코드 %d"), code));
     g.exitCode = code;
     DestroyWindow(g.wnd);
 }
@@ -319,26 +320,26 @@ static void StartPreview()
 {
     wstring src = SourceText();
     if (src.empty() || !SourceExists(src)) {
-        const wchar_t* next = L"폴더... 또는 팩 파일...로 소스를 다시 고르세요.";
-        AppendLog(L"소스를 찾을 수 없습니다: " + src);
+        const wchar_t* next = T(L"폴더... 또는 팩 파일...로 소스를 다시 고르세요.");
+        AppendLog(T(L"소스를 찾을 수 없습니다: ") + src);
         if (g.settings.autoExit) { Finish(2); return; }
-        if (g.autoPending) SetWindowTextW(g.status, (L"소스를 찾을 수 없습니다. " + wstring(next)).c_str());   // unattended: no box that waits
-        else MessageBoxW(g.wnd, (L"소스를 찾을 수 없습니다:\n" + src + L"\n\n" + next).c_str(), L"PackLoom", MB_ICONWARNING);
+        if (g.autoPending) SetWindowTextW(g.status, (T(L"소스를 찾을 수 없습니다. ") + wstring(next)).c_str());   // unattended: no box that waits
+        else MessageBoxW(g.wnd, (T(L"소스를 찾을 수 없습니다:\n") + src + L"\n\n" + next).c_str(), L"PackLoom", MB_ICONWARNING);
         g.autoPending = false;
         g.installResult.clear();
         return;
     }
-    SetBusy(true, L"장치를 검색하고 소스를 읽는 중...");
-    AppendLog(L"[드라이버 찾기] " + src);
+    SetBusy(true, T(L"장치를 검색하고 소스를 읽는 중..."));
+    AppendLog(T(L"[드라이버 찾기] ") + src);
     ListView_DeleteAllItems(g.list);
     CloseHandle(CreateThread(nullptr, 0, PreviewThread, new wstring(src), 0, nullptr));
 }
 
 static wstring StatusText(const DeviceInfo& d)
 {
-    if (!d.HasProblem()) return HasNoDriver(d) ? L"드라이버 없음" : L"정상";
-    if (d.errorCode == 28) return L"드라이버 없음 (28)";
-    return Fmt(L"문제 (코드 %u)", d.errorCode);
+    if (!d.HasProblem()) return HasNoDriver(d) ? T(L"드라이버 없음") : T(L"정상");
+    if (d.errorCode == 28) return T(L"드라이버 없음 (28)");
+    return Fmt(T(L"문제 (코드 %u)"), d.errorCode);
 }
 
 // The engine's English reason in a few Korean words (as drvsetup.exe's MainForm.ShortReason).
@@ -346,14 +347,14 @@ static wstring ShortReason(const DriverChoice& c)
 {
     const wstring& r = c.reason;
     auto starts = [&](const wchar_t* p) { return r.compare(0, wcslen(p), p) == 0; };
-    if (starts(L"disk drive")) return L"디스크는 Windows 드라이버를 유지 (자동으로 고르지 않음)";
-    if (starts(L"device has a problem")) return Fmt(L"장치에 문제가 있어 설치 (코드 %u)", c.device->errorCode);
-    if (starts(L"no driver installed")) return L"드라이버가 없어 설치";
-    if (starts(L"basic display driver")) return L"기본 디스플레이 드라이버만 있어 설치";
-    if (starts(L"current driver's rank unknown")) return L"지금 드라이버를 알 수 없어 유지";
-    if (starts(L"current driver ranks same or better")) return L"지금 드라이버가 같거나 더 맞아 유지";
-    if (starts(L"better rank, but catalog not signed")) return L"더 맞지만 이 Windows용 서명이 없어 유지";
-    if (starts(L"better rank than current driver")) return L"지금 드라이버보다 더 맞아 설치";
+    if (starts(L"disk drive")) return T(L"디스크는 Windows 드라이버를 유지 (자동으로 고르지 않음)");
+    if (starts(L"device has a problem")) return Fmt(T(L"장치에 문제가 있어 설치 (코드 %u)"), c.device->errorCode);
+    if (starts(L"no driver installed")) return T(L"드라이버가 없어 설치");
+    if (starts(L"basic display driver")) return T(L"기본 디스플레이 드라이버만 있어 설치");
+    if (starts(L"current driver's rank unknown")) return T(L"지금 드라이버를 알 수 없어 유지");
+    if (starts(L"current driver ranks same or better")) return T(L"지금 드라이버가 같거나 더 맞아 유지");
+    if (starts(L"better rank, but catalog not signed")) return T(L"더 맞지만 이 Windows용 서명이 없어 유지");
+    if (starts(L"better rank than current driver")) return T(L"지금 드라이버보다 더 맞아 설치");
     size_t cut = r.find(L" [");
     return cut != wstring::npos && cut > 0 ? r.substr(0, cut) : r;
 }
@@ -443,7 +444,7 @@ static void FillList()
             AddRow(row++, Fmt(L"%s (%zu)", cls->c_str(), counts[*cls]), -1, {});
         }
         int i = AddRow(row++, c.device->name, (LPARAM)k,
-                       { StatusText(*c.device), c.install ? L"설치 권장" : L"지금 드라이버 유지 권장", c.inf->Str() });
+                       { StatusText(*c.device), c.install ? T(L"설치 권장") : T(L"지금 드라이버 유지 권장"), c.inf->Str() });
         ListView_SetCheckState(g.list, i, c.install);
     }
     SyncClassTicks();
@@ -480,37 +481,37 @@ static void StartInstall(bool ask)
     if (!ticked) {
         delete job;
         if (g.autoPending) {
-            AppendLog(L"설치할 드라이버가 없어 끝냅니다.");
+            AppendLog(T(L"설치할 드라이버가 없어 끝냅니다."));
             if (g.settings.autoExit) Finish(g.preview.records.empty() || !g.preview.errors.empty() ? 1 : 0);   // an empty or unreadable source is no success
             else DestroyWindow(g.wnd);
         }
-        else MessageBoxW(g.wnd, L"체크한 장치가 없습니다.", L"PackLoom", MB_ICONINFORMATION);
+        else MessageBoxW(g.wnd, T(L"체크한 장치가 없습니다."), L"PackLoom", MB_ICONINFORMATION);
         return;
     }
     if (!IsAdmin()) {
         delete job;
-        const wchar_t* next = L"관리자 계정으로 drvsetupxp를 다시 실행하세요.";
-        AppendLog(L"드라이버를 설치하려면 관리자 권한이 필요합니다.");
+        const wchar_t* next = T(L"관리자 계정으로 drvsetupxp를 다시 실행하세요.");
+        AppendLog(T(L"드라이버를 설치하려면 관리자 권한이 필요합니다."));
         if (g.settings.autoExit) { Finish(2); return; }
-        if (g.autoPending) SetWindowTextW(g.status, (L"관리자 권한이 없어 설치하지 못했습니다. " + wstring(next)).c_str());
-        else MessageBoxW(g.wnd, (L"드라이버를 설치하려면 관리자 권한이 필요합니다.\n\n" + wstring(next)).c_str(), L"PackLoom", MB_ICONWARNING);
+        if (g.autoPending) SetWindowTextW(g.status, (T(L"관리자 권한이 없어 설치하지 못했습니다. ") + wstring(next)).c_str());
+        else MessageBoxW(g.wnd, (T(L"드라이버를 설치하려면 관리자 권한이 필요합니다.\n\n") + wstring(next)).c_str(), L"PackLoom", MB_ICONWARNING);
         g.autoPending = false;
         return;
     }
-    if (ask && Ask(Fmt(L"체크한 장치 %zu개에 드라이버를 설치합니다. 계속할까요?", ticked), MB_YESNO | MB_ICONQUESTION, L"설치", L"취소") != IDYES) {
+    if (ask && Ask(Fmt(T(L"체크한 장치 %zu개에 드라이버를 설치합니다. 계속할까요?"), ticked), MB_YESNO | MB_ICONQUESTION, T(L"설치"), T(L"취소")) != IDYES) {
         delete job;
         return;
     }
-    SetBusy(true, L"설치 중... (큰 드라이버 팩은 몇 분 걸릴 수 있습니다)");
-    AppendLog(Fmt(L"[설치] %s (체크한 장치 %zu개)", job->source.c_str(), ticked));
+    SetBusy(true, T(L"설치 중... (큰 드라이버 팩은 몇 분 걸릴 수 있습니다)"));
+    AppendLog(Fmt(T(L"[설치] %s (체크한 장치 %zu개)"), job->source.c_str(), ticked));
     CloseHandle(CreateThread(nullptr, 0, InstallThread, job, 0, nullptr));
 }
 
 static void Installed(InstallJob* job)
 {
     bool ok = job->rc == 0 || job->rc == 3010;
-    wstring result = job->rc == 0 ? L"완료" : job->rc == 3010 ? L"완료 (재부팅 필요)" : Fmt(L"실패 또는 일부 실패 (코드 %d)", job->rc);
-    wstring note = ok ? L"" : L"\n\n로그의 실패 줄을 보고, 드라이버 소스 파일과 풀어놓을 폴더의 빈 공간을 확인한 뒤 '설치'를 다시 누르세요.";
+    wstring result = job->rc == 0 ? T(L"완료") : job->rc == 3010 ? T(L"완료 (재부팅 필요)") : Fmt(T(L"실패 또는 일부 실패 (코드 %d)"), job->rc);
+    wstring note = ok ? L"" : T(L"\n\n로그의 실패 줄을 보고, 드라이버 소스 파일과 풀어놓을 폴더의 빈 공간을 확인한 뒤 '설치'를 다시 누르세요.");
     AppendLog(L"  → " + result);
     SetBusy(false, result);
     bool autoRun = g.autoPending;
@@ -519,22 +520,22 @@ static void Installed(InstallJob* job)
     delete job;
     if (g.settings.rebootAfter >= 0 && installed > 0) {
         wstring err;
-        if (Reboot(g.settings.rebootAfter, L"drvinst: 드라이버 설치 후 재부팅", err)) {
-            AppendLog(Fmt(L"  → %d초 뒤 재부팅합니다.", g.settings.rebootAfter));
+        if (Reboot(g.settings.rebootAfter, T(L"drvinst: 드라이버 설치 후 재부팅"), err)) {
+            AppendLog(Fmt(T(L"  → %d초 뒤 재부팅합니다."), g.settings.rebootAfter));
             if (g.settings.autoExit) { Finish(rc); return; }
             if (g.settings.rebootSilent) { DestroyWindow(g.wnd); return; }
-            if (Ask(Fmt(L"설치 결과: %s\n\n%d초 뒤 재부팅합니다. 재부팅하지 않으려면 '재부팅 취소'를 누르세요.", result.c_str(), g.settings.rebootAfter),
-                    MB_OKCANCEL | MB_ICONINFORMATION, L"재부팅", L"재부팅 취소") == IDCANCEL) {
-                if (CancelReboot()) AppendLog(L"  → 재부팅을 취소했습니다.");
+            if (Ask(Fmt(T(L"설치 결과: %s\n\n%d초 뒤 재부팅합니다. 재부팅하지 않으려면 '재부팅 취소'를 누르세요."), result.c_str(), g.settings.rebootAfter),
+                    MB_OKCANCEL | MB_ICONINFORMATION, T(L"재부팅"), T(L"재부팅 취소")) == IDCANCEL) {
+                if (CancelReboot()) AppendLog(T(L"  → 재부팅을 취소했습니다."));
                 else {
-                    AppendLog(L"  → 재부팅 취소 실패 (이미 시작됨?)");
-                    MessageBoxW(g.wnd, L"재부팅을 취소하지 못했습니다. 이미 시작됐을 수 있으니 열려 있는 작업을 바로 저장하세요.", L"PackLoom", MB_ICONWARNING);
+                    AppendLog(T(L"  → 재부팅 취소 실패 (이미 시작됨?)"));
+                    MessageBoxW(g.wnd, T(L"재부팅을 취소하지 못했습니다. 이미 시작됐을 수 있으니 열려 있는 작업을 바로 저장하세요."), L"PackLoom", MB_ICONWARNING);
                 }
             }
             return;
         }
-        AppendLog(L"재부팅을 예약하지 못했습니다: " + err);
-        note += L"\n\n재부팅을 예약하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요.";
+        AppendLog(T(L"재부팅을 예약하지 못했습니다: ") + err);
+        note += T(L"\n\n재부팅을 예약하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요.");
     }
     if (g.settings.autoExit) { Finish(rc); return; }
     if (autoRun) {   // unattended: no box that waits for a click; the next preview's status line starts with it
@@ -542,7 +543,7 @@ static void Installed(InstallJob* job)
         for (size_t at; (at = flat.find(L"\n\n")) != wstring::npos; ) flat.replace(at, 2, L" ");
         g.installResult = flat;
     }
-    else MessageBoxW(g.wnd, (L"설치 결과: " + result + note).c_str(), L"PackLoom", MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONWARNING));
+    else MessageBoxW(g.wnd, (T(L"설치 결과: ") + result + note).c_str(), L"PackLoom", MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONWARNING));
     StartPreview();   // show what changed
 }
 
@@ -550,7 +551,7 @@ static void BrowseFolder()
 {
     BROWSEINFOW bi = {};
     bi.hwndOwner = g.wnd;
-    bi.lpszTitle = L"드라이버 폴더 (팩 파일이 든 폴더도 됩니다)";
+    bi.lpszTitle = T(L"드라이버 폴더 (팩 파일이 든 폴더도 됩니다)");
     bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
     PIDLIST_ABSOLUTE id = SHBrowseForFolderW(&bi);
     if (!id) return;
@@ -564,7 +565,9 @@ static void BrowseFile()
     wchar_t path[MAX_PATH * 2] = L"";
     OPENFILENAMEW of = { sizeof(of) };
     of.hwndOwner = g.wnd;
-    of.lpstrFilter = L"드라이버 팩 (*.7z;*.zip;*.wim)\0*.7z;*.zip;*.wim\0모든 파일\0*.*\0";
+    const wstring nul(1, L'\0');
+    const wstring filter = T(L"드라이버 팩 (*.7z;*.zip;*.wim)") + nul + L"*.7z;*.zip;*.wim" + nul + T(L"모든 파일") + nul + L"*.*" + nul;
+    of.lpstrFilter = filter.c_str();
     of.lpstrFile = path;
     of.nMaxFile = ARRAYSIZE(path);
     of.Flags = OFN_FILEMUSTEXIST | OFN_HIDEREADONLY;
@@ -626,15 +629,15 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             return h;
         };
         g.source = make(L"EDIT", g.settings.source.c_str(), WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, IDC_SOURCE);
-        g.folderBtn = make(L"BUTTON", L"폴더...", WS_TABSTOP, 0, IDC_FOLDER);
-        g.fileBtn = make(L"BUTTON", L"팩 파일...", WS_TABSTOP, 0, IDC_FILE);
+        g.folderBtn = make(L"BUTTON", T(L"폴더..."), WS_TABSTOP, 0, IDC_FOLDER);
+        g.fileBtn = make(L"BUTTON", T(L"팩 파일..."), WS_TABSTOP, 0, IDC_FILE);
         g.list = make(WC_LISTVIEWW, L"", WS_TABSTOP | LVS_REPORT | LVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, IDC_LIST);
         ListView_SetExtendedListViewStyle(g.list, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_INFOTIP);
         SetWindowSubclass(g.list, ListProc, 1, 0);
         // 1 px wide small images: one indent unit per pixel, so a device row's iIndent of 20 moves its check box by 20 px.
         ListView_SetImageList(g.list, ImageList_Create(1, 1, ILC_COLOR32, 1, 0), LVSIL_SMALL);
         // No 고급 button here, so 고른 드라이버 stays a column (keyboard users can read it); the reason is in the tooltip.
-        const wchar_t* cols[] = { L"장치", L"상태", L"판단", L"고른 드라이버 (날짜, 버전)" };
+        const wchar_t* cols[] = { T(L"장치"), T(L"상태"), T(L"판단"), T(L"고른 드라이버 (날짜, 버전)") };
         int widths[] = { 320, 110, 150, 420 };
         for (int i = 0; i < 4; i++) {
             LVCOLUMNW c = {};
@@ -645,18 +648,18 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         g.log = make(L"EDIT", L"", WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, WS_EX_CLIENTEDGE, IDC_LOG);
         g.status = make(L"STATIC", L"", 0, 0, IDC_STATUS);
-        g.installBtn = make(L"BUTTON", L"설치", WS_TABSTOP, 0, IDC_INSTALL);
+        g.installBtn = make(L"BUTTON", T(L"설치"), WS_TABSTOP, 0, IDC_INSTALL);
         if (g.settings.autoExit) {
             g.exitCode = ERROR_CANCELLED;   // unless Finish says otherwise: the window was closed by hand
             StartLogFile();
         }
         wstring os = TargetOs::Current().Str();
-        AppendLog(L"drvsetupxp " APP_VERSION L" · " + os + (IsAdmin() ? L"" : L" · 관리자 아님: 설치할 수 없습니다"));
-        if (IsWow64()) AppendLog(L"주의: 64비트 Windows에서는 x64 빌드로 설치하세요 (32비트 빌드는 드라이버 찾기만 됩니다).");
+        AppendLog(L"drvsetupxp " APP_VERSION L" · " + os + (IsAdmin() ? L"" : T(L" · 관리자 아님: 설치할 수 없습니다")));
+        if (IsWow64()) AppendLog(T(L"주의: 64비트 Windows에서는 x64 빌드로 설치하세요 (32비트 빌드는 드라이버 찾기만 됩니다)."));
         // As drvsetup.exe: no 드라이버 찾기 button; they are found at start, after an install, and when the source is picked
         // (폴더... / 팩 파일..., or Enter in the source box).
         if (!g.settings.source.empty()) PostMessageW(wnd, WM_COMMAND, IDC_PREVIEW, 0);
-        else SetWindowTextW(g.status, L"드라이버 폴더나 팩 파일을 고르면 설치할 드라이버를 찾습니다.");
+        else SetWindowTextW(g.status, T(L"드라이버 폴더나 팩 파일을 고르면 설치할 드라이버를 찾습니다."));
         return 0;
     }
     case WM_SIZE:
@@ -688,7 +691,7 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 for (int j = nm->iItem + 1; j < n && RowParam(j) >= 0; j++)
                     if (!on || !IsDiskRow(j)) { ListView_SetCheckState(g.list, j, on); set++; }
                 g.filling = false;
-                if (!set) SetWindowTextW(g.status, L"디스크는 한꺼번에 체크되지 않습니다. 필요하면 장치를 하나씩 체크하세요.");
+                if (!set) SetWindowTextW(g.status, T(L"디스크는 한꺼번에 체크되지 않습니다. 필요하면 장치를 하나씩 체크하세요."));
             }
             SyncClassTicks();
             return 0;
@@ -722,18 +725,18 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         delete p;
         g.previewed = SourceText();
         FillList();
-        for (auto& e : g.preview.errors) AppendLog(L"건너뜀: " + e);
+        for (auto& e : g.preview.errors) AppendLog(T(L"건너뜀: ") + e);
         size_t devs, infs = InstallCount(g.preview, devs);
-        wstring summary = Fmt(L"설치 권장 %zu개 장치 (INF %zu개), 유지 %zu개, 소스의 맞는 INF %zu개", devs, infs, g.preview.choices.size() - devs, g.preview.hits.size());
+        wstring summary = Fmt(T(L"설치 권장 %zu개 장치 (INF %zu개), 유지 %zu개, 소스의 맞는 INF %zu개"), devs, infs, g.preview.choices.size() - devs, g.preview.hits.size());
         size_t none = 0;
         for (auto& d : g.preview.devices) {
             if (!HasNoDriver(d) || std::any_of(g.preview.choices.begin(), g.preview.choices.end(), [&](const DriverChoice& c) { return c.device == &d; })) continue;
             none++;
-            AppendLog(L"드라이버 없음: " + d.name + L" (Windows에서는 정상, 소스에도 맞는 드라이버 없음) " + d.hardwareIds[0]);
+            AppendLog(Fmt(T(L"드라이버 없음: %s (Windows에서는 정상, 소스에도 맞는 드라이버 없음) %s"), d.name.c_str(), d.hardwareIds[0].c_str()));
         }
-        if (none) summary += Fmt(L", 드라이버 없음 %zu개", none);
+        if (none) summary += Fmt(T(L", 드라이버 없음 %zu개"), none);
         AppendLog(L"  → " + summary);
-        SetBusy(false, (g.installResult.empty() ? L"" : L"설치 결과: " + g.installResult + L" · ") + summary);
+        SetBusy(false, (g.installResult.empty() ? L"" : T(L"설치 결과: ") + g.installResult + L" · ") + summary);
         g.installResult.clear();
         if (g.autoPending) StartInstall(false);
         return 0;
@@ -742,7 +745,7 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         Installed((InstallJob*)lp);
         return 0;
     case WM_CLOSE:
-        if (g.busy && MessageBoxW(wnd, L"작업 중입니다. 그래도 닫을까요?", L"PackLoom", MB_YESNO | MB_ICONWARNING) != IDYES) return 0;
+        if (g.busy && MessageBoxW(wnd, T(L"작업 중입니다. 그래도 닫을까요?"), L"PackLoom", MB_YESNO | MB_ICONWARNING) != IDYES) return 0;
         break;
     case WM_DESTROY:
         PostQuitMessage(g.exitCode);
@@ -798,10 +801,10 @@ static int RunWindow(const vector<wstring>& args, const vector<wstring>& all)
     wc.hIconSm = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
                                    GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
     RegisterClassExW(&wc);
-    HWND wnd = CreateWindowExW(0, wc.lpszClassName, L"PackLoom - 드라이버 설치", WS_OVERLAPPEDWINDOW,
+    HWND wnd = CreateWindowExW(0, wc.lpszClassName, T(L"PackLoom - 드라이버 설치"), WS_OVERLAPPEDWINDOW,
                                CW_USEDEFAULT, CW_USEDEFAULT, 1100, 700, nullptr, nullptr, inst, nullptr);
     ShowWindow(wnd, SW_SHOWNORMAL);
-    if (g.settings.autoExit && g.settings.source.empty()) { AppendLog(L"드라이버 소스를 지정하지 않았습니다."); Finish(2); }
+    if (g.settings.autoExit && g.settings.source.empty()) { AppendLog(T(L"드라이버 소스를 지정하지 않았습니다.")); Finish(2); }
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0)) {
         if (IsDialogMessageW(wnd, &msg)) continue;
@@ -817,6 +820,7 @@ int wmain(int argc, wchar_t** argv)
 {
     vector<wstring> args(argv + 1, argv + argc);
     g.settings = LoadSettings();
+    LoadLanguage(g.settings.language);
     const vector<wstring> all = args;
     args = TakeOptions(args, g.settings);
     wstring cmd = args.empty() ? L"" : Upper(args[0]);

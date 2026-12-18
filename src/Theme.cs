@@ -346,8 +346,8 @@ namespace DrvInstaller
                     if (on) g.FillRectangle(mark, 3, top + 3, box - 6, box - 6);
                 }
             }
-            var text = new Rectangle(box + 3, 0, c.Width - box - 3, c.Height);
-            TextRenderer.DrawText(g, c.Text, c.Font, text, Disabled, flags | TextFormatFlags.Left);
+            var text = new Rectangle(box + 6, 0, c.Width - box - 6, c.Height);   // no padding: the width is the system's own fit, and "..." would cut the last word
+            TextRenderer.DrawText(g, c.Text, c.Font, text, Disabled, (flags & ~TextFormatFlags.EndEllipsis) | TextFormatFlags.Left | TextFormatFlags.NoPadding);
         }
 
         static System.Runtime.CompilerServices.ConditionalWeakTable<ListView, ImageList> CheckSets;   // new for each mode (Use)
@@ -553,7 +553,7 @@ namespace DrvInstaller
                 var results = buttons == MessageBoxButtons.YesNo ? new[] { DialogResult.Yes, DialogResult.No }
                             : buttons == MessageBoxButtons.OKCancel ? new[] { DialogResult.OK, DialogResult.Cancel } : new[] { DialogResult.OK };
                 // yes/no: the action's own words ("설치", "취소") in place of 예/확인 and 아니요/취소
-                var labels = buttons == MessageBoxButtons.YesNo ? new[] { yes ?? "예", no ?? "아니요" } : new[] { yes ?? "확인", no ?? "취소" };
+                var labels = buttons == MessageBoxButtons.YesNo ? new[] { yes ?? Lang.T("예"), no ?? Lang.T("아니요") } : new[] { yes ?? Lang.T("확인"), no ?? Lang.T("취소") };
                 var made = results.Select((r, i) => new Button { Text = labels[i], DialogResult = r }).ToArray();
                 var bar = ButtonBar(k, made);
                 f.Controls.Add(grid);
@@ -592,8 +592,8 @@ namespace DrvInstaller
                 var grid = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill, Padding = new Padding((int)(16 * k)) };
                 grid.Controls.Add(new Label { Text = prompt, AutoSize = true, MaximumSize = new Size(box.Width, 0) }, 0, 0);
                 grid.Controls.Add(box, 0, 1);
-                var ok = new Button { Text = "확인", DialogResult = DialogResult.OK };
-                var cancel = new Button { Text = "취소", DialogResult = DialogResult.Cancel };
+                var ok = new Button { Text = Lang.T("확인"), DialogResult = DialogResult.OK };
+                var cancel = new Button { Text = Lang.T("취소"), DialogResult = DialogResult.Cancel };
                 var bar = ButtonBar(k, ok, cancel);
                 f.Controls.Add(grid);
                 f.Controls.Add(bar);

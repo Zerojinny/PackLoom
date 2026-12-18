@@ -7,7 +7,7 @@ Pack building, merging, device lists and indexing stay in the C# tools.
   The source comes from the ini or the first argument.
 - `drvsetupxp list <source>` prints the same lines as `drvinst list`. Compare the two to check the port.
 - `drvsetupxp install [/reboot:N] <source>`, `scan`, `selftest`.
-- Settings: `drvsetup.ini` or `drvinst.ini` beside the exe. Keys: `Source`, `ExtractFolder`, `DeleteExtracted`, `AutoInstall`, `RebootAfter`, `RebootSilent`.
+- Settings: `drvsetup.ini` or `drvinst.ini` beside the exe. Keys: `Source`, `ExtractFolder`, `DeleteExtracted`, `AutoInstall`, `RebootAfter`, `RebootSilent`, `Language` (`auto`, `ko`, `en`, or a `lang\<code>.txt` beside the exe).
   Window options: `/auto`, `/reboot:N`, `/rebootsilent`. The ini is only read, never written.
 
 ## Same as the C# version

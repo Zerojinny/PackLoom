@@ -118,6 +118,8 @@ wstring DecodeText(const std::string& bytes);   // BOM UTF-16/UTF-8, else UTF-8 
 wstring ExeDir();
 wstring ErrText(DWORD code);
 wstring Fmt(const wchar_t* fmt, ...);
+void LoadLanguage(const wstring& setting);      // the ini's Language: "auto"/"" = as Windows; once, before any other thread
+const wchar_t* T(const wchar_t* ko);            // the text in that language, or the Korean itself
 std::string ToUtf8(const wstring& s);
 wstring FromUtf8(const std::string& s);
 bool Inflate(const std::string& gz, std::string& out);   // gzip member -> bytes

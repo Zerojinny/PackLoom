@@ -1201,6 +1201,8 @@ namespace DrvInstaller
             try { return Path.GetFullPath(file) + p.Substring(file.Length); } catch (Exception) { return p; }
         }
 
+        public static string Language = "auto";   // see Lang: auto = as Windows, or ko, en, any lang\<code>.txt beside the exe
+
         public static void LoadSettings(string file)
         {
             if (!File.Exists(file)) return;
@@ -1223,6 +1225,7 @@ namespace DrvInstaller
                 if (key.Equals("MyPackFolder", StringComparison.OrdinalIgnoreCase)) MyPackFolder = FromIni("MyPackFolder", value, dir);
                 if (key.Equals("ExtractFolder", StringComparison.OrdinalIgnoreCase)) ExtractFolder = FromIni("ExtractFolder", value, dir);
                 if (key.Equals("DeleteExtracted", StringComparison.OrdinalIgnoreCase)) DeleteExtracted = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
+                if (key.Equals("Language", StringComparison.OrdinalIgnoreCase) && value.Length > 0) Language = value;
                 if (key.Equals("Theme", StringComparison.OrdinalIgnoreCase)) LightTheme = value.Equals("light", StringComparison.OrdinalIgnoreCase);
             }
         }
@@ -1235,7 +1238,7 @@ namespace DrvInstaller
                                        "MyPackFolder=" + ToIni("MyPackFolder", MyPackFolder, dir),
                                        "ExtractFolder=" + ToIni("ExtractFolder", ExtractFolder, dir), "DeleteExtracted=" + (DeleteExtracted ? "1" : "0"),
                                        "AutoInstall=" + (AutoInstall ? "1" : "0"), "AutoInstallDelay=" + AutoInstallDelay, "RebootAfter=" + RebootAfter, "RebootSilent=" + (RebootSilent ? "1" : "0"),
-                                       "Theme=" + (LightTheme ? "light" : "dark") },
+                                       "Theme=" + (LightTheme ? "light" : "dark"), "Language=" + Language },
                                new UTF8Encoding(false));
         }
 
@@ -1292,7 +1295,7 @@ namespace DrvInstaller
         // Windows' own restart countdown: it warns the signed-in user, and "shutdown /a" cancels it.
         public static int Reboot(int seconds, out string output)
         {
-            return Run("shutdown.exe", string.Format("/r /t {0} /d p:2:3 /c \"drvinst: 드라이버 설치 후 재부팅\"", Math.Max(0, seconds)), out output);
+            return Run("shutdown.exe", string.Format("/r /t {0} /d p:2:3 /c \"{1}\"", Math.Max(0, seconds), Lang.T("drvinst: 드라이버 설치 후 재부팅").Replace('"', '\'')), out output);
         }
 
         public static int CancelReboot() { string o; return Run("shutdown.exe", "/a", out o); }
@@ -2114,6 +2117,9 @@ namespace DrvInstaller
                                         p.Item1, p.Item2.Inf.Path, p.Item2.Install, p.Item2.Reason);
                     return false;
                 }
+
+            string langFail = Lang.SelfTest();
+            if (langFail != null) { msg = "selftest FAIL: " + langFail; return false; }
 
             int img;
             foreach (var c in new[] {

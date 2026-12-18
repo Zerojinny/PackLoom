@@ -287,6 +287,7 @@ driverpack_creator.exe는 따로 `driverpack_creator.ini`만 씁니다(키는 �
 | `RebootAfter` | 초 (-1 = 안 함) | 설치 후 재부팅까지 시간 (drvsetup.exe, drvinst.exe) |
 | `RebootSilent` | 0 / 1 | 1이면 재부팅을 예약한 뒤 결과 창 없이 닫힘 (drvsetup.exe) |
 | `Theme` | dark / light | 창 색 (기본 dark). 드라이버팩 창 오른쪽 위 해/달 단추로 바꾸면 저장됩니다. |
+| `Language` | auto / ko / en / 언어 코드 | 화면 언어. `auto`(기본)는 Windows 표시 언어를 따르고, 그 언어가 없으면 영어입니다. 아래 "화면 언어"를 보세요. |
 | `SdioIndex` | Auto / Same / Folder / Off | SDIO 색인 찾는 곳 |
 | `SdioIndexFolder` | 폴더 | `SdioIndex=Folder`일 때의 위치 |
 | `LastListFolder` | 폴더 | 장치 목록 창이 열리는 폴더 |
@@ -295,6 +296,18 @@ driverpack_creator.exe는 따로 `driverpack_creator.ini`만 씁니다(키는 �
 - 경로에는 **상대 경로**를 써도 됩니다. ini가 있는 폴더 기준으로 풀리므로, 작업 스케줄러나 원격 배포로 실행해도 같은 곳을 가리킵니다.
   GUI가 ini를 다시 저장해도 상대 경로는 그대로 남습니다(USB처럼 드라이브 문자가 바뀌어도 동작).
 - 명령줄 옵션(`/auto`, `/reboot:N`, `/rebootsilent`)이 ini보다 우선합니다.
+
+### 화면 언어
+
+설치 창(drvsetup.exe, driverpack_creator.exe의 설치 창)과 drvsetupxp.exe는 한국어와 영어로 나옵니다.
+
+- 바꾸기: drvsetup.exe는 **설정 › 언어**에서 고릅니다. 다른 프로그램은 ini에 `Language=en`처럼 적습니다. 다음에 실행할 때부터 바뀝니다.
+- 다른 언어 더하기: exe 옆에 `lang` 폴더를 만들고 프로젝트의 `lang\en.txt`를 언어 코드 이름으로 복사해(`lang\ja.txt`, `lang\zh-TW.txt`) `>` 줄을 번역합니다. UTF-8로 저장하세요. 설정의 언어 목록에 바로 나옵니다.
+  - 빠진 문구는 영어로 나옵니다.
+  - `{0}`, `%s`, `%d` 같은 자리 표시가 원문과 다른 문구는 쓰지 않고 영어로 보여 줍니다.
+- 문구 몇 개만 바꾸기: 같은 방법으로 `lang\en.txt`나 `lang\ko.txt`에 바꿀 문구만 적습니다.
+- 장치 종류 이름("디스크 드라이브")은 Windows가 주는 이름이라 Windows 표시 언어로 나옵니다.
+- 아직 한국어로만 나오는 것: 드라이버팩 창, 내 팩 관리, 장치 목록 창, 명령줄의 일부 문구. 로그 속 설치 과정 줄은 언어와 상관없이 원래 영어입니다.
 
 ## 11. 문제 해결
 
@@ -343,7 +356,7 @@ C# 도구에서 합니다. 드라이버를 고르는 기준(SDIO 규칙)은 C# �
   ```
 - 창 옵션: `/auto`(자동 설치 후 항상 닫힘), `/reboot:N`, `/rebootsilent`. 5장과 같습니다(설치 전 기다리는 시간은 없음).
 - 설정: exe 옆의 `drvsetup.ini` 또는 `drvinst.ini`(10장). 쓰는 키는 `Source`, `ExtractFolder`, `DeleteExtracted`, `AutoInstall`,
-  `RebootAfter`, `RebootSilent`입니다. ini를 읽기만 하고 저장하지는 않습니다.
+  `RebootAfter`, `RebootSilent`, `Language`입니다. ini를 읽기만 하고 저장하지는 않습니다.
 
 **C# 판과 다른 점**
 

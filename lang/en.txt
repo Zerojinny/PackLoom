@@ -1,0 +1,431 @@
+# PackLoom texts in English, built into the exes.
+# A line with "<" is the Korean text in the program, the ">" line under it is its translation. Other lines are comments.
+# \n is a line break. Keep {0}, {1} (any order) and %s, %d, %zu (the same order): an entry where they differ is not used.
+# Another language: save this file in a "lang" folder beside the exe as its code (ja.txt, de.txt, zh-TW.txt), in UTF-8,
+# and translate the ">" lines. A text left out is shown in English.
+
+# ---- Buttons and common words
+<설치
+>Install
+<설치 ({0})
+>Install ({0})
+<취소
+>Cancel
+<확인
+>OK
+<예
+>Yes
+<아니요
+>No
+<설정
+>Settings
+<폴더...
+>Folder...
+<파일...
+>File...
+<팩 파일...
+>Pack file...
+<폴더 고르기...
+>Choose folder...
+<찾기
+>Search
+<장치 다시 검색
+>Rescan devices
+<드라이버 찾기
+>Find drivers
+<관리자로 다시 실행
+>Restart as administrator
+<전체 추출 (/all)
+>Extract all (/all)
+<고급 ▸
+>Advanced ▸
+<간단히 ◂
+>Simple ◂
+<로그 ▸
+>Log ▸
+<로그 ▾
+>Log ▾
+<지금 설치
+>Install now
+<재부팅
+>Restart
+<재부팅 취소
+>Cancel restart
+<다크 모드로 바꾸기
+>Switch to dark mode
+<라이트 모드로 바꾸기
+>Switch to light mode
+
+# ---- Window titles
+<PackLoom - 드라이버 설치
+>PackLoom - Install drivers
+<(관리자)
+>(Administrator)
+<PackLoom - 설정
+>PackLoom - Settings
+<PackLoom - 자동 설치
+>PackLoom - Automatic install
+<드라이버 설치
+>Install drivers
+
+# ---- Source and extract folder
+<소스
+>Source
+<풀 폴더
+>Extract to
+<없음
+>None
+<기본
+>Default
+<(기본)
+>(default)
+<· 설치 후 삭제
+>· deleted after install
+<설치 후 삭제
+>Delete after install
+<기본 폴더 쓰기 ({0})
+>Use the default folder ({0})
+<설치할 드라이버를 풀어놓을 폴더 (설치 후 지움)
+>Folder to extract drivers to (deleted after install)
+<설치할 드라이버를 풀어놓을 폴더:
+>Folder to extract drivers to:
+<설치할 드라이버를 풀어놓을 폴더
+>Folder to extract drivers to
+<드라이버를 풀어놓을 폴더:
+>Folder to extract drivers to:
+<(설치 후 삭제)
+>(deleted after install)
+<(설치 후 남겨 둠)
+>(kept after install)
+<드라이버를 풀어놓을 폴더를 만들 수 없습니다
+>Unable to create the folder to extract drivers to
+<드라이버를 풀어놓을 폴더를 만들 수 없습니다:
+>Unable to create the folder to extract drivers to:
+<설정에서 쓸 수 있는 다른 폴더를 고르세요.
+>Choose another folder in Settings.
+<'풀 폴더' 단추로 쓸 수 있는 다른 폴더를 고르세요.
+>Choose another folder with the 'Extract to' button.
+<저장함: 설치 후 삭제 켬
+>Saved: Delete after install is on
+<저장함: 설치 후 삭제 끔
+>Saved: Delete after install is off
+<설정을 저장하지 못했습니다(이번 실행에만 적용):
+>Unable to save the settings (used for this run only):
+<테마를 저장하지 못했습니다(이번 실행에만 적용):
+>Unable to save the theme (used for this run only):
+<설정을 저장했습니다 →
+>Settings saved →
+<설정에서 드라이버 폴더나 팩 파일을 고르세요
+>Choose a driver folder or pack file in Settings
+<드라이버 폴더나 팩 파일을 고르세요 (창에 끌어다 놓아도 됩니다)
+>Choose a driver folder or pack file (or drop one on the window)
+<드라이버 폴더나 드라이버 팩 파일(.zip/.7z/.wim)을 먼저 고르세요.\n창에 끌어다 놓아도 됩니다.\nWIM의 다른 이미지는 경로 뒤에 :2 처럼 번호를 붙입니다.
+>Choose a driver folder or driver pack file (.zip/.7z/.wim) first.\nYou can also drop one on the window.\nFor another image in a WIM, add its number to the path, such as :2.
+<소스 없음
+>No source
+<드라이버(.inf)가 들어 있는 폴더를 고르세요
+>Choose the folder that holds the drivers (.inf)
+<드라이버 팩 파일
+>Driver pack file
+<드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim|모든 파일 (*.*)|*.*
+>Driver packs (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim|All files (*.*)|*.*
+<드라이버 팩 (*.7z;*.zip;*.wim)
+>Driver packs (*.7z;*.zip;*.wim)
+<모든 파일
+>All files
+<드라이버 폴더 (팩 파일이 든 폴더도 됩니다)
+>Driver folder (a folder with pack files also works)
+
+# ---- Device list
+<설치할 장치
+>Needs a driver
+<문제 장치
+>Problem devices
+<드라이버 없음
+>No driver
+<모든 장치
+>All devices
+<장치 이름, 하드웨어 ID
+>Name, hardware ID
+<장치
+>Device
+<상태
+>Status
+<고른 드라이버
+>Selected driver
+<고른 드라이버 (날짜, 버전)
+>Selected driver (date, version)
+<판단
+>Decision
+<하드웨어 ID
+>Hardware ID
+<지금 드라이버
+>Current driver
+<고른 이유
+>Reason
+<선택한 장치
+>Selected device
+<기타 장치
+>Other devices
+<정상
+>OK
+<드라이버 없음 (28)
+>No driver (28)
+<문제 (코드 {0})
+>Problem (code {0})
+<문제 (코드 %u)
+>Problem (code %u)
+<소스에 맞는 드라이버 없음
+>No match in the source
+<설치 권장
+>Install
+<지금 드라이버 유지 권장
+>Keep current driver
+<설치 권장:
+>Recommended:
+<지금 드라이버 유지 권장:
+>Keep current driver:
+<유지
+>Keep
+<{0}개
+>{0}
+<·  드라이버 없음 {0}개
+>·  No driver: {0}
+<Windows에서는 정상이지만 드라이버가 없고, 소스에도 맞는 드라이버가 없는 장치:
+>Devices that work in Windows but have no driver, and none in the source either:
+<... 외 {0}개 (Ctrl+C로 모두 복사)
+>... and {0} more (Ctrl+C copies all)
+<장치를 고르세요
+>Select a device
+<'드라이버 찾기'를 누르면 소스에서 고릅니다
+>Click 'Find drivers' to look in the source
+<디스크는 한꺼번에 체크되지 않습니다. 필요하면 장치를 하나씩 체크하세요.
+>Disks are not selected together with other devices. Select them one by one if needed.
+<체크한 장치 {0}개 (INF {1}개)를 설치합니다.{2}
+>Devices to install: {0} (INFs: {1}).{2}
+<다른 장치는 왼쪽 '모든 장치'에서 고를 수 있습니다.
+>Other devices are under 'All devices' on the left.
+
+# ---- Why a driver was selected
+<디스크는 Windows 드라이버를 유지 (자동으로 고르지 않음)
+>Keep the Windows driver for disks (never selected automatically)
+<장치에 문제가 있어 설치 (코드 {0})
+>Install: the device has a problem (code {0})
+<장치에 문제가 있어 설치 (코드 %u)
+>Install: the device has a problem (code %u)
+<드라이버가 없어 설치
+>Install: no driver yet
+<기본 디스플레이 드라이버만 있어 설치
+>Install: only the basic display driver
+<지금 드라이버를 알 수 없어 유지
+>Keep: the current driver is unknown
+<지금 드라이버가 같거나 더 맞아 유지
+>Keep: the current driver matches as well or better
+<더 맞지만 이 Windows용 서명이 없어 유지
+>Keep: a better match, but not signed for this Windows
+<지금 드라이버보다 더 맞아 설치
+>Install: a better match than the current driver
+
+# ---- Scanning and finding drivers
+<장치 검색 중...
+>Scanning devices...
+<장치를 검색하고 소스를 읽는 중...
+>Scanning devices and reading the source...
+<장치 {0}개, 문제 장치 {1}개.
+>Devices: {0}, with problems: {1}.
+<장치를 검색하지 못했습니다
+>Unable to scan devices
+<창을 닫고 관리자로 다시 실행해 보세요.
+>Close the window and run it again as administrator.
+<'장치 다시 검색'을 누르세요.
+>Click 'Rescan devices'.
+<매칭되는 드라이버 찾는 중...
+>Finding matching drivers...
+<[드라이버 찾기] {0}  (기준: {1})
+>[Find drivers] {0}  (for: {1})
+<[드라이버 찾기]
+>[Find drivers]
+<건너뜀(읽을 수 없는 팩):
+>Skipped (unreadable pack):
+<건너뜀:
+>Skipped:
+<이 소스에 .inf가 없습니다
+>This source has no .inf files
+<이 PC 하드웨어에 맞는 드라이버가 없습니다
+>No drivers match this PC's hardware
+<설치할 INF {0}개 (장치 {1}개), 지금 드라이버 유지 장치 {2}개, 소스에서 맞는 INF {3}개
+>INFs to install: {0} (devices: {1}), devices keeping their driver: {2}, matching INFs in the source: {3}
+<설치 권장 %zu개 장치 (INF %zu개), 유지 %zu개, 소스의 맞는 INF %zu개
+>Devices to install: %zu (INFs: %zu), kept: %zu, matching INFs in the source: %zu
+<, 드라이버 없음 %zu개
+>, no driver: %zu
+<드라이버 없음: {0} (Windows에서는 정상, 소스에도 맞는 드라이버 없음) {1}
+>No driver: {0} (works in Windows, no match in the source) {1}
+<드라이버 없음: %s (Windows에서는 정상, 소스에도 맞는 드라이버 없음) %s
+>No driver: %s (works in Windows, no match in the source) %s
+<. 체크한 장치만 설치합니다.
+>. Only selected devices are installed.
+<드라이버를 찾지 못했습니다
+>Unable to find drivers
+<설정에서 드라이버 소스를 확인하세요.
+>Check the driver source in Settings.
+<드라이버 소스 경로를 확인하고 '드라이버 찾기'를 다시 누르세요.
+>Check the driver source path and click 'Find drivers' again.
+<설정에서 드라이버 소스를 고르면 설치할 장치가 표시됩니다.
+>Choose a driver source in Settings to see the devices that need a driver.
+<'드라이버 찾기'를 누르면 드라이버를 설치할 장치가 표시됩니다.
+>Click 'Find drivers' to see the devices that need a driver.
+<드라이버 폴더나 팩 파일을 고르면 설치할 드라이버를 찾습니다.
+>Choose a driver folder or pack file to find the drivers to install.
+<드라이버 소스를 찾을 수 없습니다
+>Driver source not found
+<지정한 소스가 없습니다.
+>The chosen source does not exist.
+<설정에서 드라이버 소스를 고르세요.
+>Choose a driver source in Settings.
+<폴더... 또는 팩 파일...로 소스를 다시 고르세요.
+>Choose the source again with Folder... or Pack file...
+<소스를 찾을 수 없습니다:
+>Source not found:
+<소스를 찾을 수 없습니다.
+>Source not found.
+<소스가 없습니다:
+>Source not found:
+<드라이버 소스를 지정하지 않았습니다.
+>No driver source was given.
+
+# ---- Administrator rights
+<관리자 권한이 아닙니다. 장치 검색과 드라이버 찾기는 되지만, 설치하려면 '관리자로 다시 실행'을 누르세요.
+>Not running as administrator. You can scan and find drivers, but to install, click 'Restart as administrator'.
+<관리자 권한 요청이 취소되었습니다.
+>The request for administrator rights was canceled.
+<관리자 계정으로 drvsetupxp를 다시 실행하세요.
+>Run drvsetupxp again from an administrator account.
+<드라이버를 설치하려면 관리자 권한이 필요합니다.
+>Installing drivers needs administrator rights.
+<관리자 권한이 없어 설치하지 못했습니다.
+>Not installed: administrator rights are needed.
+<· 관리자 아님: 설치할 수 없습니다
+>· Not an administrator: unable to install
+<주의: 64비트 Windows에서는 x64 빌드로 설치하세요 (32비트 빌드는 드라이버 찾기만 됩니다).
+>Note: on 64-bit Windows, install with the x64 build (the 32-bit build can only find drivers).
+
+# ---- Installing
+<다음 소스의 드라이버를 모두 드라이버 저장소에 넣고 설치합니다(전체 추출).\n\n{0}\n\n계속할까요?
+>All drivers in this source will be added to the driver store and installed (extract all).\n\n{0}\n\nContinue?
+<먼저 드라이버를 찾아 설치할 장치를 확인합니다. 체크를 확인한 뒤 '설치'를 다시 누르세요.
+>Finding drivers first, to see which devices need one. Check the selection, then click 'Install' again.
+<체크한 장치가 없습니다. 설치할 장치를 체크하세요.
+>No devices are selected. Select the devices to install.
+<체크한 장치가 없습니다.
+>No devices are selected.
+<체크한 장치 {0}개에 드라이버(INF {1}개)를 설치합니다.\n\n{2}\n\n계속할까요?
+>Drivers will be installed for the selected devices: {0} (INFs: {1}).\n\n{2}\n\nContinue?
+<체크한 장치 %zu개에 드라이버를 설치합니다. 계속할까요?
+>Drivers will be installed for the selected devices: %zu. Continue?
+<설치 중... (큰 드라이버 팩은 몇 분 걸릴 수 있습니다)
+>Installing... (a large driver pack can take a few minutes)
+<[설치] {0}{1}
+>[Install] {0}{1}
+<(체크한 장치 {0}개, INF {1}개)
+>(selected devices: {0}, INFs: {1})
+<[설치] %s (체크한 장치 %zu개)
+>[Install] %s (selected devices: %zu)
+<작업 중입니다. 그래도 닫을까요?
+>Still working. Close anyway?
+
+# ---- Result
+<설치 결과:
+>Result:
+<완료
+>Done
+<완료 (재부팅 필요)
+>Done (restart needed)
+<실패 또는 일부 실패 (pnputil 종료 코드 {0})
+>Some or all drivers failed (pnputil exit code {0})
+<실패 또는 일부 실패 (코드 %d)
+>Some or all drivers failed (code %d)
+<설치하지 못했습니다
+>Unable to install
+<드라이버 소스 파일과 풀어놓을 폴더의 빈 공간을 확인하고 '설치'를 다시 누르세요.
+>Check the driver source files and the free space of the folder drivers are extracted to, then click 'Install' again.
+<로그의 실패 줄을 보고, 드라이버 소스 파일과 풀어놓을 폴더의 빈 공간을 확인한 뒤 '설치'를 다시 누르세요.
+>See the failed lines in the log, check the driver source files and the free space of the folder drivers are extracted to, then click 'Install' again.
+<풀어놓은 드라이버(남겨 둠):
+>Extracted drivers (kept):
+<풀어놓은 드라이버는 남겨 두었습니다:
+>The extracted drivers were kept:
+
+# ---- Restart
+<재부팅을 예약하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요.
+>Unable to schedule the restart. Restart Windows yourself to finish applying the drivers.
+<재부팅을 예약하지 못했습니다:
+>Unable to schedule the restart:
+<→ {0}초 뒤 재부팅합니다.
+>→ Restarting in {0} s.
+<→ %d초 뒤 재부팅합니다.
+>→ Restarting in %d s.
+<설치 결과: {0}\n\n{1}초 뒤 재부팅합니다. 재부팅하지 않으려면 '재부팅 취소'를 누르세요.
+>Result: {0}\n\nWindows restarts in {1} s. To stop it, click 'Cancel restart'.
+<설치 결과: %s\n\n%d초 뒤 재부팅합니다. 재부팅하지 않으려면 '재부팅 취소'를 누르세요.
+>Result: %s\n\nWindows restarts in %d s. To stop it, click 'Cancel restart'.
+<→ 재부팅을 취소했습니다.
+>→ Restart canceled.
+<→ 재부팅 취소 실패 (이미 시작됨?)
+>→ Unable to cancel the restart (already started?)
+<재부팅을 취소하지 못했습니다. 이미 시작됐을 수 있으니 열려 있는 작업을 바로 저장하세요.
+>Unable to cancel the restart. It may have started already, so save your open work now.
+<drvinst: 드라이버 설치 후 재부팅
+>drvinst: restart after installing drivers
+
+# ---- Automatic install
+<자동 설치: 설치할 드라이버가 없어 끝냅니다.
+>Automatic install: no drivers to install, closing.
+<설치할 드라이버가 없어 끝냅니다.
+>No drivers to install, closing.
+<자동 설치: 관리자 권한이 아니어서 설치하지 않았습니다.
+>Automatic install: not installed, administrator rights are needed.
+<자동 설치를 취소했습니다.
+>Automatic install canceled.
+<자동 설치를 취소했습니다. 체크를 확인하고 '설치'를 누르면 설치합니다.
+>Automatic install canceled. Check the selection and click 'Install' to install.
+<체크한 장치 {0}개에 {1}초 뒤 드라이버를 설치합니다.\n설치하지 않으려면 '취소'를 누르세요.
+>Drivers for the selected devices ({0}) will be installed in {1} s.\nTo stop, click 'Cancel'.
+<[시작] {0:yyyy-MM-dd} {1}, 소스: {2}
+>[Start] {0:yyyy-MM-dd} {1}, source: {2}
+<[시작] %04d-%02d-%02d %s, 소스: %s
+>[Start] %04d-%02d-%02d %s, source: %s
+<[종료] 종료 코드
+>[End] exit code
+<[종료] 종료 코드 %d
+>[End] exit code %d
+<예기치 않은 오류:
+>Unexpected error:
+
+# ---- Settings dialog
+<소스를 비우면 drvsetup.exe 옆의 drivers 폴더, 풀 폴더를 비우면 {0}
+>Empty source: the drivers folder beside drvsetup.exe. Empty 'Extract to': {0}
+<설치 후 풀어놓은 드라이버 삭제
+>Delete extracted drivers after install
+<자동 설치: 시작하면 체크된 장치를 묻지 않고 설치
+>Automatic install: install the selected devices at start without asking
+<설치 전
+>Wait
+<초 동안 취소할 수 있게 기다림 (0 = 바로 설치)
+>seconds before installing, so it can be canceled (0 = no wait)
+<자동 재부팅: 드라이버를 설치하면
+>Automatic restart: after installing drivers, wait
+<초 뒤 재부팅
+>seconds
+<재부팅 알림 창 표시 (재부팅을 취소할 수 있음)
+>Show a restart notice (the restart can be canceled)
+<언어
+>Language
+<자동 (Windows 언어)
+>Automatic (Windows language)
+<자동 설치와 언어는 다음에 drvsetup을 실행할 때부터 적용됩니다.
+>Automatic install and the language apply the next time drvsetup starts.
+<설치 전 기다릴 시간은 0 이상의 초로 적으세요.
+>Enter the wait before installing in seconds, 0 or more.
+<재부팅까지의 시간은 0 이상의 초로 적으세요.
+>Enter the time until the restart in seconds, 0 or more.
