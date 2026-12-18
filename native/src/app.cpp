@@ -494,14 +494,18 @@ static int RunWindow(const vector<wstring>& args)
     InitCommonControlsEx(&icc);
     OleInitialize(nullptr);
     HINSTANCE inst = GetModuleHandleW(nullptr);
-    WNDCLASSW wc = {};
+    WNDCLASSEXW wc = {};
+    wc.cbSize = sizeof wc;
     wc.lpfnWndProc = WndProc;
     wc.hInstance = inst;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
     wc.lpszClassName = L"drvsetupxp";
-    wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-    RegisterClassW(&wc);
+    // ICON 1 from build.cmd's app.rc; a small one of its own so the title bar is not a shrunk 32 px icon.
+    wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
+    wc.hIconSm = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+                                   GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
+    RegisterClassExW(&wc);
     HWND wnd = CreateWindowExW(0, wc.lpszClassName, L"PackLoom - 드라이버 설치", WS_OVERLAPPEDWINDOW,
                                CW_USEDEFAULT, CW_USEDEFAULT, 1100, 700, nullptr, nullptr, inst, nullptr);
     ShowWindow(wnd, SW_SHOWNORMAL);

@@ -55,12 +55,15 @@ set "Z7=%~dp0..\third_party\7zip"
 if /i "%ARCH%"=="x86" set "Z7=%~dp0..\third_party\7zip-x86"
 for %%d in ("%Z7%") do set "Z7=%%~fd"
 set "Z7=%Z7:\=/%"
-(echo 701 RCDATA "%Z7%/7z.exe"& echo 702 RCDATA "%Z7%/7z.dll"& echo 703 RCDATA "%Z7%/License.txt") > "%OUT%\7z.rc"
-rc /fo "%OUT%\7z.res" "%OUT%\7z.rc" >nul || exit /b 1
+rem ICON 1: the PackLoom icon the C# tools use (src\packloom.ico), for Explorer and the window.
+for %%d in ("%~dp0..\src\packloom.ico") do set "ICO=%%~fd"
+set "ICO=%ICO:\=/%"
+(echo 1 ICON "%ICO%"& echo 701 RCDATA "%Z7%/7z.exe"& echo 702 RCDATA "%Z7%/7z.dll"& echo 703 RCDATA "%Z7%/License.txt") > "%OUT%\app.rc"
+rc /fo "%OUT%\app.res" "%OUT%\app.rc" >nul || exit /b 1
 rem _WIN32_WINNT=0x0501: a Vista-only API is a compile error (they are loaded at run time instead).
 cl /nologo /O2 /MT /EHsc /W4 /utf-8 /std:c++14 /D_CRT_SECURE_NO_WARNINGS /D_WIN32_WINNT=0x0501 /DWINVER=0x0501 %XPDEF% ^
-   "%~dp0src\engine.cpp" "%~dp0src\app.cpp" "%OUT%\7z.res" /Fo"%OUT%\\" /Fe"%OUT%\drvsetupxp.exe" ^
+   "%~dp0src\engine.cpp" "%~dp0src\app.cpp" "%OUT%\app.res" /Fo"%OUT%\\" /Fe"%OUT%\drvsetupxp.exe" ^
    /link %SUBSYS% /MANIFEST:EMBED /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /OPT:REF /OPT:ICF || exit /b 1
-del "%OUT%\*.obj" "%OUT%\7z.rc" "%OUT%\7z.res" 2>nul
+del "%OUT%\*.obj" "%OUT%\app.rc" "%OUT%\app.res" 2>nul
 echo Built %OUT%\drvsetupxp.exe
 exit /b 0

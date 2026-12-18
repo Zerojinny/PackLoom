@@ -7,24 +7,27 @@ set REFS=/reference:System.dll /reference:System.Core.dll /reference:System.Mana
 rem 7-Zip (x64, LGPL, see third_party\7zip\License.txt) inside the exe, so .7z/.wim work on PCs without 7-Zip.
 set SEVENZIP=/resource:third_party\7zip\7z.exe,7z.exe /resource:third_party\7zip\7z.dll,7z.dll ^
   /resource:third_party\7zip\License.txt,License.txt
+rem PackLoom icon (tools\make-icon.ps1 draws it): the exe's icon, and a resource the windows load for their title bars.
+set ICON=/win32icon:src\packloom.ico
+set WINICON=%ICON% /resource:src\packloom.ico,packloom.ico
 if not exist bin mkdir bin
 
-"%CSC%" /nologo /codepage:65001 /target:exe /platform:x64 /out:bin\drvinst.exe %REFS% %SEVENZIP% ^
+"%CSC%" /nologo /codepage:65001 /target:exe /platform:x64 /out:bin\drvinst.exe %ICON% %REFS% %SEVENZIP% ^
   src\DriverService.cs src\DriverPack.cs src\MyPacks.cs src\Program.cs
 if errorlevel 1 (echo BUILD FAILED: drvinst.exe & exit /b 1)
 
-"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /out:bin\driverpack_creator.exe %REFS% %SEVENZIP% ^
+"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /out:bin\driverpack_creator.exe %WINICON% %REFS% %SEVENZIP% ^
   /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
   src\DriverService.cs src\DriverPack.cs src\MyPacks.cs src\MainForm.cs src\PackForm.cs src\ListsForm.cs src\MyPacksForm.cs src\Theme.cs src\Workbench.cs
 if errorlevel 1 (echo BUILD FAILED: driverpack_creator.exe & exit /b 1)
 
 rem drvsetup.exe: the same install window without the tools menu (MainForm also holds GuiProgram.Main).
-"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /main:DrvInstaller.SetupProgram /win32manifest:src\drvsetup.manifest /out:bin\drvsetup.exe %REFS% %SEVENZIP% ^
+"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /main:DrvInstaller.SetupProgram /win32manifest:src\drvsetup.manifest /out:bin\drvsetup.exe %WINICON% %REFS% %SEVENZIP% ^
   /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
   src\DriverService.cs src\DriverPack.cs src\MyPacks.cs src\MainForm.cs src\PackForm.cs src\ListsForm.cs src\MyPacksForm.cs src\Theme.cs src\Workbench.cs src\SetupProgram.cs
 if errorlevel 1 (echo BUILD FAILED: drvsetup.exe & exit /b 1)
 
-"%CSC%" /nologo /codepage:65001 /target:exe /platform:anycpu /out:bin\drvcollect.exe %REFS% ^
+"%CSC%" /nologo /codepage:65001 /target:exe /platform:anycpu /out:bin\drvcollect.exe %ICON% %REFS% ^
   src\DriverService.cs src\DriverPack.cs src\MyPacks.cs src\Collect.cs
 if errorlevel 1 (echo BUILD FAILED: drvcollect.exe & exit /b 1)
 

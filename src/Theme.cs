@@ -243,6 +243,13 @@ namespace DrvInstaller
         }
 
         // Colors every control under root by its kind; buttons tagged AccentTag get the accent.
+        // src\packloom.ico, embedded by build.cmd; null when built without it.
+        static readonly Icon AppIcon = LoadIcon();
+        static Icon LoadIcon()
+        {
+            using (var s = typeof(Dark).Assembly.GetManifestResourceStream("packloom.ico")) return s == null ? null : new Icon(s);
+        }
+
         public static void Apply(Control root)
         {
             // BackColor and ForeColor are ambient: set on the form (and the panels set by the
@@ -251,6 +258,7 @@ namespace DrvInstaller
             if (form != null)
             {
                 form.BackColor = Back; form.ForeColor = Text;
+                if (AppIcon != null) form.Icon = AppIcon;
                 if (form.IsHandleCreated) TitleBar(form); else form.HandleCreated += (s, e) => TitleBar((Form)s);
             }
             var strip = root as ToolStrip;
