@@ -95,6 +95,7 @@ namespace DrvInstaller
         bool _autoPreview;         // drvsetup.exe: preview the source once the first scan is done
         internal bool _autoInstall;        // drvsetup.exe: then install the ticked devices without asking
         bool _autoRun;                     // the install now running is that automatic one
+        string _installResult;             // /auto shows no result box: the rescan after it leads its status line with this
         // drvsetup /auto runs unattended: a failure goes to the status line and the log, never a box that waits for a click.
         bool Unattended { get { return _autoInstall || _autoRun; } }
         internal int _rebootAfter = -1;    // drvsetup.exe: restart this many seconds after an install that added a driver
@@ -431,6 +432,8 @@ namespace DrvInstaller
 
         async void Rescan()
         {
+            string installed = _installResult;   // taken once, so a failed scan doesn't leave it for a later one
+            _installResult = null;
             SetBusy(true, "장치 검색 중...");
             try
             {
@@ -440,7 +443,8 @@ namespace DrvInstaller
                 _previewedSource = null;
                 FillDevices();
                 int problems = _scan.Count(d => d.HasProblem);
-                SetBusy(false, string.Format("장치 {0}개, 문제 장치 {1}개. '미리보기'를 누르면 드라이버를 설치할 장치가 표시됩니다.", _scan.Count, problems));
+                SetBusy(false, (installed != null ? "설치 결과: " + installed + " · " : "")
+                               + string.Format("장치 {0}개, 문제 장치 {1}개. '미리보기'를 누르면 드라이버를 설치할 장치가 표시됩니다.", _scan.Count, problems));
                 if (_autoPreview)
                 {
                     _autoPreview = false;   // only at start, not after each install's rescan
@@ -578,8 +582,10 @@ namespace DrvInstaller
                 if (ScheduleReboot(result)) return;
                 result += "\n\n재부팅을 예약하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요.";
             }
-            // The rescan below rewrites the status line, and drvsetup.exe has no log: say it here.
-            Dark.Message(this, "설치 결과: " + result + (kept.Length > 0 ? "\n\n풀어놓은 드라이버는 남겨 두었습니다:\n" + kept : ""), "드라이버 설치",
+            // The rescan below rewrites the status line, and drvsetup.exe has no log: say it here,
+            // or, unattended (/auto), at the head of the rescan's status line instead of a box that waits for a click.
+            if (Unattended) _installResult = result.Replace("\n\n", " ");
+            else Dark.Message(this, "설치 결과: " + result + (kept.Length > 0 ? "\n\n풀어놓은 드라이버는 남겨 두었습니다:\n" + kept : ""), "드라이버 설치",
                          MessageBoxButtons.OK, rc == 0 || rc == 3010 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
             Rescan(); // show which problem devices got fixed
         }
