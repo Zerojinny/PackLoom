@@ -429,3 +429,724 @@
 >Enter the wait before installing in seconds, 0 or more.
 <재부팅까지의 시간은 0 이상의 초로 적으세요.
 >Enter the time until the restart in seconds, 0 or more.
+
+# ==== Driver pack window ====
+# The top bar is one row: keep its button names short.
+<PackLoom - 드라이버팩 만들기
+>PackLoom - Create driver pack
+<도구
+>Tools
+<언어는 프로그램을 다시 실행하면 바뀝니다.
+>The language changes the next time the program starts.
+<설치 창
+>Install
+<이 PC에 드라이버를 설치하는 창을 엽니다.
+>Opens the window that installs drivers on this PC.
+<불러오기
+>Load
+<소스의 드라이버를 모두 읽고, 그 목록을 저장해 다음 실행 때 바로 엽니다.
+>Reads all drivers in the source and saves the list, so the next start opens it at once.
+<드라이버 폴더 (안의 .zip/.7z/.wim 포함)
+>Driver folder (with the .zip/.7z/.wim files in it)
+<드라이버 팩
+>Driver pack
+<드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim
+>Driver packs (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim
+<드라이버 폴더나 팩 파일(.zip/.7z/.wim)을 고르세요.
+>Choose a driver folder or pack file (.zip/.7z/.wim).
+<저장한 목록 여는 중...
+>Opening the saved list...
+<INF 목록 읽는 중...
+>Reading INFs...
+<: 저장한 목록이 없거나 그 뒤 소스가 바뀌었습니다. '불러오기'를 누르면 읽습니다.
+>: no saved list, or the source changed since. Click 'Load' to read it.
+<목록을 저장하지 못했습니다(다음 실행 때 다시 읽어야 함):
+>Unable to save the list (it must be read again next time):
+<읽지 못한 팩이 있어 목록을 저장하지 않았습니다.
+>The list was not saved because some packs could not be read.
+<{0}: INF {1}개{2}
+>{0}: INFs: {1}{2}
+<{0}: INF {1}개
+>{0}: INFs: {1}
+<(저장한 목록, 다시 읽으려면 '불러오기')
+>(saved list; click 'Load' to read it again)
+<목록을 읽지 못했습니다:
+>Unable to read the list:
+<먼저 드라이버 목록을 읽으세요.
+>Load the drivers first.
+
+# ---- PC device lists and how drivers are picked
+<이 PC 장치 목록 저장...
+>Save this PC's device list...
+<PC 목록 폴더로 고르기...
+>Pick for a folder of PC lists...
+<PC 목록 파일로 고르기...
+>Pick for PC list files...
+<장치 목록 관리...
+>Manage device lists...
+<PC 장치 지우기
+>Clear PC devices
+<고르는 방식:
+>Pick:
+<장치별 최적 1개
+>Best one per device
+<설치된 버전 (없으면 최적)
+>Installed version (or the best)
+<같은 장치용 전부
+>All matches
+<최적 1개
+>Best one
+<설치된 버전
+>Installed
+<PC 장치 목록(*{0}) 폴더
+>Folder of PC device lists (*{0})
+<PC 장치 목록 (여러 개 고를 수 있음)
+>PC device lists (you can choose several)
+<장치 목록 (*{0})|*{0}
+>Device lists (*{0})|*{0}
+<장치 목록 파일(*{0})이 없습니다.
+>No device list files (*{0}) here.
+<PC 장치에 맞는 드라이버 찾는 중...
+>Finding drivers for the PC devices...
+<목록 {0}개 ({1}): INF {2}개 선택, 그중 새로 {3}개
+>Lists: {0} ({1}), INFs picked: {2}, newly selected: {3}
+<PC 목록으로 고르지 못했습니다:
+>Unable to pick from the PC lists:
+<PC 장치 목록을 지웠습니다 (체크한 드라이버는 그대로).
+>PC device lists cleared (the selected drivers stay).
+<드라이버 목록을 읽으면 PC 장치 목록 {0}개로 고릅니다.
+>Drivers will be picked for the PC device lists ({0}) once the source is loaded.
+<PC 목록(.drvlist)으로 고르면 장치마다 고른 INF와 이유가 나옵니다.
+>Pick with PC lists (.drvlist) to see the INF chosen for each device and why.
+<{0}대 · 사양 {1}종
+>{0} · models: {1}
+<PC {0}대 · 장치 {1} · 찾음 {2} · 없음 {3}
+>PCs: {0} · devices: {1} · found: {2} · missing: {3}
+<이 PC 장치 목록 저장
+>Save this PC's device list
+<장치 목록 저장 중...
+>Saving the device list...
+<장치 목록 저장: {0} ({1}), OEM 드라이버·드라이버 없는 장치 {2}개 -> {3}
+>Device list saved: {0} ({1}), devices with an OEM driver or none: {2} -> {3}
+<장치 목록을 저장하지 못했습니다:
+>Unable to save the device list:
+
+# ---- Filters, views and lists
+<장치 종류
+>Device class
+<장치 종류 / 장치
+>Class / device
+<PC에 없는 장치 종류 숨기기
+>Hide classes the PCs lack
+<+ 조건
+>+ Filter
+<+ 조건 ({0})
+>+ Filter ({0})
+<조건 지우기
+>Clear filters
+<{0} {1} 조건 지우기
+>Clear filter {0} {1}
+<아키텍처
+>Architecture
+<제공자
+>Provider
+<장치, INF, 제공자
+>Device, INF, provider
+<PC 장치
+>PC devices
+<PC 장치 ({0})
+>PC devices ({0})
+<모든 INF
+>All INFs
+<모든 INF ({0:N0})
+>All INFs ({0:N0})
+<보기
+>View
+<모두 펼치기
+>Expand all
+<모두 접기
+>Collapse all
+<보이는 것 모두 선택
+>Select all shown
+<보이는 것 모두 해제
+>Clear all shown
+<전체
+>All
+<버전
+>Version
+<날짜
+>Date
+<대상
+>Target
+<(없음)
+>(none)
+<미지정
+>Not specified
+<무효(NT
+>invalid (NT
+<{0} 외 {1}개
+>{0} and {1} more
+<직접 바꿈
+>Changed
+<자동으로 고르지 않음
+>Not picked automatically
+<장치 {0}개 중 {1}개 선택
+>Devices: {0}, selected: {1}
+<INF {0:N0}개 중 {1:N0}개 선택
+>INFs: {0:N0}, selected: {1:N0}
+<INF {0:N0}개 선택{1}
+>INFs selected: {0:N0}{1}
+<(안 보이는 것 {0:N0}개 포함)
+>(not shown: {0:N0})
+
+# ---- Right panel: candidates and why
+<후보 INF · {0}개
+>Candidate INFs · {0}
+<추천
+>Best
+<{0}순위
+>No. {0}
+<날짜 없음
+>no date
+<· 호환 ID
+>· compatible ID
+<· 이 Windows용 아님
+>· not for this Windows
+<고름:
+>Chosen:
+<후보:
+>Candidate:
+<PC 장치를 고르면 후보 INF가 여기에 나옵니다.
+>Select a PC device to see its candidate INFs here.
+<소스에 이 장치에 맞는 INF가 없습니다.
+>The source has no INF for this device.
+<디스크는 Windows 기본 드라이버로 동작하므로 자동으로 고르지 않습니다.
+>Disks work with the Windows driver, so none is picked automatically.
+<후보를 누르면 그 INF로 바꿉니다.
+>Click a candidate to use that INF.
+<후보 {0}개 중 {1}순위입니다.
+>Candidates: {0}. This one is no. {1}.
+<후보 {0}개 중 1순위입니다.
+>Candidates: {0}. This one is the best.
+<직접 고른 후보입니다.
+>You chose this candidate.
+<이 PC에 설치된 버전과 같아서 골랐습니다.
+>Picked because this PC has the same version installed.
+<하드웨어 ID {0}가 정확히 맞습니다.
+>Hardware ID {0} matches exactly.
+<호환 ID {0}만 맞습니다.
+>Only compatible ID {0} matches.
+<카탈로그가 이 Windows용이 아닙니다.
+>Its catalog is not for this Windows.
+<대상: {0} · 이 장치가 있는 PC {1}대
+>Target: {0} · PCs with this device: {1}
+<선택한 INF
+>Selected INF
+<목록에서 INF를 고르세요.
+>Select an INF in the list.
+<자세히
+>Details
+<장치: {0}\r\n종류: {1}\r\nOS: {2}\r\n아키텍처: {3}
+>Device: {0}\r\nClass: {1}\r\nOS: {2}\r\nArchitecture: {3}
+<PC 장치 {0}개가 이 INF를 고름
+>PC devices using this INF: {0}
+<체크됨
+>Selected
+<체크 안 됨
+>Not selected
+<팩 안 경로
+>Path in the pack
+<폴더 열기
+>Open folder
+<INF 보기
+>View INF
+
+# ---- Making packs
+<형식
+>Format
+<(작게, 권장)
+>(small, recommended)
+<(호환 좋음, 비슷한 드라이버가 많으면 몇 배 커짐)
+>(widely supported, several times larger with many similar drivers)
+<(압축 안 함)
+>(not compressed)
+<한 파일로
+>One file
+<장치 종류별로 나눠서
+>Split by device class
+<원본 팩별로 나눠서
+>Split by source pack
+<팩 만들기
+>Create pack
+<드라이버를 하나 이상 체크하세요.
+>Select at least one driver.
+<만들 드라이버팩
+>Driver pack to create
+<만들 드라이버팩 (이름 뒤에 _<장치 종류/팩 이름>이 붙습니다)
+>Driver packs to create (_<device class/pack name> is added to the name)
+<드라이버 팩 (*{0})|*{0}
+>Driver packs (*{0})|*{0}
+<이미 있는 파일 {0}개를 덮어씁니다:\n{1}
+>Existing files will be replaced ({0}):\n{1}
+<드라이버팩 만드는 중...
+>Creating the driver pack...
+<실패:
+>Failed:
+<드라이버팩 {0}개 중 {1}개 만듦
+>Driver packs: {0}, created: {1}
+<예전 팩 {0}개는 이번에 만들지 않았습니다(새 판에서 원본 팩 이름이 바뀜 등). 지울까요?\n\n{1}{2}
+>Old packs not created this time: {0} (for example, a source pack has a new name). Delete them?\n\n{1}{2}
+<예전 팩 {0}개를 남겨 둠
+>Old packs kept: {0}
+<지움:
+>Deleted:
+<지우지 못함:
+>Unable to delete:
+<다시 만들기: 체크를 살펴본 뒤 '팩 만들기'를 누르면 {0}로 저장을 권합니다.
+>Rebuild: check the selection, then click 'Create pack'. The suggested name is {0}.
+<다시 만들기: 팩 {0}개 한 벌. 체크를 살펴본 뒤 '팩 만들기'를 누르면 {1}_<{2}>로 나눠 만듭니다.
+>Rebuild: a set of packs ({0}). Check the selection, then click 'Create pack' to create them as {1}_<{2}>.
+<원본 팩
+>source pack
+<폴더의 INF {0}개
+>INFs in folders: {0}
+<{0}: INF {1}개 ({2:0.0}초)
+>{0}: INFs: {1} ({2:0.0} s)
+<저장:
+>Saved:
+<만듦: {0} ({1:N0} KB, 압축 {2:0.0}초)
+>Created: {0} ({1:N0} KB, compressed in {2:0.0} s)
+
+# ---- Saved driver lists (.drvsel)
+<고른 INF
+>INF lists
+<체크한 INF 저장...
+>Save selected INFs...
+<저장한 것 열기
+>Open saved
+<(저장한 목록 없음)
+>(no saved lists)
+<저장 폴더 열기 (이름 바꾸기·지우기)
+>Open the save folder (to rename or delete)
+<파일로 내보내기...
+>Export to file...
+<파일에서 가져오기...
+>Import from file...
+<여러 개 합치기...
+>Merge several...
+<체크한 드라이버가 없습니다. 목록에 넣을 INF를 먼저 체크하세요.
+>No drivers are selected. Select the INFs for the list first.
+<드라이버 목록 저장
+>Save driver list
+<체크한 INF {0}개를 저장할 이름:
+>Name for the selected INFs ({0}):
+<이름에 쓸 수 없는 글자가 있습니다:
+>The name has characters that can't be used:
+<'{0}' 목록이 이미 있습니다. 바꿀까요?
+>The list '{0}' already exists. Replace it?
+<드라이버 목록 내보내기
+>Export driver list
+<드라이버 목록
+>Driver list
+<드라이버 목록 (*{0})|*{0}
+>Driver lists (*{0})|*{0}
+<드라이버 목록 저장: INF {0}개 -> {1}
+>Driver list saved: INFs: {0} -> {1}
+<드라이버 목록을 저장하지 못했습니다:
+>Unable to save the driver list:
+<드라이버 목록 가져오기
+>Import driver list
+<병합할 드라이버 목록 (2개 이상)
+>Driver lists to merge (2 or more)
+<병합할 목록을 2개 이상 고르세요 (Ctrl 또는 Shift+클릭).
+>Choose 2 or more lists to merge (Ctrl or Shift+click).
+<드라이버 목록을 병합하지 못했습니다:
+>Unable to merge the driver lists:
+<목록들의 소스가 다릅니다:
+>The lists have different sources:
+<첫 소스로 병합할까요?
+>Merge with the first source?
+<드라이버 목록 병합
+>Merge driver lists
+<목록 {0}개, INF {1}개를 저장할 이름:
+>Name for the merged list (lists: {0}, INFs: {1}):
+<병합
+>Merged
+<드라이버 목록 병합: {0} -> INF {1}개, {2}
+>Driver lists merged: {0} -> INFs: {1}, {2}
+<드라이버 목록을 읽지 못했습니다
+>Unable to read the driver list
+<드라이버 선택 목록 파일이 아닙니다
+>Not a driver list file
+<목록의 소스({0})와 경로만 다른 같은 소스로 봅니다: INF가 모두 지금 소스에 있음
+>Taken as the list's source ({0}) at another path: all INFs are in the current source
+<목록의 소스({0})와 폴더 한 단계 다른 같은 소스로 봅니다: INF가 모두 지금 소스에 있음
+>Taken as the list's source ({0}), one folder level apart: all INFs are in the current source
+<목록의 소스({0})와 지금 소스는 경로만 다른 같은 소스입니다.
+>The list's source ({0}) is the current source at another path.
+<이 목록은 다른 소스에서 만들었습니다:\n{0}\n\n그 소스를 읽고 체크할까요? (취소: 지금 소스에 체크)
+>This list was made from another source:\n{0}\n\nLoad that source and select there? (Cancel: select in the current source)
+<소스에 INF가 없어 드라이버 목록을 체크하지 못했습니다.
+>The source has no INFs, so the driver list was not applied.
+<드라이버 목록을 쓰려면 먼저 소스를 고르세요.
+>Choose a source first to use a driver list.
+<지금 체크한 INF {0}개를 '{1}' 목록(INF {2}개)으로 바꿉니다.
+>The current selection (INFs: {0}) will be replaced by the list '{1}' (INFs: {2}).
+<드라이버 목록 {0}: INF {1}개 중 {2}개 체크{3}
+>Driver list {0}: INFs: {1}, selected: {2}{3}
+<, 이 소스에 없는 INF {0}개: {1}
+>, INFs not in this source: {0}: {1}
+
+# ---- Merging packs
+<드라이버팩 합치기...
+>Merge driver packs...
+<드라이버 폴더 합치기...
+>Merge driver folders...
+<병합할 드라이버팩 (2개 이상)
+>Driver packs to merge (2 or more)
+<드라이버 팩 (*.7z;*.zip;*.wim)|*.7z;*.zip;*.wim
+>Driver packs (*.7z;*.zip;*.wim)|*.7z;*.zip;*.wim
+<병합할 팩을 2개 이상 고르세요 (Ctrl 또는 Shift+클릭).
+>Choose 2 or more packs to merge (Ctrl or Shift+click).
+<병합할 드라이버 폴더 (2개 이상, Ctrl 또는 Shift+클릭)
+>Driver folders to merge (2 or more, Ctrl or Shift+click)
+<병합할 폴더를 2개 이상 고르세요 (Ctrl 또는 Shift+클릭).
+>Choose 2 or more folders to merge (Ctrl or Shift+click).
+<드라이버팩 병합
+>Merge driver packs
+<병합한 드라이버팩 저장
+>Save the merged driver pack
+<7z (권장)|*.7z|zip|*.zip|wim|*.wim
+>7z (recommended)|*.7z|zip|*.zip|wim|*.wim
+<병합할 팩과 다른 파일 이름으로 저장하세요.
+>Use a file name other than those of the packs to merge.
+<드라이버팩 병합 중... (팩을 모두 풀어야 해서 오래 걸릴 수 있습니다)
+>Merging driver packs... (all packs are extracted, so this can take a while)
+<[드라이버팩 병합] {0} -> {1}
+>[Merge driver packs] {0} -> {1}
+<드라이버팩을 병합하지 못했습니다:
+>Unable to merge the driver packs:
+<{0}: 드라이버 폴더 {1}개 중 새로 {2}개, 같아서 건너뜀 {3}개, 경로가 겹쳐 ~N으로 {4}개
+>{0}: driver folders: {1}, new: {2}, skipped as the same: {3}, renamed to ~N for a path clash: {4}
+
+# ---- Indexes
+<색인 만들기...
+>Create indexes...
+<SDIO 색인 위치...
+>SDIO index location...
+<PackLoom - 색인 만들기
+>PackLoom - Create indexes
+<색인 만들기
+>Create indexes
+<색인 만들기:
+>Creating indexes:
+<색인 만드는 중...
+>Creating indexes...
+<색인 만들기 완료
+>Indexes created
+<색인 만들기 완료 (팩 {0}개 실패, 위 로그 참고)
+>Indexes created (packs that failed: {0}, see the log above)
+<색인 만들기 실패:
+>Unable to create indexes:
+<색인할 드라이버 폴더 (안의 .zip/.7z/.wim 모두)
+>Driver folder to index (all .zip/.7z/.wim files in it)
+<색인할 드라이버 팩
+>Driver pack to index
+<색인을 저장할 폴더
+>Folder to save the indexes in
+<만들기
+>Create
+<색인할 소스:
+>Source to index:
+<저장할 폴더:
+>Save in:
+<팩 파일마다 <이름>.drvidx를 저장합니다. 이미 있는 최신 색인은 건너뛰고, SDIO 색인(indexes\\*.bin)이 있으면 그것을 바탕으로 만듭니다.
+>Saves <name>.drvidx for each pack file. Indexes that are up to date are skipped, and SDIO indexes (indexes\\*.bin) are used as a base when present.
+<색인할 폴더나 팩 파일, 저장할 폴더를 고르세요.
+>Choose a folder or pack file to index, and a folder to save in.
+<PackLoom - SDIO 색인 위치
+>PackLoom - SDIO index location
+<SDIO 색인 위치
+>SDIO index location
+<자동: 팩 폴더의 indexes\\, 없으면 상위 폴더의 indexes\\ (SDIO 기본 구조)
+>Automatic: indexes\\ in the pack folder, or its parent (SDIO layout)
+<팩과 같은 폴더의 indexes\\ 에서만 찾기
+>Only indexes\\ in the pack's own folder
+<지정한 폴더에서 찾기:
+>In this folder:
+<SDIO 색인 사용 안 함 (팩을 직접 읽음)
+>Do not use SDIO indexes (read the packs themselves)
+<SDIO 색인(*.bin)이 있는 폴더
+>Folder with the SDIO indexes (*.bin)
+<SDIO 색인 폴더가 없습니다:
+>The SDIO index folder does not exist:
+<설정 저장: SDIO 색인 위치 =
+>Settings saved: SDIO index location =
+
+# ==== My packs ====
+<내 팩 관리...
+>My packs...
+<PackLoom - 내 팩 관리
+>PackLoom - My packs
+<폴더
+>Folder
+<내가 만든 드라이버팩이 있는 폴더
+>Folder with the driver packs you made
+<고르기...
+>Choose...
+<새로 고침
+>Refresh
+<+ 기록 만들기
+>+ Create record
+<기록(drvpack.txt)이 없는 팩에 팩 안의 INF로 기록을 만들어 넣습니다.
+>Adds a record (drvpack.txt), made from the INFs in the pack, to packs without one.
+<다크/라이트 모드 바꾸기
+>Switch between dark and light mode
+<팩, 장치, INF
+>Pack, device, INF
+<보기:
+>View:
+<새 버전
+>New version
+<새 버전 {0}
+>New: {0}
+<같음
+>Same
+<소스에 없음
+>Not in source
+<일부 없음
+>Partly missing
+<같음 · 경로 바뀜
+>Same · path changed
+<같음 (소스 경로 바뀜)
+>Same (source path changed)
+<새 버전 (INF {0}개로 나뉨)
+>New version (split into INFs: {0})
+<, ID {0}개는 소스에 없음
+>, IDs not in the source: {0}
+<팩에서 찾지 못함
+>Not found in the pack
+<지금 버전
+>Current version
+<비교할 소스
+>Compare with
+<비교할 드라이버 소스 (새 SDIO drivers 폴더 등)
+>Driver source to compare with (such as a new SDIO drivers folder)
+<비교할 드라이버 팩
+>Driver pack to compare with
+<만든 소스
+>Made from
+<만든 소스로
+>Use its own source
+<새 버전 확인
+>Check for new versions
+<선택한 팩
+>Selected pack
+<새 버전은 같은 하드웨어 ID를 같은 Windows에서 지원하는 드라이버만 고릅니다. 소스에 없는 INF는 다시 만들면 빠집니다.
+>A new version must support the same hardware IDs on the same Windows. INFs not in the source are left out of a rebuilt pack.
+<다시 만들기
+>Rebuild
+<(소스 없음)
+>(no source)
+<팩의 기록을 읽는 중...
+>Reading the pack records...
+<팩을 읽지 못했습니다:
+>Unable to read the packs:
+<읽지 못함:
+>Unable to read:
+<{0}: 내 팩 {1}개
+>{0}: my packs: {1}
+<기록이 있는 팩 · {1}개 중 {0}개
+>Packs with a record · {0} of {1}
+<기록이 있는 팩 · {0}개
+>Packs with a record · {0}
+<만든 날 모름
+>date unknown
+<· PC 목록
+>· PC lists
+<PC 목록
+>PC list
+<소스에 이 드라이버가 없습니다
+>This driver is not in the source
+<다시 만들 때 쓸 소스 INF:
+>Source INFs a rebuild would use:
+<폴더를 고르세요
+>Choose a folder
+<팩을 고르세요
+>Select a pack
+<INF {0}개
+>INFs: {0}
+<INF {0}개 중 {1}개 표시
+>INFs: {0}, shown: {1}
+<{0} · INF {1}개 · {2}{3}
+>{0} · INFs: {1} · {2}{3}
+<PC 목록 {0}개 · {1}로 고름 (INF {2}개)
+>PC lists: {0} · picked: {1} (INFs: {2})
+<'{0}' 한 벌 {1}개 중 하나 ({2}로 나눔)
+>One of the set '{0}' (packs: {1}, split {2})
+<장치 종류별
+>by device class
+<원본 팩별
+>by source pack
+<(모름: 나중에 만든 기록)
+>(unknown: the record was added later)
+<'새 버전 확인'을 누르면 비교할 소스에서 더 새 드라이버를 찾습니다.
+>Click 'Check for new versions' to look for newer drivers in the source.
+<{0} 기준 · 새 버전 {1} · 같음 {2} · 없음 {3}
+>Against {0} · new: {1} · same: {2} · missing: {3}
+<{0:HH:mm} 확인
+>Checked {0:HH:mm}
+<비교할 소스가 없습니다:
+>The source to compare with does not exist:
+<소스와 비교하는 중... (소스를 처음 읽으면 오래 걸릴 수 있습니다)
+>Comparing with the source... (reading a source for the first time can take a while)
+<비교하지 못했습니다:
+>Unable to compare:
+<: 비교하지 못했습니다:
+>: unable to compare:
+<먼저 '새 버전 확인'으로 소스와 비교하세요.
+>Click 'Check for new versions' first to compare with the source.
+<이 팩은 '{0}'으로 {1}로 나눠 만든 팩 {2}개 중 하나입니다.\n한 벌을 통째로 다시 고른 뒤 같은 방식으로 나눠 만듭니다.\n\n{3}{4}
+>This pack is one of the set '{0}', split {1} (packs: {2}).\nThe whole set is picked again and split the same way.\n\n{3}{4}
+<한 벌의 다른 팩을 소스와 비교하는 중:
+>Comparing the set's other packs with the source:
+<INF {0}개는 이 소스에 없어서 다시 만든 팩에서 빠집니다.\n(일부 ID만 없는 것은 남은 ID로 만듭니다)\n\n계속할까요?
+>INFs not in this source, left out of the rebuilt pack: {0}.\n(Those missing only some IDs are kept for the other IDs.)\n\nContinue?
+<다시 만들 목록을 만들지 못했습니다:
+>Unable to prepare the rebuild list:
+<다시 만들기{0}: {1}{2}
+>Rebuild{0}: {1}{2}
+<(팩 {0}개 한 벌, {1})
+>(a set of packs: {0}, {1})
+<PC 목록 {0}개로 새 소스에서 다시 고르고,
+>picking again from the new source for the PC lists ({0});
+<손으로 고른 INF는 새 버전 확인 결과로 {0}개를 체크합니다
+>INFs selected by hand, taken from the version check: {0}
+<기록을 만들 드라이버팩
+>Driver packs to add a record to
+<드라이버 팩 (*.7z;*.zip)|*.7z;*.zip
+>Driver packs (*.7z;*.zip)|*.7z;*.zip
+<팩을 만든 소스에서 각 INF의 원래 경로를 찾습니다.\n\n소스: {0}\n\n[예] 이 소스로 찾기   [아니요] 소스 없이 만들기\n(다른 소스는 취소하고 오른쪽 '비교할 소스'를 바꾸세요)
+>The original path of each INF is looked up in the source the pack was made from.\n\nSource: {0}\n\n[Yes] Look in this source   [No] Continue without a source\n(For another source, cancel and change 'Compare with' on the right.)
+<팩에 기록을 넣는 중...
+>Adding records to the packs...
+<기록을 만들었습니다: {0} (INF {1}개)
+>Record created: {0} (INFs: {1})
+<: 기록을 만들지 못했습니다:
+>: unable to create the record:
+<(.wim에는 내 팩 기록을 넣지 않습니다: 내 팩 관리에 나오지 않음)
+>(no record is added to a .wim, so it does not show in My packs)
+<.7z나 .zip 팩에만 기록을 넣을 수 있습니다
+>A record can be added only to a .7z or .zip pack
+<이미 기록이 있습니다
+>It already has a record
+<소스 안의 팩입니다 (원본 팩은 바꾸지 않습니다)
+>The pack is in the source (source packs are never changed)
+<팩에 INF가 없습니다
+>The pack has no INFs
+<소스를 읽지 못함:
+>Unable to read in the source:
+<{0}: INF {1}개 중 {2}개를 소스에서 찾음{3}
+>{0}: INFs: {1}, found in the source: {2}{3}
+<(나머지는 새 버전 확인 때 하드웨어 ID로 찾습니다)
+>(the rest are found by hardware ID when checking for new versions)
+<팩 INF {0}개, 소스 INF {1}개
+>INFs in the pack: {0}, in the source: {1}
+<만든 소스와 폴더 한 단계 다른 같은 소스로 봅니다: 경로를 맞춰 찾음
+>Taken as the source it was made from, one folder level apart: paths adjusted
+
+# ==== Device lists ====
+<PackLoom - 저장한 장치 목록 관리
+>PackLoom - Saved device lists
+<장치 목록
+>Device lists
+<파일
+>File
+<목록 파일 (여럿 고르기: Ctrl, Shift)
+>List files (Ctrl or Shift selects several)
+<선택한 목록
+>Selected list
+<파일 위치
+>File location
+<로그
+>Log
+<선택한 목록으로 드라이버팩 고르기
+>Pick drivers for the selected lists
+<합쳐 저장
+>Merge and save
+<이름 바꾸기 (F2)
+>Rename (F2)
+<삭제
+>Delete
+<쓸 수 없는 이름입니다:
+>This name can't be used:
+<이름을 바꾸지 못함
+>Unable to rename
+<이름 바꿈: {0} -> {1}
+>Renamed: {0} -> {1}
+<폴더가 없습니다:
+>The folder does not exist:
+<읽지 못함
+>Unable to read
+<(읽지 못함)
+>(unreadable)
+<{0}대: {1}
+>{0}: {1}
+<{0}: 목록 {1}개
+>{0}: lists: {1}
+<{0}의 장치
+>Devices of {0}
+<목록 {0}개의 장치
+>Devices of the selected lists ({0})
+<왼쪽에서 목록을 고르세요
+>Select a list on the left
+<목록 {0}개, 선택 {1}개
+>Lists: {0}, selected: {1}
+<목록을 고르세요
+>Select a list
+<목록 {0}개
+>Lists: {0}
+<PC {0}대: {1}
+>PCs: {0}: {1}
+<Windows {0}\n사양 키 {1}\n장치 {2}개\n수정 {3:yyyy-MM-dd HH:mm}
+>Windows {0}\nModel key {1}\nDevices: {2}\nChanged {3:yyyy-MM-dd HH:mm}
+<장치 {0}개 (목록마다 따로 셈)
+>Devices: {0} (counted per list)
+<읽지 못한 목록입니다
+>This list could not be read
+<장치 목록 {0}개를 삭제할까요?\r\n\r\n{1}
+>Delete these device lists ({0})?\r\n\r\n{1}
+<삭제:
+>Deleted:
+<삭제하지 못함
+>Unable to delete
+<합칠 목록을 고르세요.
+>Select the lists to merge.
+<목록 {0}개를 합쳐 {1}에 저장했습니다.
+>Merged lists: {0}, saved in {1}.
+<합치지 못했습니다:
+>Unable to merge:
+<드라이버를 고를 목록을 고르세요.
+>Select the lists to pick drivers for.
+<드라이버 INF
+>Driver INF
+<오류
+>Error
+<(종류 정보 없는 목록은 ID로 추정)
+>(lists without class data: guessed from IDs)
+<: drvinst 장치 목록이 아닙니다
+>: not a drvinst device list
+<건너뜀
+>Skipped
+<{0}: PC {1}대, 장치 {2}개
+>{0}: PCs: {1}, devices: {2}
+<PC {0}대, 하드웨어 사양 {1}종: {2}
+>PCs: {0}, hardware models: {1}: {2}
+<{0} {1}대({2})
+>{0} x{1} ({2})
+<사양 정보 없음
+>no model data
+<{0} (PC {1}대): 서로 다른 장치 {2}개 중 {3}개 찾음{4}
+>{0} (PCs: {1}): distinct devices: {2}, found: {3}{4}
+<, 없음:
+>, missing:

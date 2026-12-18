@@ -18,6 +18,9 @@ namespace DrvInstaller
 
         static string Dir { get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "lang"); } }
 
+        // The texts as the code has them, whatever the ini and Windows say.
+        public static void Korean() { lock (Gate) _texts = new Dictionary<string, string>(); }
+
         // White space around the text is the layout's, not the translator's: it is kept as the code has it.
         public static string T(string ko)
         {

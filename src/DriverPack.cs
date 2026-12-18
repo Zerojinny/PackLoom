@@ -72,7 +72,7 @@ namespace DrvInstaller
         public static List<string> LoadSelection(string file, out string source)
         {
             var lines = File.ReadAllLines(file, Encoding.UTF8);
-            if (lines.Length == 0 || lines[0] != SelectionHeader) throw new InvalidDataException("드라이버 선택 목록 파일이 아닙니다");
+            if (lines.Length == 0 || lines[0] != SelectionHeader) throw new InvalidDataException(Lang.T("드라이버 선택 목록 파일이 아닙니다"));
             int start = lines.Length > 1 && lines[1].StartsWith("source=", StringComparison.Ordinal) ? 2 : 1;
             source = start == 2 ? lines[1].Substring(7) : "";
             return lines.Skip(start).Where(l => l.Trim().Length > 0).ToList();
@@ -150,7 +150,7 @@ namespace DrvInstaller
             {
                 string head = sr.ReadLine();
                 var h = head == null ? new string[0] : head.Split('\t');
-                if (h.Length < 8 || h[0] != "drvlist" || h[1] != "1") throw new InvalidDataException(file + ": drvinst 장치 목록이 아닙니다");
+                if (h.Length < 8 || h[0] != "drvlist" || h[1] != "1") throw new InvalidDataException(file + Lang.T(": drvinst 장치 목록이 아닙니다"));
                 Func<string, int> N = s => int.Parse(s, CultureInfo.InvariantCulture);
                 var pc = new PcDevices { Computer = h[2], Os = new TargetOs(h[3], N(h[4]), N(h[5]), N(h[6]), N(h[7])),
                                          Profile = h.Length > 8 && h[8].Length > 0 ? h[8] : null };
@@ -201,7 +201,7 @@ namespace DrvInstaller
             var pcs = new List<PcDevices>();
             foreach (var f in files)
                 try { pcs.Add(LoadDeviceList(f)); }
-                catch (Exception ex) { log("건너뜀 " + Path.GetFileName(f) + ": " + ex.Message); }
+                catch (Exception ex) { log(Lang.T("건너뜀 ") + Path.GetFileName(f) + ": " + ex.Message); }
             return pcs;
         }
 
@@ -215,7 +215,7 @@ namespace DrvInstaller
             {
                 var name = MergedListName(m);
                 SaveDeviceList(Path.Combine(outDir, name), m);
-                log(string.Format("{0}: PC {1}대, 장치 {2}개", name, ComputersOf(m).Count(), m.Devices.Count));
+                log(string.Format(Lang.T("{0}: PC {1}대, 장치 {2}개"), name, ComputersOf(m).Count(), m.Devices.Count));
             }
             return pcs.Count;
         }
@@ -266,8 +266,8 @@ namespace DrvInstaller
             Func<IEnumerable<PcDevices>, List<string>> names = ps => ps.SelectMany(ComputersOf).Distinct(StringComparer.OrdinalIgnoreCase)
                                                                      .OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
             var models = list.GroupBy(p => p.Profile ?? "?").Select(g => new { g.Key, Names = names(g) }).OrderByDescending(g => g.Names.Count).ToList();
-            log(string.Format("PC {0}대, 하드웨어 사양 {1}종: {2}", names(list).Count, models.Count,
-                              string.Join(", ", models.Select(g => string.Format("{0} {1}대({2})", g.Key == "?" ? "사양 정보 없음" : g.Key.Substring(0, 6), g.Names.Count,
+            log(string.Format(Lang.T("PC {0}대, 하드웨어 사양 {1}종: {2}"), names(list).Count, models.Count,
+                              string.Join(", ", models.Select(g => string.Format(Lang.T("{0} {1}대({2})"), g.Key == "?" ? Lang.T("사양 정보 없음") : g.Key.Substring(0, 6), g.Names.Count,
                                                                                    string.Join(" ", g.Names.Take(4)) + (g.Names.Count > 4 ? " …" : ""))))));
             foreach (var sameOs in list.GroupBy(p => p.Os.ToString()))
             {
@@ -304,8 +304,8 @@ namespace DrvInstaller
                     if (pick != null) pick.Chosen = pick.Candidates.FindIndex(x => x.Row == best.i);
                 }
                 int distinct = devices.Select(d => string.Join(";", d.HardwareIds)).Distinct().Count();
-                log(string.Format("{0} (PC {1}대): 서로 다른 장치 {2}개 중 {3}개 찾음{4}", os, names(sameOs).Count, distinct, found.Count,
-                                  missing.Count == 0 ? "" : ", 없음: " + string.Join(", ", missing.Take(10)) + (missing.Count > 10 ? " …" : "")));
+                log(string.Format(Lang.T("{0} (PC {1}대): 서로 다른 장치 {2}개 중 {3}개 찾음{4}"), os, names(sameOs).Count, distinct, found.Count,
+                                  missing.Count == 0 ? "" : Lang.T(", 없음: ") + string.Join(", ", missing.Take(10)) + (missing.Count > 10 ? " …" : "")));
             }
             return picked;
         }
@@ -335,7 +335,7 @@ namespace DrvInstaller
                 foreach (Match m in Regex.Matches(attr ?? "", @"2:(\d+)\.(\d+)"))
                     os.Add(OsName(int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)));
             if (os.Count == 0) os = minOs;
-            if (os.Count == 0) os.Add("미지정");
+            if (os.Count == 0) os.Add(Lang.T("미지정"));
             var devices = r.Manufacturers.SelectMany(m => m.Sections.Values).SelectMany(s => s).Select(m => m.Desc)
                            .Where(d => !string.IsNullOrWhiteSpace(d)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             bool known;
@@ -344,13 +344,13 @@ namespace DrvInstaller
                 Record = r,
                 HasDevices = devices.Count > 0,
                 Device = devices.Count == 0 ? Path.GetFileName(r.Path.Replace('|', '/'))
-                       : devices.Count == 1 ? devices[0] : string.Format("{0} 외 {1}개", devices[0], devices.Count - 1),
+                       : devices.Count == 1 ? devices[0] : string.Format(Lang.T("{0} 외 {1}개"), devices[0], devices.Count - 1),
                 Class = ClassName(r.VersionValue("ClassGuid"), r.VersionValue("Class"), out known),
                 ClassKnown = known,
                 Provider = Named(r.VersionValue("Provider")),
                 DriverVer = r.VersionValue("DriverVer") ?? "",
                 Os = os.Distinct().OrderBy(OsOrder).ToArray(),
-                Arch = arch.Count > 0 ? arch.ToArray() : new[] { "미지정" },
+                Arch = arch.Count > 0 ? arch.ToArray() : new[] { Lang.T("미지정") },
             };
         }
 
@@ -363,11 +363,11 @@ namespace DrvInstaller
                 case "": case "x86": return "x86";
                 case "amd64": return "x64";
                 case "arm64": case "ia64": case "arm": return a;
-                default: return "무효(NT" + a + ")";
+                default: return Lang.T("무효(NT") + a + ")";
             }
         }
 
-        static string Named(string v) { return string.IsNullOrWhiteSpace(v) ? "(없음)" : v.Trim(); }
+        static string Named(string v) { return string.IsNullOrWhiteSpace(v) ? Lang.T("(없음)") : v.Trim(); }
 
         [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern bool SetupDiGetClassDescription(ref Guid classGuid, StringBuilder description, int size, out int required);
@@ -521,7 +521,7 @@ namespace DrvInstaller
                         if (folder && g.Key.Length == 0)
                         {
                             lock (gate) CopyDirs(Path.GetFullPath(source).TrimEnd('\\'), dirs, stage);
-                            say(string.Format("폴더의 INF {0}개", g.Count()));
+                            say(string.Format(Lang.T("폴더의 INF {0}개"), g.Count()));
                             return;
                         }
                         string archive = folder ? Path.Combine(source, g.Key.Replace('/', '\\')) : source;
@@ -535,7 +535,7 @@ namespace DrvInstaller
                         {
                             DeleteTree(x);
                         }
-                        say(string.Format(CultureInfo.InvariantCulture, "{0}: INF {1}개 ({2:0.0}초)",
+                        say(string.Format(CultureInfo.InvariantCulture, Lang.T("{0}: INF {1}개 ({2:0.0}초)"),
                                           g.Key.Length > 0 ? g.Key : Path.GetFileName(source), g.Count(), sw.Elapsed.TotalSeconds));
                     }
                     catch (Exception ex)
@@ -557,7 +557,7 @@ namespace DrvInstaller
                 {
                     if (File.Exists(part)) File.Delete(part);
                 }
-                say("저장: " + full);
+                say(Lang.T("저장: ") + full);
             }
             finally
             {
@@ -592,7 +592,7 @@ namespace DrvInstaller
                     using (var za = ZipFile.Open(full, ZipArchiveMode.Create))
                         foreach (var f in Directory.EnumerateFiles(stage, "*", SearchOption.AllDirectories))
                             za.CreateEntryFromFile(f, f.Substring(stage.Length + 1).Replace('\\', '/'), CompressionLevel.Optimal);
-                say(string.Format(CultureInfo.InvariantCulture, "만듦: {0} ({1:N0} KB, 압축 {2:0.0}초)", full, new FileInfo(full).Length / 1024, zipTime.Elapsed.TotalSeconds));
+                say(string.Format(CultureInfo.InvariantCulture, Lang.T("만듦: {0} ({1:N0} KB, 압축 {2:0.0}초)"), full, new FileInfo(full).Length / 1024, zipTime.Elapsed.TotalSeconds));
             }
         }
 
@@ -645,7 +645,7 @@ namespace DrvInstaller
                             Directory.CreateDirectory(Path.GetDirectoryName(dest));
                             if (folder) File.Copy(f, dest); else File.Move(f, dest);
                         }
-                        log(string.Format("{0}: 드라이버 폴더 {1}개 중 새로 {2}개, 같아서 건너뜀 {3}개, 경로가 겹쳐 ~N으로 {4}개",
+                        log(string.Format(Lang.T("{0}: 드라이버 폴더 {1}개 중 새로 {2}개, 같아서 건너뜀 {3}개, 경로가 겹쳐 ~N으로 {4}개"),
                                           Path.GetFileName(pack), units.Count, added, same, renamed));
                     }
                     finally

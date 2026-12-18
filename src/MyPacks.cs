@@ -42,7 +42,7 @@ namespace DrvInstaller
         public PackEntry Entry;
         public string Status = "";
         public string NewVer = "";
-        public bool Newer, Missing;      // Missing: some or all of its IDs have nothing in the source
+        public bool Newer, Missing, Moved;   // Missing: some or all of its IDs have nothing in the source; Moved: same driver, other path
         public readonly List<string> Paths = new List<string>();   // source INFs that replace it
     }
 
@@ -95,7 +95,7 @@ namespace DrvInstaller
         static void AddManifest(string outFile, string text, PackPcs pcs, Action<string> say)
         {
             string ext = Path.GetExtension(outFile).ToLowerInvariant();
-            if (ext == ".wim") { say("(.wim에는 내 팩 기록을 넣지 않습니다: 내 팩 관리에 나오지 않음)"); return; }
+            if (ext == ".wim") { say(Lang.T("(.wim에는 내 팩 기록을 넣지 않습니다: 내 팩 관리에 나오지 않음)")); return; }
             string dir = NewTempDir("drvinst_man_");
             try
             {
@@ -129,21 +129,21 @@ namespace DrvInstaller
         public static int AddRecord(string pack, string source, Action<string> say)
         {
             string ext = Path.GetExtension(pack).ToLowerInvariant();
-            if (ext != ".7z" && ext != ".zip") throw new NotSupportedException(".7z나 .zip 팩에만 기록을 넣을 수 있습니다");
-            if (ReadManifest(pack) != null) throw new InvalidOperationException("이미 기록이 있습니다");
+            if (ext != ".7z" && ext != ".zip") throw new NotSupportedException(Lang.T(".7z나 .zip 팩에만 기록을 넣을 수 있습니다"));
+            if (ReadManifest(pack) != null) throw new InvalidOperationException(Lang.T("이미 기록이 있습니다"));
             if (!string.IsNullOrEmpty(source) && Directory.Exists(source)
                 && Path.GetFullPath(pack).StartsWith(Path.GetFullPath(source).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("소스 안의 팩입니다 (원본 팩은 바꾸지 않습니다)");
+                throw new InvalidOperationException(Lang.T("소스 안의 팩입니다 (원본 팩은 바꾸지 않습니다)"));
             string how;
             var recs = PackRecords(pack, true, out how).Where(r => !r.Path.StartsWith(PcListsDir + "/", StringComparison.OrdinalIgnoreCase))
                                                        .OrderBy(r => r.Path, StringComparer.OrdinalIgnoreCase).ToList();
-            if (recs.Count == 0) throw new InvalidOperationException("팩에 INF가 없습니다");
+            if (recs.Count == 0) throw new InvalidOperationException(Lang.T("팩에 INF가 없습니다"));
             var bySource = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // pack path -> source path
             if (!string.IsNullOrEmpty(source))
             {
                 var errors = new List<string>();
                 foreach (var s in ListRecords(source, errors)) bySource[PackPathOf(s.Path)] = s.Path;
-                foreach (var e in errors) say("소스를 읽지 못함: " + e);
+                foreach (var e in errors) say(Lang.T("소스를 읽지 못함: ") + e);
             }
             var paths = new List<string>();
             var info = new Dictionary<string, InfSummary>(StringComparer.OrdinalIgnoreCase);
@@ -156,8 +156,8 @@ namespace DrvInstaller
             }
             int found = recs.Count(r => bySource.ContainsKey(r.Path));
             if (!string.IsNullOrEmpty(source))
-                say(string.Format("{0}: INF {1}개 중 {2}개를 소스에서 찾음{3}", Path.GetFileName(pack), recs.Count, found,
-                                  found < recs.Count ? " (나머지는 새 버전 확인 때 하드웨어 ID로 찾습니다)" : ""));
+                say(string.Format(Lang.T("{0}: INF {1}개 중 {2}개를 소스에서 찾음{3}"), Path.GetFileName(pack), recs.Count, found,
+                                  found < recs.Count ? Lang.T(" (나머지는 새 버전 확인 때 하드웨어 ID로 찾습니다)") : ""));
             var fi = new FileInfo(pack);
             AddManifest(pack, ManifestText(found > 0 ? source : "", paths, info, null, fi.LastWriteTime), null, say);
             // The drivers did not change: keep the pack's index cache good for the new file.
@@ -361,8 +361,8 @@ namespace DrvInstaller
             foreach (var r in packRecs) inPack[r.Path] = r;
             var errors = new List<string>();
             var src = ListRecords(source, errors);
-            foreach (var e in errors) log("소스를 읽지 못함: " + e);
-            log(string.Format("팩 INF {0}개, 소스 INF {1}개", packRecs.Count, src.Count));
+            foreach (var e in errors) log(Lang.T("소스를 읽지 못함: ") + e);
+            log(string.Format(Lang.T("팩 INF {0}개, 소스 INF {1}개"), packRecs.Count, src.Count));
 
             var oldIds = m.Infs.ToDictionary(e => e, e => { InfRecord r; return inPack.TryGetValue(e.PackPath, out r) ? ArchIds(r) : new Dictionary<string, long>(); });
             var needed = new HashSet<string>(oldIds.Values.SelectMany(s => s.Keys), StringComparer.Ordinal);
@@ -384,7 +384,7 @@ namespace DrvInstaller
             Func<string, string> fileName = p => p.Substring(p.LastIndexOfAny(new[] { '/', '|' }) + 1);
             // The record's source paths, as this source has them when it is the made source a folder level up or down.
             var srcPaths = Rebase(m.Infs.Select(e => e.SourcePath).ToList(), new HashSet<string>(byPath.Keys, StringComparer.OrdinalIgnoreCase), false);
-            if (srcPaths != null) log("만든 소스와 폴더 한 단계 다른 같은 소스로 봅니다: 경로를 맞춰 찾음");
+            if (srcPaths != null) log(Lang.T("만든 소스와 폴더 한 단계 다른 같은 소스로 봅니다: 경로를 맞춰 찾음"));
             var catOs = new Dictionary<int, string[]>();
             Func<int, string[]> srcOs = i => { string[] o; if (!catOs.TryGetValue(i, out o)) catOs[i] = o = CatOs(src[i]); return o; };
 
@@ -396,7 +396,7 @@ namespace DrvInstaller
                 var u = new PackUpdate { Entry = e };
                 result.Add(u);
                 InfRecord old;
-                if (!inPack.TryGetValue(e.PackPath, out old)) { u.Status = "팩에서 찾지 못함"; u.Missing = true; continue; }
+                if (!inPack.TryGetValue(e.PackPath, out old)) { u.Status = Lang.T("팩에서 찾지 못함"); u.Missing = true; continue; }
                 var ov = DriverVerOf(old);
                 var oldOs = CatOs(old);
                 if (e.DriverVer.Length == 0)
@@ -442,11 +442,11 @@ namespace DrvInstaller
                 {
                     var top = newer.OrderByDescending(i => vers[i], Comparer<Tuple<DateTime, Version>>.Create(CompareVer)).First();
                     u.NewVer = src[top].VersionValue("DriverVer") ?? "";
-                    u.Status = newer.Count == 1 ? "새 버전" : string.Format("새 버전 (INF {0}개로 나뉨)", newer.Count);
+                    u.Status = newer.Count == 1 ? Lang.T("새 버전") : string.Format(Lang.T("새 버전 (INF {0}개로 나뉨)"), newer.Count);
                 }
-                else if (equal.Count > 0) u.Status = pathSame ? "같음" : "같음 (소스 경로 바뀜)";
-                else u.Status = "소스에 없음";
-                if (u.Missing && u.Paths.Count > 0) u.Status += string.Format(", ID {0}개는 소스에 없음", missingIds);
+                else if (equal.Count > 0) { u.Moved = !pathSame; u.Status = pathSame ? Lang.T("같음") : Lang.T("같음 (소스 경로 바뀜)"); }
+                else u.Status = Lang.T("소스에 없음");
+                if (u.Missing && u.Paths.Count > 0) u.Status += string.Format(Lang.T(", ID {0}개는 소스에 없음"), missingIds);
             }
             return result;
         }

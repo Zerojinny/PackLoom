@@ -44,7 +44,7 @@ namespace DrvInstaller
             Console.WriteLine("drvinst (PackLoom) - basic driver installer");
             Console.WriteLine("  drvinst scan [/problem]     list PnP devices + hardware IDs");
             Console.WriteLine("  drvinst collect [<file|folder>]   save this PC's devices with an oem*.inf driver or none");
-            Console.WriteLine("      (default <COMPUTERNAME>.drvlist here); GUI 드라이버팩 만들기 'PC 목록으로 선택' picks their drivers");
+            Console.WriteLine("      (default <COMPUTERNAME>.drvlist here); the driver pack window (driverpack_creator.exe, PC menu) picks their drivers");
             Console.WriteLine("  drvinst list <folder|.zip|.7z|.wim[:N]>   show the driver chosen for each device (no install)");
             Console.WriteLine("  drvinst inventory <folder|.zip|.7z|.wim[:N]> [/csv <file>]   list every driver in the source, grouped by class");
             Console.WriteLine("  drvinst mergepacks <out.7z|.zip|.wim> <pack|folder> <pack|folder>...   merge driver packs or folders: same driver folders once, clashing ones as <folder>~2");

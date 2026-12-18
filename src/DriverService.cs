@@ -2033,6 +2033,7 @@ namespace DrvInstaller
         // just the chosen folders.
         public static bool SelfTest(out string msg)
         {
+            Lang.Korean();   // it compares log lines and statuses
             const string Id = "PCI\\VEN_1234&DEV_5678";
             var os = new TargetOs("amd64", 10, 0, 19045, 1);   // fixed, so the result doesn't depend on this PC
             var present = HwidSet.FromDevices(new List<DeviceInfo> { TestDevice(null, null, null) }, os);

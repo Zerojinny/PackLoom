@@ -16,13 +16,15 @@ namespace DrvInstaller
     // to compare with, the counts, 새 버전 확인; bottom = the check's summary, the log, 다시 만들기.
     sealed class MyPacksForm : Form
     {
-        static readonly string[] FilterNames = { "전체", "새 버전", "같음", "소스에 없음" };
+        static string T(string ko) { return Lang.T(ko); }
+
+        static readonly string[] FilterNames = { T("전체"), T("새 버전"), T("같음"), T("소스에 없음") };
 
         // A check of one pack: kept per pack file until the folder is read again.
         sealed class Result { public List<PackUpdate> Updates; public string Source; public DateTime At; }
 
         readonly PackForm _packWindow;
-        readonly WbButton _folderBtn = new WbButton { Prefix = "폴더" }, _refresh = new WbButton(), _addRecord = new WbButton(WbButton.Look.Dashed),
+        readonly WbButton _folderBtn = new WbButton { Prefix = T("폴더") }, _refresh = new WbButton(), _addRecord = new WbButton(WbButton.Look.Dashed),
                           _themeBtn = new WbButton(WbButton.Look.Icon), _sourceBtn = new WbButton { Arrow = true, Px = 36 }, _check = new WbButton { Px = 36 },
                           _rebuild = new WbButton(WbButton.Look.Accent), _logBtn = new WbButton(WbButton.Look.Ghost);
         readonly WbButton[] _filterBtns = FilterNames.Select(n => new WbButton(WbButton.Look.Segment)).ToArray();
@@ -31,7 +33,7 @@ namespace DrvInstaller
         readonly ListView _infs = new ListView();
         readonly Label _packsCap = new Label(), _title = new Label(), _count = new Label(), _inName = new Label(), _inSub = new Label(),
                        _inSource = new Label(), _note = new Label(), _summary = new Label(), _checkedAt = new Label();
-        readonly StatCard[] _stats = { new StatCard("새 버전", 0), new StatCard("같음", 1), new StatCard("소스에 없음", 2) };
+        readonly StatCard[] _stats = { new StatCard(T("새 버전"), 0), new StatCard(T("같음"), 1), new StatCard(T("소스에 없음"), 2) };
         readonly ContextMenuStrip _sourceMenu = new ContextMenuStrip();
         readonly ToolTip _tips = new ToolTip();
         readonly Dictionary<string, Result> _results = new Dictionary<string, Result>(StringComparer.OrdinalIgnoreCase);
@@ -44,7 +46,7 @@ namespace DrvInstaller
         public MyPacksForm(PackForm packWindow)
         {
             _packWindow = packWindow;
-            Text = "PackLoom - 내 팩 관리";
+            Text = T("PackLoom - 내 팩 관리");
             Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 9.75f);   // the mock's 13 px
             float k = DeviceDpi / 96f;
             Func<int, int> px = n => (int)(n * k);
@@ -63,23 +65,23 @@ namespace DrvInstaller
             // ---- top bar: title, folder, refresh, search, 기록 만들기, theme ----
             Setup(_folderBtn, "", () =>
             {
-                var picked = Dark.PickFolder(this, "내가 만든 드라이버팩이 있는 폴더", _dir);
+                var picked = Dark.PickFolder(this, T("내가 만든 드라이버팩이 있는 폴더"), _dir);
                 if (picked != null) { _dir = picked; Reload(); }
             });
-            Setup(_refresh, "새로 고침", Reload);
-            Setup(_addRecord, "+ 기록 만들기", AddRecords);
-            _tips.SetToolTip(_addRecord, "기록(drvpack.txt)이 없는 팩에 팩 안의 INF로 기록을 만들어 넣습니다.");
+            Setup(_refresh, T("새로 고침"), Reload);
+            Setup(_addRecord, T("+ 기록 만들기"), AddRecords);
+            _tips.SetToolTip(_addRecord, T("기록(drvpack.txt)이 없는 팩에 팩 안의 INF로 기록을 만들어 넣습니다."));
             Setup(_themeBtn, "", () =>
             {
                 Dark.Toggle();
                 DriverService.LightTheme = Dark.Light;
-                try { DriverService.SaveSettings(DriverService.SettingsFile); } catch (Exception ex) { Log("테마를 저장하지 못했습니다(이번 실행에만 적용): " + ex.Message); }
+                try { DriverService.SaveSettings(DriverService.SettingsFile); } catch (Exception ex) { Log(T("테마를 저장하지 못했습니다(이번 실행에만 적용): ") + ex.Message); }
             });
             _themeBtn.Glyph = (g, r, c) => (Dark.Light ? (Action<Graphics, Rectangle, Color>)Wb.Moon : Wb.Sun)(g, r, c);   // follows a switch from any window
-            _themeBtn.AccessibleName = "다크/라이트 모드 바꾸기";
+            _themeBtn.AccessibleName = T("다크/라이트 모드 바꾸기");
             _tips.SetToolTip(_themeBtn, _themeBtn.AccessibleName);
-            _search.AccessibleName = "찾기";
-            _search.HandleCreated += delegate { SendMessage(_search.Handle, 0x1501 /* EM_SETCUEBANNER */, (IntPtr)1, "팩, 장치, INF"); };
+            _search.AccessibleName = T("찾기");
+            _search.HandleCreated += delegate { SendMessage(_search.Handle, 0x1501 /* EM_SETCUEBANNER */, (IntPtr)1, T("팩, 장치, INF")); };
             _search.TextChanged += delegate { FillPacks(); };
             var search = new SearchBox(_search) { Size = new Size(px(220), px(34)) };
             var appTitle = new Label { Text = "PackLoom", AutoSize = true, Font = Wb.Ui(this, 15, FontStyle.Bold) };
@@ -132,7 +134,7 @@ namespace DrvInstaller
                 int at = f;
                 Setup(_filterBtns[f], FilterNames[f], () => { _filter = at; ShowPack(); });
                 _filterBtns[f].Margin = new Padding(0, 0, f < FilterNames.Length - 1 ? px(2) : 0, 0);
-                _filterBtns[f].AccessibleName = "보기: " + FilterNames[f];
+                _filterBtns[f].AccessibleName = T("보기: ") + FilterNames[f];
                 seg.Controls.Add(_filterBtns[f]);
             }
             _title.AutoSize = true;
@@ -156,7 +158,7 @@ namespace DrvInstaller
             _infs.FullRowSelect = true;
             _infs.MultiSelect = false;
             _infs.ShowItemToolTips = true;
-            foreach (var c in new[] { "장치", "상태", "지금 버전", "새 버전", "INF" }) _infs.Columns.Add(c);
+            foreach (var c in new[] { T("장치"), T("상태"), T("지금 버전"), T("새 버전"), "INF" }) _infs.Columns.Add(c);
             Wb.Table(_infs, new[] { 2, 3, 4 }, new[] { 2 }, new[] { .32f, .20f, .16f, .16f, .16f }, Pill);
             var center = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Margin = new Padding(0) };
             center.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -165,22 +167,22 @@ namespace DrvInstaller
             center.Controls.Add(_infs, 0, 1);
 
             // ---- right: the pack, its source, the source to compare with, the counts, 새 버전 확인 ----
-            Dark.AddMenu(_sourceMenu, "폴더...", () =>
+            Dark.AddMenu(_sourceMenu, T("폴더..."), () =>
             {
-                var picked = Dark.PickFolder(this, "비교할 드라이버 소스 (새 SDIO drivers 폴더 등)", DriverService.BrowseStart(_src));
+                var picked = Dark.PickFolder(this, T("비교할 드라이버 소스 (새 SDIO drivers 폴더 등)"), DriverService.BrowseStart(_src));
                 if (picked != null) SetSource(picked);
             });
-            Dark.AddMenu(_sourceMenu, "팩 파일...", () =>
+            Dark.AddMenu(_sourceMenu, T("팩 파일..."), () =>
             {
-                using (var f = new OpenFileDialog { Title = "비교할 드라이버 팩", Filter = "드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim", InitialDirectory = DriverService.BrowseStart(_src) })
+                using (var f = new OpenFileDialog { Title = T("비교할 드라이버 팩"), Filter = T("드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim"), InitialDirectory = DriverService.BrowseStart(_src) })
                     if (f.ShowDialog(this) == DialogResult.OK) SetSource(f.FileName);
             });
-            Dark.AddMenu(_sourceMenu, "만든 소스로", () => { var m = Selected(); if (m != null) SetSource(m.Source); });
+            Dark.AddMenu(_sourceMenu, T("만든 소스로"), () => { var m = Selected(); if (m != null) SetSource(m.Source); });
             Dark.MenuButton(_sourceBtn, _sourceMenu);
-            _sourceBtn.AccessibleName = "비교할 소스";
-            Setup(_check, "새 버전 확인", Check);
+            _sourceBtn.AccessibleName = T("비교할 소스");
+            Setup(_check, T("새 버전 확인"), Check);
             int wide = px(300);
-            var kind = Caption("선택한 팩", px);
+            var kind = Caption(T("선택한 팩"), px);
             kind.Font = Wb.Ui(this, 11, FontStyle.Bold);
             kind.Margin = new Padding(0);
             _inName.Font = Wb.Ui(this, 16, FontStyle.Bold);
@@ -191,7 +193,7 @@ namespace DrvInstaller
             _inSource.ForeColor = Dark.Text3;
             _note.Font = Wb.Ui(this, 12);
             _note.ForeColor = Dark.Text3;
-            _note.Text = "새 버전은 같은 하드웨어 ID를 같은 Windows에서 지원하는 드라이버만 고릅니다. 소스에 없는 INF는 다시 만들면 빠집니다.";
+            _note.Text = T("새 버전은 같은 하드웨어 ID를 같은 Windows에서 지원하는 드라이버만 고릅니다. 소스에 없는 INF는 다시 만들면 빠집니다.");
             _note.Margin = new Padding(0, px(14), 0, 0);
             foreach (var l in new[] { _inName, _inSub, _inSource, _note }) { l.AutoSize = true; l.MaximumSize = new Size(wide, 0); }
             _sourceBtn.Anchor = _check.Anchor = AnchorStyles.Left | AnchorStyles.Right;
@@ -210,7 +212,7 @@ namespace DrvInstaller
             }
             var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(px(16)), Margin = new Padding(0) };
             right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            foreach (var c in new Control[] { kind, _inName, _inSub, Caption("만든 소스", px), _inSource, Caption("비교할 소스", px), _sourceBtn, stats, _note, _check })
+            foreach (var c in new Control[] { kind, _inName, _inSub, Caption(T("만든 소스"), px), _inSource, Caption(T("비교할 소스"), px), _sourceBtn, stats, _note, _check })
             {
                 right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 right.Controls.Add(c, 0, right.RowStyles.Count - 1);
@@ -234,10 +236,10 @@ namespace DrvInstaller
             _log.WordWrap = false;
             _log.Font = new Font("Consolas", 9f);
             _log.Margin = new Padding(0);
-            Setup(_logBtn, "로그 ▸", () => OpenLog(null));
+            Setup(_logBtn, T("로그 ▸"), () => OpenLog(null));
 
             // ---- bottom bar: status dot, the check's summary and time, the log; 다시 만들기 ----
-            Setup(_rebuild, "다시 만들기", Rebuild);
+            Setup(_rebuild, T("다시 만들기"), Rebuild);
             _rebuild.MinimumSize = new Size(px(120), 0);
             _summary.AutoSize = true;
             _summary.Font = Wb.Ui(this, 13);
@@ -275,7 +277,7 @@ namespace DrvInstaller
             _packs.BackColor = _infs.BackColor = Dark.Back;
 
             _dir = DriverService.MyPackFolder ?? "";
-            _folderBtn.Text = _dir.Length > 0 ? _dir : "고르기...";
+            _folderBtn.Text = _dir.Length > 0 ? _dir : T("고르기...");
             Shown += delegate { if (Directory.Exists(_dir)) Reload(); };
             FillPacks();
         }
@@ -304,7 +306,7 @@ namespace DrvInstaller
             bool now = open ?? rows[2].Height == 0;
             rows[2] = new RowStyle(SizeType.Absolute, now ? 150 * DeviceDpi / 96f : 0);
             _log.ScrollBars = now ? ScrollBars.Both : ScrollBars.None;
-            _logBtn.Text = now ? "로그 ▾" : "로그 ▸";
+            _logBtn.Text = now ? T("로그 ▾") : T("로그 ▸");
             if (now) { _log.SelectionStart = _log.TextLength; _log.ScrollToCaret(); }
         }
 
@@ -319,7 +321,7 @@ namespace DrvInstaller
         void SetSource(string src)
         {
             _src = src ?? "";
-            _sourceBtn.Text = _src.Length > 0 ? _src : "(소스 없음)";
+            _sourceBtn.Text = _src.Length > 0 ? _src : T("(소스 없음)");
             _tips.SetToolTip(_sourceBtn, _src);
         }
 
@@ -336,19 +338,19 @@ namespace DrvInstaller
         async void Reload()
         {
             string dir = (_dir ?? "").Trim().Trim('"');
-            _folderBtn.Text = dir.Length > 0 ? dir : "고르기...";
-            if (!Directory.Exists(dir)) { Log("폴더가 없습니다: " + dir); OpenLog(true); return; }
+            _folderBtn.Text = dir.Length > 0 ? dir : T("고르기...");
+            if (!Directory.Exists(dir)) { Log(T("폴더가 없습니다: ") + dir); OpenLog(true); return; }
             DriverService.RememberMyPackFolder(dir);
-            SetBusy(true, "팩의 기록을 읽는 중...");
+            SetBusy(true, T("팩의 기록을 읽는 중..."));
             var errors = new List<string>();
             List<PackManifest> packs;
             try { packs = await Task.Run(() => DriverService.ListMyPacks(dir, errors)); }
-            catch (Exception ex) { Log("팩을 읽지 못했습니다: " + ex.Message); packs = new List<PackManifest>(); }
-            foreach (var e in errors) Log("읽지 못함: " + e);
+            catch (Exception ex) { Log(T("팩을 읽지 못했습니다: ") + ex.Message); packs = new List<PackManifest>(); }
+            foreach (var e in errors) Log(T("읽지 못함: ") + e);
             _all = packs;
             _results.Clear();
             _shown = null;
-            Log(string.Format("{0}: 내 팩 {1}개", dir, packs.Count));
+            Log(string.Format(T("{0}: 내 팩 {1}개"), dir, packs.Count));
             _busy = false;
             FillPacks();
             SetBusy(false, "");
@@ -371,7 +373,7 @@ namespace DrvInstaller
             _packs.Items.Clear();
             foreach (var m in shown) _packs.Items.Add(m);
             _packs.EndUpdate();
-            _packsCap.Text = string.Format(q.Length > 0 ? "기록이 있는 팩 · {1}개 중 {0}개" : "기록이 있는 팩 · {0}개", shown.Count, _all.Count);
+            _packsCap.Text = string.Format(q.Length > 0 ? T("기록이 있는 팩 · {1}개 중 {0}개") : T("기록이 있는 팩 · {0}개"), shown.Count, _all.Count);
             int at = keep != null ? shown.IndexOf(keep) : -1;
             if (shown.Count > 0) _packs.SelectedIndex = at >= 0 ? at : 0;
             ShowPack();   // also when the selection stayed: the search filters the INFs too
@@ -408,13 +410,13 @@ namespace DrvInstaller
                 int sw = TextRenderer.MeasureText(g, size, mono, Size.Empty, TextFormatFlags.NoPadding).Width;
                 TextRenderer.DrawText(g, size, mono, line1, Dark.Muted, flags | TextFormatFlags.Right);
                 TextRenderer.DrawText(g, Path.GetFileName(m.File), name, new Rectangle(line1.Left, line1.Top, line1.Width - sw - pad, line1.Height), Dark.Text, flags);
-                string info = (m.Created == DateTime.MinValue ? "만든 날 모름" : m.Created.ToString("MM-dd HH:mm")) + " · INF " + m.Infs.Count + (m.PcLists > 0 ? " · PC 목록" : "");
+                string info = (m.Created == DateTime.MinValue ? T("만든 날 모름") : m.Created.ToString("MM-dd HH:mm")) + " · INF " + m.Infs.Count + (m.PcLists > 0 ? T(" · PC 목록") : "");
                 var r = ResultOf(m);
                 int newer = r == null ? 0 : r.Updates.Count(u => u.Newer);
                 int bw = 0;
                 if (newer > 0)
                 {
-                    string badge = "새 버전 " + newer;
+                    string badge = string.Format(T("새 버전 {0}"), newer);
                     bw = TextRenderer.MeasureText(g, badge, small, Size.Empty, TextFormatFlags.NoPadding).Width + (int)(12 * k);
                     var pill = new Rectangle(line2.Right - bw, line2.Top, bw, line2.Height);
                     Wb.Box(g, pill, 4 * k, Dark.ChipBack, Color.Empty, 0);
@@ -439,7 +441,7 @@ namespace DrvInstaller
         // The status pill's short word; the whole status (split into several INFs, how many IDs are gone) is in the tooltip.
         static string StatusLabel(PackUpdate u)
         {
-            return u.Newer ? "새 버전" : u.Missing ? (u.Paths.Count > 0 ? "일부 없음" : "소스에 없음") : u.Status.StartsWith("같음 (") ? "같음 · 경로 바뀜" : "같음";
+            return u.Newer ? T("새 버전") : u.Missing ? (u.Paths.Count > 0 ? T("일부 없음") : T("소스에 없음")) : u.Moved ? T("같음 · 경로 바뀜") : T("같음");
         }
 
         // The selected pack's INFs (with a check of it, their status, filtered); the right panel; the bottom bar.
@@ -470,23 +472,23 @@ namespace DrvInstaller
                     string file = e.PackPath.Substring(e.PackPath.LastIndexOf('/') + 1);
                     var item = new ListViewItem(new[]
                     {
-                        (e.Device.Length > 0 ? e.Device : file) + (e.FromPcs && mixed ? Wb.BadgeSep + "PC 목록" : ""),
+                        (e.Device.Length > 0 ? e.Device : file) + (e.FromPcs && mixed ? Wb.BadgeSep + T("PC 목록") : ""),
                         u == null ? "" : StatusLabel(u), e.DriverVer.Split(',').Last(), u == null || u.NewVer.Length == 0 ? "—" : u.NewVer.Split(',').Last(), file
                     }) { Tag = (object)u ?? e };
                     item.ToolTipText = (u == null ? "" : u.Status + "\n") + e.PackPath + (e.Class.Length > 0 ? "  (" + e.Class + ")" : "")
-                                     + (u == null ? "" : u.Paths.Count == 0 ? "\n소스에 이 드라이버가 없습니다" : "\n다시 만들 때 쓸 소스 INF:\n" + string.Join("\n", u.Paths));
+                                     + (u == null ? "" : u.Paths.Count == 0 ? T("\n소스에 이 드라이버가 없습니다") : T("\n다시 만들 때 쓸 소스 INF:\n") + string.Join("\n", u.Paths));
                     _infs.Items.Add(item);
                     shown++;
                 }
             _infs.EndUpdate();
             Wb.Fit(_infs);
-            _title.Text = m == null ? (_all.Count == 0 ? "폴더를 고르세요" : "팩을 고르세요") : Path.GetFileName(m.File);
-            _count.Text = m == null ? "" : shown == m.Infs.Count ? string.Format("INF {0}개", shown) : string.Format("INF {0}개 중 {1}개 표시", m.Infs.Count, shown);
+            _title.Text = m == null ? (_all.Count == 0 ? T("폴더를 고르세요") : T("팩을 고르세요")) : Path.GetFileName(m.File);
+            _count.Text = m == null ? "" : shown == m.Infs.Count ? string.Format(T("INF {0}개"), shown) : string.Format(T("INF {0}개 중 {1}개 표시"), m.Infs.Count, shown);
             _inName.Text = m == null ? "" : Path.GetFileName(m.File);
-            _inSub.Text = m == null ? "" : string.Format("{0} · INF {1}개 · {2}{3}", m.Created == DateTime.MinValue ? "만든 날 모름" : m.Created.ToString("yyyy-MM-dd HH:mm"), m.Infs.Count, SizeText(SizeOf(m.File)),
-                                                         m.PcLists > 0 ? string.Format("\nPC 목록 {0}개 · {1}로 고름 (INF {2}개)", m.PcLists, PackForm.ModeNames[(int)m.PickMode], m.Infs.Count(e => e.FromPcs)) : "")
-                                                         + (m.Split > 0 ? string.Format("\n'{0}' 한 벌 {1}개 중 하나 ({2}로 나눔)", m.Set, DriverService.SetOf(m, _all).Count, m.Split == 1 ? "장치 종류별" : "원본 팩별") : "");
-            _inSource.Text = m == null ? "" : m.Source.Length > 0 ? m.Source : "(모름: 나중에 만든 기록)";
+            _inSub.Text = m == null ? "" : string.Format(T("{0} · INF {1}개 · {2}{3}"), m.Created == DateTime.MinValue ? T("만든 날 모름") : m.Created.ToString("yyyy-MM-dd HH:mm"), m.Infs.Count, SizeText(SizeOf(m.File)),
+                                                         m.PcLists > 0 ? string.Format(T("\nPC 목록 {0}개 · {1}로 고름 (INF {2}개)"), m.PcLists, PackForm.ModeNames[(int)m.PickMode], m.Infs.Count(e => e.FromPcs)) : "")
+                                                         + (m.Split > 0 ? string.Format(T("\n'{0}' 한 벌 {1}개 중 하나 ({2}로 나눔)"), m.Set, DriverService.SetOf(m, _all).Count, m.Split == 1 ? T("장치 종류별") : T("원본 팩별")) : "");
+            _inSource.Text = m == null ? "" : m.Source.Length > 0 ? m.Source : T("(모름: 나중에 만든 기록)");
             int nNew = r == null ? 0 : r.Updates.Count(u => u.Newer), nSame = r == null ? 0 : r.Updates.Count(u => !u.Newer && !u.Missing), nGone = r == null ? 0 : r.Updates.Count(u => u.Missing);
             _stats[0].Value = r == null ? "–" : nNew.ToString();
             _stats[1].Value = r == null ? "–" : nSame.ToString();
@@ -494,9 +496,9 @@ namespace DrvInstaller
             foreach (var s in _stats) s.Invalidate();
             if (_busy) return;
             _check.Enabled = _rebuild.Enabled = _sourceBtn.Enabled = m != null;
-            _summary.Text = m == null ? "" : r == null ? "'새 버전 확인'을 누르면 비교할 소스에서 더 새 드라이버를 찾습니다."
-                          : string.Format("{0} 기준 · 새 버전 {1} · 같음 {2} · 없음 {3}", r.Source, nNew, nSame, nGone);
-            _checkedAt.Text = r == null ? "" : r.At.ToString("HH:mm") + " 확인";
+            _summary.Text = m == null ? "" : r == null ? T("'새 버전 확인'을 누르면 비교할 소스에서 더 새 드라이버를 찾습니다.")
+                          : string.Format(T("{0} 기준 · 새 버전 {1} · 같음 {2} · 없음 {3}"), r.Source, nNew, nSame, nGone);
+            _checkedAt.Text = r == null ? "" : string.Format(T("{0:HH:mm} 확인"), r.At);
             _packs.Invalidate();   // the cards' new-version badges
         }
 
@@ -505,15 +507,15 @@ namespace DrvInstaller
             var m = Selected();
             string src = _src.Trim().Trim('"');
             if (m == null) return;
-            if (!DriverService.SourceExists(src)) { Log("비교할 소스가 없습니다: " + src); OpenLog(true); return; }
-            SetBusy(true, "소스와 비교하는 중... (소스를 처음 읽으면 오래 걸릴 수 있습니다)");
+            if (!DriverService.SourceExists(src)) { Log(T("비교할 소스가 없습니다: ") + src); OpenLog(true); return; }
+            SetBusy(true, T("소스와 비교하는 중... (소스를 처음 읽으면 오래 걸릴 수 있습니다)"));
             Log(string.Format("{0} ↔ {1}", Path.GetFileName(m.File), src));
             try
             {
                 var updates = await Task.Run(() => DriverService.CheckPack(m, src, line => BeginInvoke((Action)(() => Log("  " + line)))));
                 _results[m.File] = new Result { Updates = updates, Source = src, At = DateTime.Now };
             }
-            catch (Exception ex) { Log("비교하지 못했습니다: " + ex.Message); OpenLog(true); }
+            catch (Exception ex) { Log(T("비교하지 못했습니다: ") + ex.Message); OpenLog(true); }
             SetBusy(false, "");
         }
 
@@ -526,10 +528,10 @@ namespace DrvInstaller
             var m = Selected();
             if (m == null) return;
             var r = ResultOf(m);
-            if (r == null) { Dark.Message(this, "먼저 '새 버전 확인'으로 소스와 비교하세요.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (r == null) { Dark.Message(this, T("먼저 '새 버전 확인'으로 소스와 비교하세요."), Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
             var set = DriverService.SetOf(m, _all);
-            string how = m.Split == 1 ? "장치 종류별" : "원본 팩별";
-            if (m.Split > 0 && Dark.Message(this, string.Format("이 팩은 '{0}'으로 {1}로 나눠 만든 팩 {2}개 중 하나입니다.\n한 벌을 통째로 다시 고른 뒤 같은 방식으로 나눠 만듭니다.\n\n{3}{4}",
+            string how = m.Split == 1 ? T("장치 종류별") : T("원본 팩별");
+            if (m.Split > 0 && Dark.Message(this, string.Format(T("이 팩은 '{0}'으로 {1}로 나눠 만든 팩 {2}개 중 하나입니다.\n한 벌을 통째로 다시 고른 뒤 같은 방식으로 나눠 만듭니다.\n\n{3}{4}"),
                                                              m.Set, how, set.Count, string.Join("\n", set.Take(12).Select(p => Path.GetFileName(p.File))), set.Count > 12 ? "\n..." : ""),
                                              Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
             // INFs picked for the PC lists are picked again for them; the update check decides only the rest,
@@ -542,13 +544,13 @@ namespace DrvInstaller
                 var pr = ResultOf(p);
                 if (pr == null || !string.Equals(pr.Source, r.Source, StringComparison.OrdinalIgnoreCase))
                 {
-                    SetBusy(true, "한 벌의 다른 팩을 소스와 비교하는 중: " + Path.GetFileName(p.File));
+                    SetBusy(true, T("한 벌의 다른 팩을 소스와 비교하는 중: ") + Path.GetFileName(p.File));
                     try
                     {
                         var updates = await Task.Run(() => DriverService.CheckPack(p, r.Source, line => BeginInvoke((Action)(() => Log("  " + line)))));
                         _results[p.File] = pr = new Result { Updates = updates, Source = r.Source, At = DateTime.Now };
                     }
-                    catch (Exception ex) { Log(Path.GetFileName(p.File) + ": 비교하지 못했습니다: " + ex.Message); OpenLog(true); SetBusy(false, ""); return; }
+                    catch (Exception ex) { Log(Path.GetFileName(p.File) + T(": 비교하지 못했습니다: ") + ex.Message); OpenLog(true); SetBusy(false, ""); return; }
                     SetBusy(false, "");
                 }
                 manual.AddRange(pr.Updates.Where(u => !fromPcs || !u.Entry.FromPcs));
@@ -556,7 +558,7 @@ namespace DrvInstaller
             var withPcs = set.FirstOrDefault(p => p.PcLists > 0);
             bool pcs = withPcs != null;
             int missing = manual.Count(u => u.Paths.Count == 0);
-            if (missing > 0 && Dark.Message(this, string.Format("INF {0}개는 이 소스에 없어서 다시 만든 팩에서 빠집니다.\n(일부 ID만 없는 것은 남은 ID로 만듭니다)\n\n계속할까요?", missing),
+            if (missing > 0 && Dark.Message(this, string.Format(T("INF {0}개는 이 소스에 없어서 다시 만든 팩에서 빠집니다.\n(일부 ID만 없는 것은 남은 ID로 만듭니다)\n\n계속할까요?"), missing),
                                             Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
             string sel;
             string[] pcFiles = null;
@@ -565,11 +567,11 @@ namespace DrvInstaller
                 sel = DriverService.RebuildSelection(r.Source, manual);
                 if (pcs) pcFiles = DriverService.ExtractPcLists(withPcs.File);
             }
-            catch (Exception ex) { Log("다시 만들 목록을 만들지 못했습니다: " + ex.Message); OpenLog(true); return; }
+            catch (Exception ex) { Log(T("다시 만들 목록을 만들지 못했습니다: ") + ex.Message); OpenLog(true); return; }
             int byHand = manual.SelectMany(u => u.Paths).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-            Log(string.Format("다시 만들기{0}: {1}{2}", m.Split > 0 ? string.Format(" (팩 {0}개 한 벌, {1})", set.Count, how) : "",
-                              pcs ? string.Format("PC 목록 {0}개로 새 소스에서 다시 고르고, ", pcFiles.Length) : "",
-                              string.Format("손으로 고른 INF는 새 버전 확인 결과로 {0}개를 체크합니다", byHand)));
+            Log(string.Format(T("다시 만들기{0}: {1}{2}"), m.Split > 0 ? string.Format(T(" (팩 {0}개 한 벌, {1})"), set.Count, how) : "",
+                              pcs ? string.Format(T("PC 목록 {0}개로 새 소스에서 다시 고르고, "), pcFiles.Length) : "",
+                              string.Format(T("손으로 고른 INF는 새 버전 확인 결과로 {0}개를 체크합니다"), byHand)));
             string target = m.Split > 0 ? Path.Combine(Path.GetDirectoryName(m.File), m.Set + Path.GetExtension(m.File)) : m.File;
             _packWindow.Rebuild(sel, target, pcs ? pcFiles : null, pcs ? withPcs.PickMode : m.PickMode, m.Split, m.Split > 0 ? set.Select(p => p.File).ToArray() : null);
         }
@@ -579,7 +581,7 @@ namespace DrvInstaller
         async void AddRecords()
         {
             string[] files;
-            using (var dlg = new OpenFileDialog { Title = "기록을 만들 드라이버팩", Multiselect = true, Filter = "드라이버 팩 (*.7z;*.zip)|*.7z;*.zip",
+            using (var dlg = new OpenFileDialog { Title = T("기록을 만들 드라이버팩"), Multiselect = true, Filter = T("드라이버 팩 (*.7z;*.zip)|*.7z;*.zip"),
                                                   InitialDirectory = Directory.Exists(_dir) ? _dir : "" })
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
@@ -589,23 +591,22 @@ namespace DrvInstaller
             if (!DriverService.SourceExists(src)) src = DriverService.LastSource;
             if (DriverService.SourceExists(src))
             {
-                var answer = Dark.Message(this, string.Format("팩을 만든 소스에서 각 INF의 원래 경로를 찾습니다.\n\n소스: {0}\n\n" +
-                                                              "[예] 이 소스로 찾기   [아니요] 소스 없이 만들기\n(다른 소스는 취소하고 오른쪽 '비교할 소스'를 바꾸세요)", src),
+                var answer = Dark.Message(this, string.Format(T("팩을 만든 소스에서 각 INF의 원래 경로를 찾습니다.\n\n소스: {0}\n\n[예] 이 소스로 찾기   [아니요] 소스 없이 만들기\n(다른 소스는 취소하고 오른쪽 '비교할 소스'를 바꾸세요)"), src),
                                           Text, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
                 if (answer == DialogResult.Cancel) return;
                 if (answer == DialogResult.No) src = "";
             }
             else src = "";
-            SetBusy(true, "팩에 기록을 넣는 중...");
+            SetBusy(true, T("팩에 기록을 넣는 중..."));
             int made = 0;
             foreach (var f in files)
                 try
                 {
                     int n = await Task.Run(() => DriverService.AddRecord(f, src, line => BeginInvoke((Action)(() => Log("  " + line)))));
-                    Log(string.Format("기록을 만들었습니다: {0} (INF {1}개)", Path.GetFileName(f), n));
+                    Log(string.Format(T("기록을 만들었습니다: {0} (INF {1}개)"), Path.GetFileName(f), n));
                     made++;
                 }
-                catch (Exception ex) { Log(Path.GetFileName(f) + ": 기록을 만들지 못했습니다: " + ex.Message); OpenLog(true); }
+                catch (Exception ex) { Log(Path.GetFileName(f) + T(": 기록을 만들지 못했습니다: ") + ex.Message); OpenLog(true); }
             SetBusy(false, "");
             if (made == 0) return;
             _dir = Path.GetDirectoryName(files[0]);

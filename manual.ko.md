@@ -299,15 +299,15 @@ driverpack_creator.exe는 따로 `driverpack_creator.ini`만 씁니다(키는 �
 
 ### 화면 언어
 
-설치 창(drvsetup.exe, driverpack_creator.exe의 설치 창)과 drvsetupxp.exe는 한국어와 영어로 나옵니다.
+drvsetup.exe, driverpack_creator.exe의 모든 창, drvsetupxp.exe는 한국어와 영어로 나옵니다.
 
-- 바꾸기: drvsetup.exe는 **설정 › 언어**에서 고릅니다. 다른 프로그램은 ini에 `Language=en`처럼 적습니다. 다음에 실행할 때부터 바뀝니다.
+- 바꾸기: drvsetup.exe는 **설정 › 언어**, driverpack_creator.exe는 **도구 ▾ › 언어**에서 고릅니다. 다른 프로그램은 ini에 `Language=en`처럼 적습니다. 다음에 실행할 때부터 바뀝니다.
 - 다른 언어 더하기: exe 옆에 `lang` 폴더를 만들고 프로젝트의 `lang\en.txt`를 언어 코드 이름으로 복사해(`lang\ja.txt`, `lang\zh-TW.txt`) `>` 줄을 번역합니다. UTF-8로 저장하세요. 설정의 언어 목록에 바로 나옵니다.
   - 빠진 문구는 영어로 나옵니다.
   - `{0}`, `%s`, `%d` 같은 자리 표시가 원문과 다른 문구는 쓰지 않고 영어로 보여 줍니다.
 - 문구 몇 개만 바꾸기: 같은 방법으로 `lang\en.txt`나 `lang\ko.txt`에 바꿀 문구만 적습니다.
 - 장치 종류 이름("디스크 드라이브")은 Windows가 주는 이름이라 Windows 표시 언어로 나옵니다.
-- 아직 한국어로만 나오는 것: 드라이버팩 창, 내 팩 관리, 장치 목록 창, 명령줄의 일부 문구. 로그 속 설치 과정 줄은 언어와 상관없이 원래 영어입니다.
+- 로그 속 설치 과정 줄과 명령줄 출력의 대부분은 언어와 상관없이 원래 영어입니다.
 
 ## 11. 문제 해결
 

@@ -30,7 +30,7 @@ namespace DrvInstaller
         public ListsForm(Func<PackForm> openPack)
         {
             _openPack = openPack;
-            Text = "PackLoom - 저장한 장치 목록 관리";
+            Text = Lang.T("PackLoom - 저장한 장치 목록 관리");
             Font = SystemFonts.MessageBoxFont;
             float k = DeviceDpi / 96f;
             ClientSize = new Size((int)(1200 * k), (int)(720 * k));
@@ -39,22 +39,22 @@ namespace DrvInstaller
 
             var top = Dark.Row(5);
             top.ColumnStyles[2] = new ColumnStyle(SizeType.Percent, 100);
-            top.Controls.Add(Dark.Heading(this, "장치 목록", 1), 0, 0);
-            top.Controls.Add(new Label { Text = "폴더", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 1, 0);
+            top.Controls.Add(Dark.Heading(this, Lang.T("장치 목록"), 1), 0, 0);
+            top.Controls.Add(new Label { Text = Lang.T("폴더"), AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted }, 1, 0);
             _folder.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             _folder.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Reload(); } };
             top.Controls.Add(_folder, 2, 0);
-            Setup(_browse, "폴더...", () =>
+            Setup(_browse, Lang.T("폴더..."), () =>
             {
-                var picked = Dark.PickFolder(this, "PC 장치 목록(*" + DriverService.DeviceListExt + ") 폴더", _folder.Text);
+                var picked = Dark.PickFolder(this, string.Format(Lang.T("PC 장치 목록(*{0}) 폴더"), DriverService.DeviceListExt), _folder.Text);
                 if (picked != null) { _folder.Text = picked; Reload(); }
             });
-            Setup(_refresh, "새로 고침", Reload);
+            Setup(_refresh, Lang.T("새로 고침"), Reload);
             top.Controls.Add(_browse, 3, 0);
             top.Controls.Add(_refresh, 4, 0);
 
             // Left: the list files.
-            Columns(_files, k, "파일", 190, "장치", 50, "PC", 120);
+            Columns(_files, k, Lang.T("파일"), 180, Lang.T("장치"), 60, "PC", 120);
             _files.MultiSelect = true;
             Dark.DrawHeader(_files);
             _files.LabelEdit = true;
@@ -69,7 +69,7 @@ namespace DrvInstaller
             var left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding((int)(8 * k)) };
             left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            left.Controls.Add(Dark.Caption("목록 파일 (여럿 고르기: Ctrl, Shift)"), 0, 0);
+            left.Controls.Add(Dark.Caption(Lang.T("목록 파일 (여럿 고르기: Ctrl, Shift)")), 0, 0);
             left.Controls.Add(_files, 0, 1);
 
             // Center: the selected lists' devices.
@@ -90,7 +90,7 @@ namespace DrvInstaller
             _log.Multiline = true; _log.ReadOnly = true; _log.ScrollBars = ScrollBars.Vertical;
             _log.Dock = DockStyle.Fill;
             var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding((int)(10 * k)) };
-            foreach (var c in new Control[] { Dark.Caption("선택한 목록"), _inName, _inSub, _inStats, Dark.Caption("파일 위치"), _inPath, Dark.Caption("로그") })
+            foreach (var c in new Control[] { Dark.Caption(Lang.T("선택한 목록")), _inName, _inSub, _inStats, Dark.Caption(Lang.T("파일 위치")), _inPath, Dark.Caption(Lang.T("로그")) })
             {
                 right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 right.Controls.Add(c, 0, right.RowStyles.Count - 1);
@@ -108,11 +108,11 @@ namespace DrvInstaller
             left.BackColor = right.BackColor = Dark.Panel;
 
             // Bottom bar: the count, then the actions on the selected lists.
-            Setup(_pick, "선택한 목록으로 드라이버팩 고르기", Pick);
+            Setup(_pick, Lang.T("선택한 목록으로 드라이버팩 고르기"), Pick);
             _pick.Tag = Dark.AccentTag;
-            Setup(_merge, "합쳐 저장", Merge);
-            Setup(_rename, "이름 바꾸기 (F2)", StartRename);
-            Setup(_delete, "삭제", Delete);
+            Setup(_merge, Lang.T("합쳐 저장"), Merge);
+            Setup(_rename, Lang.T("이름 바꾸기 (F2)"), StartRename);
+            Setup(_delete, Lang.T("삭제"), Delete);
             var bottom = Dark.Row(5);
             bottom.ColumnStyles[0] = new ColumnStyle(SizeType.Percent, 100);
             bottom.Controls.Add(_summary, 0, 0);
@@ -149,16 +149,16 @@ namespace DrvInstaller
         {
             string old = (string)item.Tag, ext = DriverService.DeviceListExt, name = label.Trim();
             if (!name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) name += ext;
-            if (name.Length == ext.Length || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { Log("쓸 수 없는 이름입니다: " + label); return; }
+            if (name.Length == ext.Length || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { Log(Lang.T("쓸 수 없는 이름입니다: ") + label); return; }
             string target = Path.Combine(Path.GetDirectoryName(old), name);
             if (string.Equals(target, old, StringComparison.Ordinal)) return;
             try { File.Move(old, target); }   // fails if another file has that name
-            catch (Exception ex) { Log("이름을 바꾸지 못함 " + Path.GetFileName(old) + ": " + ex.Message); return; }
+            catch (Exception ex) { Log(Lang.T("이름을 바꾸지 못함 ") + Path.GetFileName(old) + ": " + ex.Message); return; }
             PcDevices pc;
             if (_loaded.TryGetValue(old, out pc)) { _loaded.Remove(old); _loaded[target] = pc; }
             item.Tag = target;
             BeginInvoke((Action)(() => item.Text = name));   // after the edit box closes, which keeps the old text
-            Log(string.Format("이름 바꿈: {0} -> {1}", Path.GetFileName(old), name));
+            Log(string.Format(Lang.T("이름 바꿈: {0} -> {1}"), Path.GetFileName(old), name));
         }
 
         internal static void Columns(ListView v, float k, params object[] nameWidth)
@@ -180,7 +180,7 @@ namespace DrvInstaller
         async void Reload()
         {
             string dir = _folder.Text.Trim().Trim('"');
-            if (!Directory.Exists(dir)) { Log("폴더가 없습니다: " + dir); return; }
+            if (!Directory.Exists(dir)) { Log(Lang.T("폴더가 없습니다: ") + dir); return; }
             DriverService.RememberListFolder(dir);
             UseWaitCursor = true;
             var lines = new List<string>();
@@ -189,7 +189,7 @@ namespace DrvInstaller
                 var d = new Dictionary<string, PcDevices>(StringComparer.OrdinalIgnoreCase);
                 foreach (var f in DriverService.DeviceListFiles(dir))
                     try { d[f] = DriverService.LoadDeviceList(f); }
-                    catch (Exception ex) { d[f] = null; lines.Add("읽지 못함 " + Path.GetFileName(f) + ": " + ex.Message); }
+                    catch (Exception ex) { d[f] = null; lines.Add(Lang.T("읽지 못함 ") + Path.GetFileName(f) + ": " + ex.Message); }
                 return d;
             });
             UseWaitCursor = false;
@@ -203,13 +203,13 @@ namespace DrvInstaller
                 _files.Items.Add(new ListViewItem(new[]
                 {
                     Path.GetFileName(kv.Key), pc == null ? "" : pc.Devices.Count.ToString(CultureInfo.InvariantCulture),
-                    pc == null ? "(읽지 못함)" : names.Length == 1 ? names[0] : string.Format("{0}대: {1}", names.Length, string.Join(", ", names)),
+                    pc == null ? Lang.T("(읽지 못함)") : names.Length == 1 ? names[0] : string.Format(Lang.T("{0}대: {1}"), names.Length, string.Join(", ", names)),
                 }) { Tag = kv.Key });
             }
             _files.EndUpdate();
             ShowDevices();
             foreach (var l in lines) Log(l);
-            Log(string.Format("{0}: 목록 {1}개", dir, loaded.Count));
+            Log(string.Format(Lang.T("{0}: 목록 {1}개"), dir, loaded.Count));
         }
 
         // The devices of the selected lists (several: each device once per list).
@@ -218,22 +218,22 @@ namespace DrvInstaller
             var files = Selected();
             var lists = files.Select(f => { PcDevices pc; return _loaded.TryGetValue(f, out pc) ? pc : null; }).Where(pc => pc != null).ToList();
             _devices.SetDevices(lists.SelectMany(pc => pc.Devices));
-            _title.Text = files.Length == 0 ? "장치" : files.Length == 1 ? Path.GetFileNameWithoutExtension(files[0]) + "의 장치" : string.Format("목록 {0}개의 장치", files.Length);
-            _count.Text = files.Length == 0 ? "왼쪽에서 목록을 고르세요" : string.Format("{0}개", _devices.DeviceCount);
-            _summary.Text = string.Format("목록 {0}개, 선택 {1}개", _files.Items.Count, files.Length);
+            _title.Text = files.Length == 0 ? Lang.T("장치") : files.Length == 1 ? string.Format(Lang.T("{0}의 장치"), Path.GetFileNameWithoutExtension(files[0])) : string.Format(Lang.T("목록 {0}개의 장치"), files.Length);
+            _count.Text = files.Length == 0 ? Lang.T("왼쪽에서 목록을 고르세요") : string.Format(Lang.T("{0}개"), _devices.DeviceCount);
+            _summary.Text = string.Format(Lang.T("목록 {0}개, 선택 {1}개"), _files.Items.Count, files.Length);
             foreach (var b in new[] { _pick, _merge, _delete }) b.Enabled = files.Length > 0;
             _rename.Enabled = files.Length == 1;
             // The selected list's details (several: their totals).
-            _inName.Text = files.Length == 0 ? "목록을 고르세요" : files.Length == 1 ? Path.GetFileName(files[0]) : string.Format("목록 {0}개", files.Length);
+            _inName.Text = files.Length == 0 ? Lang.T("목록을 고르세요") : files.Length == 1 ? Path.GetFileName(files[0]) : string.Format(Lang.T("목록 {0}개"), files.Length);
             var pcs = lists.SelectMany(DriverService.ComputersOf).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            _inSub.Text = pcs.Count == 0 ? "" : pcs.Count == 1 ? pcs[0] : string.Format("PC {0}대: {1}", pcs.Count, string.Join(", ", pcs.Take(12)) + (pcs.Count > 12 ? ", ..." : ""));
+            _inSub.Text = pcs.Count == 0 ? "" : pcs.Count == 1 ? pcs[0] : string.Format(Lang.T("PC {0}대: {1}"), pcs.Count, string.Join(", ", pcs.Take(12)) + (pcs.Count > 12 ? ", ..." : ""));
             if (files.Length == 1 && lists.Count == 1)
             {
                 var pc = lists[0];
-                _inStats.Text = string.Format("Windows {0}\n사양 키 {1}\n장치 {2}개\n수정 {3:yyyy-MM-dd HH:mm}", pc.Os, string.IsNullOrEmpty(pc.Profile) ? "없음" : pc.Profile,
+                _inStats.Text = string.Format(Lang.T("Windows {0}\n사양 키 {1}\n장치 {2}개\n수정 {3:yyyy-MM-dd HH:mm}"), pc.Os, string.IsNullOrEmpty(pc.Profile) ? Lang.T("없음") : pc.Profile,
                                               pc.Devices.Count, File.GetLastWriteTime(files[0]));
             }
-            else _inStats.Text = files.Length > 1 ? string.Format("장치 {0}개 (목록마다 따로 셈)", _devices.DeviceCount) : files.Length == 1 ? "읽지 못한 목록입니다" : "";
+            else _inStats.Text = files.Length > 1 ? string.Format(Lang.T("장치 {0}개 (목록마다 따로 셈)"), _devices.DeviceCount) : files.Length == 1 ? Lang.T("읽지 못한 목록입니다") : "";
             _inPath.Text = files.Length == 1 ? files[0] : files.Length > 1 ? Path.GetDirectoryName(files[0]) : "";
         }
 
@@ -241,33 +241,33 @@ namespace DrvInstaller
         {
             var files = Selected();
             if (files.Length == 0) return;
-            if (Dark.Message(this, string.Format("장치 목록 {0}개를 삭제할까요?\r\n\r\n{1}", files.Length, string.Join("\r\n", files.Take(10).Select(Path.GetFileName)) + (files.Length > 10 ? "\r\n..." : "")),
+            if (Dark.Message(this, string.Format(Lang.T("장치 목록 {0}개를 삭제할까요?\r\n\r\n{1}"), files.Length, string.Join("\r\n", files.Take(10).Select(Path.GetFileName)) + (files.Length > 10 ? "\r\n..." : "")),
                                 Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
             foreach (var f in files)
-                try { File.Delete(f); Log("삭제: " + Path.GetFileName(f)); }
-                catch (Exception ex) { Log("삭제하지 못함 " + Path.GetFileName(f) + ": " + ex.Message); }
+                try { File.Delete(f); Log(Lang.T("삭제: ") + Path.GetFileName(f)); }
+                catch (Exception ex) { Log(Lang.T("삭제하지 못함 ") + Path.GetFileName(f) + ": " + ex.Message); }
             Reload();
         }
 
         async void Merge()
         {
             var files = Selected();
-            if (files.Length == 0) { Log("합칠 목록을 고르세요."); return; }
+            if (files.Length == 0) { Log(Lang.T("합칠 목록을 고르세요.")); return; }
             var outDir = Path.Combine(Path.GetDirectoryName(files[0]), "merged");
             var lines = new List<string>();
             try
             {
                 int read = await Task.Run(() => DriverService.MergeListFiles(files, outDir, lines.Add));
                 foreach (var l in lines) Log(l);
-                Log(string.Format("목록 {0}개를 합쳐 {1}에 저장했습니다.", read, outDir));
+                Log(string.Format(Lang.T("목록 {0}개를 합쳐 {1}에 저장했습니다."), read, outDir));
             }
-            catch (Exception ex) { Log("합치지 못했습니다: " + ex.Message); }
+            catch (Exception ex) { Log(Lang.T("합치지 못했습니다: ") + ex.Message); }
         }
 
         void Pick()
         {
             var files = Selected();
-            if (files.Length == 0) { Log("드라이버를 고를 목록을 고르세요."); return; }
+            if (files.Length == 0) { Log(Lang.T("드라이버를 고를 목록을 고르세요.")); return; }
             _openPack().PickWhenLoaded(files);
         }
     }
@@ -276,7 +276,7 @@ namespace DrvInstaller
     // then its devices by name. Classes start folded; opened ones stay open when the devices change.
     sealed class DeviceTree : ListView
     {
-        const string Title = "장치 종류 / 장치";
+        static string Title { get { return Lang.T("장치 종류 / 장치"); } }
         readonly HashSet<string> _opened = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
         List<DeviceInfo> _all = new List<DeviceInfo>();
         Font _bold;
@@ -284,7 +284,7 @@ namespace DrvInstaller
         public DeviceTree(float k)
         {
             Dark.DrawHeader(this);
-            ListsForm.Columns(this, k, Title, 300, "드라이버 INF", 110, "날짜", 80, "버전", 110, "오류", 40, "하드웨어 ID", 360);
+            ListsForm.Columns(this, k, Title, 300, Lang.T("드라이버 INF"), 110, Lang.T("날짜"), 80, Lang.T("버전"), 110, Lang.T("오류"), 40, Lang.T("하드웨어 ID"), 360);
             MouseClick += (s, e) => { var hit = HitTest(e.Location).Item; if (hit != null && hit.Tag is string) Fold(hit); };
             KeyDown += (s, e) =>
             {
@@ -316,14 +316,14 @@ namespace DrvInstaller
                     foreach (var d in g.OrderBy(d => d.Name ?? d.DeviceId, StringComparer.CurrentCultureIgnoreCase))
                         Items.Add(new ListViewItem(new[]
                         {
-                            "      " + (d.Name ?? d.DeviceId), d.DriverInf ?? "(없음)",
+                            "      " + (d.Name ?? d.DeviceId), d.DriverInf ?? Lang.T("(없음)"),
                             d.DriverDate == DateTime.MinValue ? "" : d.DriverDate.ToString("yyyy-MM-dd"), d.DriverVersion == null ? "" : d.DriverVersion.ToString(),
                             d.ErrorCode == 0 ? "" : d.ErrorCode.ToString(CultureInfo.InvariantCulture), d.HardwareIds.FirstOrDefault() ?? "",
                         }));
             }
             EndUpdate();
             if (Items.Count > 0) TopItem = Items[Math.Min(top, Items.Count - 1)];
-            Columns[0].Text = anyGuessed ? Title + " (종류 정보 없는 목록은 ID로 추정)" : Title;
+            Columns[0].Text = anyGuessed ? Title + Lang.T(" (종류 정보 없는 목록은 ID로 추정)") : Title;
         }
 
         void Fold(ListViewItem header)
