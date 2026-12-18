@@ -200,7 +200,7 @@ enum { IDC_SOURCE = 100, IDC_FOLDER, IDC_FILE, IDC_PREVIEW, IDC_LIST, IDC_LOG, I
 enum { WM_APP_LOG = WM_APP + 1, WM_APP_PREVIEWED, WM_APP_INSTALLED };
 
 struct App {
-    HWND wnd = nullptr, source, folderBtn, fileBtn, previewBtn, list, log, installBtn, status;
+    HWND wnd = nullptr, source, folderBtn, fileBtn, list, log, installBtn, status;
     HFONT font = nullptr;
     Settings settings;
     Preview preview;
@@ -223,7 +223,7 @@ static void AppendLog(const wstring& s)
 static void SetBusy(bool busy, const wstring& status)
 {
     g.busy = busy;
-    for (HWND h : { g.source, g.folderBtn, g.fileBtn, g.previewBtn, g.installBtn }) EnableWindow(h, !busy);
+    for (HWND h : { g.source, g.folderBtn, g.fileBtn, g.installBtn }) EnableWindow(h, !busy);
     SetWindowTextW(g.status, status.c_str());
 }
 
@@ -253,7 +253,7 @@ static void StartPreview()
     wstring src = SourceText();
     if (src.empty() || !SourceExists(src)) { MessageBoxW(g.wnd, (L"소스를 찾을 수 없습니다:\n" + src).c_str(), L"PackLoom", MB_ICONWARNING); g.autoPending = false; return; }
     SetBusy(true, L"장치를 검색하고 소스를 읽는 중...");
-    AppendLog(L"[미리보기] " + src);
+    AppendLog(L"[드라이버 찾기] " + src);
     ListView_DeleteAllItems(g.list);
     CloseHandle(CreateThread(nullptr, 0, PreviewThread, new wstring(src), 0, nullptr));
 }
@@ -359,7 +359,7 @@ static void BrowseFolder()
     PIDLIST_ABSOLUTE id = SHBrowseForFolderW(&bi);
     if (!id) return;
     wchar_t path[MAX_PATH];
-    if (SHGetPathFromIDListW(id, path)) SetWindowTextW(g.source, path);
+    if (SHGetPathFromIDListW(id, path)) { SetWindowTextW(g.source, path); StartPreview(); }
     CoTaskMemFree(id);
 }
 
@@ -372,16 +372,15 @@ static void BrowseFile()
     of.lpstrFile = path;
     of.nMaxFile = ARRAYSIZE(path);
     of.Flags = OFN_FILEMUSTEXIST | OFN_HIDEREADONLY;
-    if (GetOpenFileNameW(&of)) SetWindowTextW(g.source, path);
+    if (GetOpenFileNameW(&of)) { SetWindowTextW(g.source, path); StartPreview(); }
 }
 
 static void Layout(int w, int h)
 {
     const int m = 8, rowH = 24, btnW = 80, logH = 150;
-    MoveWindow(g.source, m, m, w - 3 * btnW - 5 * m, rowH, TRUE);
-    MoveWindow(g.folderBtn, w - 3 * btnW - 3 * m, m, btnW, rowH, TRUE);
-    MoveWindow(g.fileBtn, w - 2 * btnW - 2 * m, m, btnW, rowH, TRUE);
-    MoveWindow(g.previewBtn, w - btnW - m, m, btnW, rowH, TRUE);
+    MoveWindow(g.source, m, m, w - 2 * btnW - 4 * m, rowH, TRUE);
+    MoveWindow(g.folderBtn, w - 2 * btnW - 2 * m, m, btnW, rowH, TRUE);
+    MoveWindow(g.fileBtn, w - btnW - m, m, btnW, rowH, TRUE);
     int listTop = m + rowH + m, bottomTop = h - m - rowH;
     MoveWindow(g.list, m, listTop, w - 2 * m, bottomTop - logH - 2 * m - listTop, TRUE);
     MoveWindow(g.log, m, bottomTop - logH - m, w - 2 * m, logH, TRUE);
@@ -406,7 +405,6 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         g.source = make(L"EDIT", g.settings.source.c_str(), WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, IDC_SOURCE);
         g.folderBtn = make(L"BUTTON", L"폴더...", WS_TABSTOP, 0, IDC_FOLDER);
         g.fileBtn = make(L"BUTTON", L"팩 파일...", WS_TABSTOP, 0, IDC_FILE);
-        g.previewBtn = make(L"BUTTON", L"미리보기", WS_TABSTOP | BS_DEFPUSHBUTTON, 0, IDC_PREVIEW);
         g.list = make(WC_LISTVIEWW, L"", WS_TABSTOP | LVS_REPORT | LVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, IDC_LIST);
         ListView_SetExtendedListViewStyle(g.list, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
         const wchar_t* cols[] = { L"장치", L"판단", L"고른 드라이버 (날짜, 버전)", L"이유" };
@@ -423,8 +421,11 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         g.installBtn = make(L"BUTTON", L"설치", WS_TABSTOP, 0, IDC_INSTALL);
         wstring os = TargetOs::Current().Str();
         AppendLog(L"drvsetupxp " APP_VERSION L" · " + os + (IsAdmin() ? L"" : L" · 관리자 아님: 설치할 수 없습니다"));
-        if (IsWow64()) AppendLog(L"주의: 64비트 Windows에서는 x64 빌드로 설치하세요 (32비트 빌드는 미리보기만 됩니다).");
+        if (IsWow64()) AppendLog(L"주의: 64비트 Windows에서는 x64 빌드로 설치하세요 (32비트 빌드는 드라이버 찾기만 됩니다).");
+        // As drvsetup.exe: no 드라이버 찾기 button; they are found at start, after an install, and when the source is picked
+        // (폴더... / 팩 파일..., or Enter in the source box).
         if (!g.settings.source.empty()) PostMessageW(wnd, WM_COMMAND, IDC_PREVIEW, 0);
+        else SetWindowTextW(g.status, L"드라이버 폴더나 팩 파일을 고르면 설치할 드라이버를 찾습니다.");
         return 0;
     }
     case WM_SIZE:
@@ -439,6 +440,7 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         case IDC_FOLDER: BrowseFolder(); return 0;
         case IDC_FILE: BrowseFile(); return 0;
         case IDC_PREVIEW: StartPreview(); return 0;
+        case IDOK: if (GetFocus() == g.source) StartPreview(); return 0;   // Enter (IsDialogMessage); not from the list, which would drop the ticks
         case IDC_INSTALL: StartInstall(true); return 0;
         }
         break;
