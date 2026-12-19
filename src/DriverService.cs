@@ -10,6 +10,7 @@ using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Microsoft.Win32;
 
 namespace DrvInstaller
@@ -669,52 +670,103 @@ namespace DrvInstaller
             return worst;
         }
 
+        // One pack's part in an install: its INFs, and where they were extracted to. Path null = a folder source's loose INFs.
+        sealed class PackJob
+        {
+            public string Path, Name, Label, Temp, Root;
+            public List<string> Infs;
+            public Exception Error;
+            public Task Unpacked;
+            public string Prefix { get { return Name.Length == 0 ? "" : Name + PackSep; } }   // + an INF here = its InfCandidate.Path, which progress goes by
+        }
+
         // Install just the chosen INFs, e.g. those of the devices the user ticked in the GUI. From an archive only their folders are extracted; from a
-        // folder, "pack.7z|dir/x.inf" entries are installed out of that pack file.
+        // folder, "pack.7z|dir/x.inf" entries are installed out of that pack file. Packs are extracted one after another in the
+        // background while the ones that are ready get installed (installs run one at a time).
         public static int InstallSelected(string path, List<DriverChoice> chosen, out string output, IProgress<InstallProgress> progress = null)
         {
             if (!SourceExists(path))
                 throw new FileNotFoundException("path not found: " + path);
-            if (Directory.Exists(path))
-            {
-                var sb = new StringBuilder();
-                int worst = 0;
-                foreach (var g in chosen.GroupBy(c => c.Inf.Path.IndexOf(PackSep) < 0 ? "" : c.Inf.Path.Substring(0, c.Inf.Path.IndexOf(PackSep)),
-                                                 StringComparer.OrdinalIgnoreCase))
+            bool folder = Directory.Exists(path), stop = false;
+            var jobs = chosen.GroupBy(c => !folder || c.Inf.Path.IndexOf(PackSep) < 0 ? "" : c.Inf.Path.Substring(0, c.Inf.Path.IndexOf(PackSep)),
+                                      StringComparer.OrdinalIgnoreCase)
+                .Select(g => new PackJob
                 {
-                    string o;
-                    var inner = g.Select(c => c.Inf.Path.Substring(g.Key.Length == 0 ? 0 : g.Key.Length + 1)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                    worst = Worse(worst, g.Key.Length == 0 ? InstallInfs(path, inner, "", progress, out o)
-                                       : InstallFromPack(Path.Combine(path, g.Key.Replace('/', '\\')), inner, DeviceLabel(g.Select(c => c.Name)), g.Key + PackSep, progress, out o));
-                    if (g.Key.Length > 0) sb.AppendLine("== pack " + g.Key);
-                    sb.Append(o);
-                }
-                output = sb.ToString();
-                return worst;
+                    Path = !folder ? path : g.Key.Length == 0 ? null : Path.Combine(path, g.Key.Replace('/', '\\')),
+                    Name = g.Key,
+                    Label = DeviceLabel(g.Select(c => c.Name)),
+                    Infs = g.Select(c => c.Inf.Path.Substring(g.Key.Length == 0 ? 0 : g.Key.Length + 1)).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+                }).ToList();
+            Task unpacking = Task.FromResult(0);
+            foreach (var j in jobs.Where(j => j.Path != null))
+            {
+                var job = j;
+                unpacking = job.Unpacked = unpacking.ContinueWith(t => { if (!stop) Unpack(job, progress); }, TaskScheduler.Default);
             }
-            return InstallFromPack(path, chosen.Select(c => c.Inf.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-                                   DeviceLabel(chosen.Select(c => c.Name)), "", progress, out output);
-        }
-
-        // prefix + an INF here = its InfCandidate.Path, which progress goes by.
-        static int InstallFromPack(string path, List<string> infs, string label, string prefix, IProgress<InstallProgress> progress, out string output)
-        {
-            if (!SourceExists(path))
-                throw new FileNotFoundException("path not found: " + path);
-            string temp = NewInstallDir(label);
+            var sb = new StringBuilder();
+            int worst = 0;
             try
             {
-                foreach (var inf in infs) Report(progress, prefix + inf, InstallStep.Extracting);
-                string folder = temp;
-                if (CanPickFiles(path)) folder = ExtractDirs(path, MatchDirs(infs), temp);
-                else Extract(path, temp);
-                foreach (var inf in infs) Report(progress, prefix + inf, InstallStep.Waiting);
-                return InstallInfs(folder, infs, prefix, progress, out output);
+                if (!OnFixedDrive(path)) unpacking.Wait();
+                foreach (var job in jobs)
+                {
+                    if (job.Path != null)
+                    {
+                        job.Unpacked.Wait();
+                        // Once more: an install may have cut the source off for a moment (USB, chipset), or made room on the disk.
+                        if (job.Error != null && job != jobs[0]) Unpack(job, progress);
+                        if (job.Name.Length > 0) sb.AppendLine("== pack " + job.Name);
+                        if (job.Error != null)
+                        {
+                            DeleteTree(job.Temp);
+                            job.Temp = null;
+                            if (jobs.Count == 1) throw new IOException(job.Error.Message, job.Error);
+                            sb.AppendLine("skipped: " + job.Error.Message);
+                            foreach (var inf in job.Infs) Report(progress, job.Prefix + inf, InstallStep.Failed, 2);
+                            worst = Worse(worst, 2);   // ERROR_FILE_NOT_FOUND, as drvsetupxp
+                            continue;
+                        }
+                    }
+                    string o;
+                    worst = Worse(worst, InstallInfs(job.Root ?? path, job.Infs, job.Prefix, progress, out o));
+                    sb.Append(o);
+                    if (job.Temp != null) DoneWith(job.Temp);
+                    job.Temp = null;
+                }
             }
             finally
             {
-                DoneWith(temp);
+                stop = true;
+                unpacking.Wait();
+                foreach (var job in jobs.Where(j => j.Temp != null)) DoneWith(job.Temp);
             }
+            output = sb.ToString();
+            return worst;
+        }
+
+        // Extract what a job needs; a failure is left in Error.
+        static void Unpack(PackJob job, IProgress<InstallProgress> progress)
+        {
+            job.Error = null;
+            foreach (var inf in job.Infs) Report(progress, job.Prefix + inf, InstallStep.Extracting);
+            try
+            {
+                if (!SourceExists(job.Path)) throw new FileNotFoundException("path not found: " + job.Path);
+                if (job.Temp == null) job.Temp = NewInstallDir(job.Label);
+                job.Root = job.Temp;
+                if (CanPickFiles(job.Path)) job.Root = ExtractDirs(job.Path, MatchDirs(job.Infs), job.Temp);
+                else Extract(job.Path, job.Temp);
+            }
+            catch (Exception ex) { job.Error = ex; }
+            foreach (var inf in job.Infs) Report(progress, job.Prefix + inf, InstallStep.Waiting);
+        }
+
+        // False for a network share, a USB stick or a CD: installing a network or USB driver can cut those off, so
+        // everything is extracted before the first install.
+        static bool OnFixedDrive(string path)
+        {
+            try { return new DriveInfo(Path.GetPathRoot(Path.GetFullPath(path))).DriveType == DriveType.Fixed; }
+            catch (Exception) { return false; }   // \\server\share
         }
 
         static void Report(IProgress<InstallProgress> progress, string inf, InstallStep step, int code = 0)

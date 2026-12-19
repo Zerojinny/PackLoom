@@ -208,6 +208,7 @@ struct App {
     Settings settings;
     Preview preview;
     std::map<size_t, InstallStep> steps;   // the install under way: a choice's index -> where it is
+    std::set<wstring> unpacked;   // its INFs whose extracting has begun
     std::map<wstring, int> tried;   // TriedKey -> exit code, kept over the search after an install
     std::set<wstring> seen;     // TriedKey of every driver recommended when an install started: not ticked again by itself
     int doneSoFar = 0, failedSoFar = 0, rcSoFar = 0;   // the install the user started and the ones that followed it by themselves, together
@@ -548,8 +549,16 @@ static void ShowStep(const StepNote& s)
     g.filling = false;
     SyncClassTicks();
     size_t ended = std::count_if(g.steps.begin(), g.steps.end(), [](const std::pair<const size_t, InstallStep>& k) { return k.second >= StepDone; });
-    size_t now = std::min(g.steps.size(), ended + 1);
-    if (s.step == StepExtracting) Status(Fmt(T(L"드라이버를 푸는 중 (%zu/%zu)... 큰 드라이버 팩은 몇 분 걸릴 수 있습니다."), now, g.steps.size()));
+    size_t now = std::min(g.steps.size(), ended + 1), unpacked = 0;
+    // Packs are extracted while others install: the status line goes by the install, and by the extracting only when that is all there is.
+    if (s.step == StepExtracting) g.unpacked.insert(s.inf);
+    bool extracting = false, installing = false;
+    for (auto& k : g.steps) {
+        extracting |= k.second == StepExtracting;
+        installing |= k.second == StepInstalling;
+        unpacked += g.unpacked.count(g.preview.choices[k.first].inf->path);
+    }
+    if (extracting && !installing) Status(Fmt(T(L"드라이버를 푸는 중 (%zu/%zu)... 큰 드라이버 팩은 몇 분 걸릴 수 있습니다."), unpacked, g.steps.size()));
     else if (s.step == StepInstalling) Status(Fmt(T(L"설치 중 (%zu/%zu): %s"), now, g.steps.size(), names.c_str()));
 }
 
@@ -604,6 +613,7 @@ static void StartInstall(bool followUp)
     SetBusy(true, T(L"설치 중... (큰 드라이버 팩은 몇 분 걸릴 수 있습니다)"));
     AppendLog(Fmt(T(L"[설치] %s (체크한 장치 %zu개)"), job->source.c_str(), ticked));
     g.steps.clear();
+    g.unpacked.clear();
     for (int i = 0; i < n; i++) {
         LPARAM k = RowParam(i);
         if (k < 0 || !ListView_GetCheckState(g.list, i)) continue;

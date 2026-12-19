@@ -1554,6 +1554,60 @@ static wstring NewInstallDir(const wstring& extractFolder, const wstring& label)
     return d;
 }
 
+// One pack's part in an install: its INFs, and where they were extracted to. archive empty = a folder source's loose INFs.
+struct PackJob {
+    wstring pack, archive, label, temp, root, err;
+    vector<wstring> infs;
+    bool ok = true;
+    HANDLE ready = nullptr;
+};
+struct UnpackRun { vector<PackJob>* jobs; const InstallSettings* settings; void* ctx; volatile LONG stop; };
+
+// Extract the folders a job needs; a failure is left in ok and err.
+static void Unpack(PackJob& job, const InstallSettings& s, void* ctx)
+{
+    auto step = [&](InstallStep to) { for (auto& p : job.infs) if (s.step) s.step(ctx, p, to, 0); };
+    step(StepExtracting);
+    int image;
+    wstring file = SplitImageIndex(job.archive, image), prefix, includes;
+    if (job.temp.empty()) job.temp = NewInstallDir(s.extractFolder, job.label);
+    std::set<wstring> dirs;
+    for (auto& p : job.infs) {
+        wstring d = DirOf(p.substr(job.pack.empty() ? 0 : job.pack.size() + 1));
+        std::replace(d.begin(), d.end(), L'/', L'\\');
+        dirs.insert(d);
+    }
+    job.ok = ImagePrefix(file, image, prefix, job.err);
+    for (auto& d : dirs) {
+        wstring p = prefix + d;
+        while (!p.empty() && p.back() == L'\\') p.pop_back();
+        if (p.empty()) { includes.clear(); break; }   // a root INF: everything
+        includes += L" " + Q(L"-ir!" + p + L"\\*");
+    }
+    if (job.ok) job.ok = Run7z(L"x " + Q(file) + L" -o" + Q(job.temp) + L" -y" + includes, job.err);
+    job.root = Join(job.temp, prefix);
+    step(StepWaiting);
+}
+
+static DWORD WINAPI UnpackThread(LPVOID arg)
+{
+    UnpackRun* run = (UnpackRun*)arg;
+    for (auto& job : *run->jobs) {
+        if (!job.archive.empty() && !run->stop) Unpack(job, *run->settings, run->ctx);
+        SetEvent(job.ready);
+    }
+    return 0;
+}
+
+// False for a network share, a USB stick or a CD: installing a network or USB driver can cut those off, so
+// everything is extracted before the first install.
+static bool OnFixedDrive(const wstring& path)
+{
+    wstring full = FullPath(path);
+    return full.size() > 2 && full[1] == L':' && GetDriveTypeW(full.substr(0, 3).c_str()) == DRIVE_FIXED;
+}
+
+// Packs are extracted one after another in the background while the ones that are ready get installed (one at a time).
 int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, const InstallSettings& s,
                     void (*log)(void*, const wstring&), void* ctx, int& installed)
 {
@@ -1576,54 +1630,50 @@ int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, c
         size_t bar = c.inf->path.find(L'|');
         if (c.install) devicesOf[bar == wstring::npos ? L"" : c.inf->path.substr(0, bar)].push_back(c.name);
     }
-    std::map<wstring, vector<wstring>> byPack;   // "" = loose INFs of a folder source (or the source pack itself)
-    vector<wstring> packOrder;
+    vector<PackJob> jobs;   // pack "" = loose INFs of a folder source (or the source pack itself)
     for (auto& p : infs) {
         size_t bar = p.find(L'|');
         wstring pack = bar == wstring::npos ? L"" : p.substr(0, bar);
-        if (!byPack.count(pack)) packOrder.push_back(pack);
-        byPack[pack].push_back(p);
-    }
-    for (auto& pack : packOrder) {
-        // Where the INFs are on disk: the folder itself, or the needed folders of the pack extracted.
-        wstring archive = dirSource ? (pack.empty() ? L"" : Join(FullPath(source), pack)) : source, root, temp, err;
-        if (archive.empty()) root = FullPath(source);
-        else {
-            int image;
-            wstring file = SplitImageIndex(archive, image), prefix;
-            temp = NewInstallDir(s.extractFolder, DeviceLabel(devicesOf[pack]));
-            for (auto& p : byPack[pack]) step(p, StepExtracting, 0);
-            wstring includes;
-            std::set<wstring> dirs;
-            for (auto& p : byPack[pack]) {
-                wstring in = p.substr(pack.empty() ? 0 : pack.size() + 1);
-                wstring d = DirOf(in);
-                std::replace(d.begin(), d.end(), L'/', L'\\');
-                dirs.insert(d);
-            }
-            bool ok = ImagePrefix(file, image, prefix, err);
-            for (auto& d : dirs) {
-                wstring p = prefix + d;
-                while (!p.empty() && p.back() == L'\\') p.pop_back();
-                if (p.empty()) { includes.clear(); break; }   // a root INF: everything
-                includes += L" " + Q(L"-ir!" + p + L"\\*");
-            }
-            if (ok) ok = Run7z(L"x " + Q(file) + L" -o" + Q(temp) + L" -y" + includes, err);
-            if (!ok) {
-                log(ctx, L"== pack " + (pack.empty() ? NameOf(source) : pack) + L": " + err);
-                for (auto& p : byPack[pack]) step(p, StepFailed, ERROR_FILE_NOT_FOUND);
-                worst = Worse(worst, ERROR_FILE_NOT_FOUND);
-                DeleteTree(temp);
-                continue;
-            }
-            for (auto& p : byPack[pack]) step(p, StepWaiting, 0);
-            root = Join(temp, prefix);
-            if (!pack.empty()) log(ctx, L"== pack " + pack);
+        auto job = std::find_if(jobs.begin(), jobs.end(), [&](const PackJob& j) { return j.pack == pack; });
+        if (job == jobs.end()) {
+            PackJob n;
+            n.pack = pack;
+            n.archive = dirSource ? (pack.empty() ? L"" : Join(FullPath(source), pack)) : source;
+            n.label = DeviceLabel(devicesOf[pack]);
+            n.ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+            job = jobs.insert(jobs.end(), n);
         }
-        for (auto& p : byPack[pack]) {
-            wstring in = p.substr(pack.empty() ? 0 : pack.size() + 1);
+        job->infs.push_back(p);
+    }
+    UnpackRun run = { &jobs, &s, ctx, 0 };
+    HANDLE unpacking = CreateThread(nullptr, 0, UnpackThread, &run, 0, nullptr);
+    if (!unpacking) UnpackThread(&run);
+    else if (!OnFixedDrive(source)) WaitForSingleObject(unpacking, INFINITE);
+    auto finish = [&](PackJob& job, bool inUse) {
+        if (job.temp.empty()) return;
+        if (s.deleteExtracted && !inUse) DeleteTree(job.temp);
+        else log(ctx, L"   extracted drivers kept in " + job.temp);
+        job.temp.clear();
+    };
+    bool hung = false;
+    for (auto& job : jobs) {
+        if (hung) break;
+        WaitForSingleObject(job.ready, INFINITE);
+        // Once more: an install may have cut the source off for a moment (USB, chipset), or made room on the disk.
+        if (!job.ok && &job != &jobs[0]) Unpack(job, s, ctx);
+        if (!job.ok) {
+            log(ctx, L"== pack " + (job.pack.empty() ? NameOf(source) : job.pack) + L": " + job.err);
+            for (auto& p : job.infs) step(p, StepFailed, ERROR_FILE_NOT_FOUND);
+            worst = Worse(worst, ERROR_FILE_NOT_FOUND);
+            DeleteTree(job.temp);
+            job.temp.clear();
+            continue;
+        }
+        if (!job.pack.empty()) log(ctx, L"== pack " + job.pack);
+        for (auto& p : job.infs) {
+            wstring in = p.substr(job.pack.empty() ? 0 : job.pack.size() + 1);
             std::replace(in.begin(), in.end(), L'/', L'\\');
-            wstring inf = Join(root, in);
+            wstring inf = Join(job.archive.empty() ? FullPath(source) : job.root, in);
             bool vista;
             wstring logPath = SetupLogPath(vista);
             ULONGLONG from = FileSize(logPath);
@@ -1643,14 +1693,15 @@ int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, c
             worst = Worse(worst, rc);
             if (rc == ERROR_TIMEOUT && s.infTimeoutMs != INFINITE) {
                 log(ctx, L"   timed out; the remaining drivers are left out (that install still holds Windows' installer)");
-                return worst;
+                hung = true;
+                break;
             }
         }
-        if (!temp.empty()) {
-            if (s.deleteExtracted) DeleteTree(temp);
-            else log(ctx, L"   extracted drivers kept in " + temp);
-        }
+        finish(job, hung);
     }
+    InterlockedExchange(&run.stop, 1);
+    if (unpacking) { WaitForSingleObject(unpacking, INFINITE); CloseHandle(unpacking); }
+    for (auto& job : jobs) { finish(job, false); CloseHandle(job.ready); }
     return worst;
 }
 

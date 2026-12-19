@@ -106,6 +106,7 @@ namespace DrvInstaller
         readonly HashSet<DeviceInfo> _ticked = new HashSet<DeviceInfo>();   // devices whose chosen INF will be installed
         string _previewedSource;   // the source _choices came from
         readonly Dictionary<DeviceInfo, InstallProgress> _steps = new Dictionary<DeviceInfo, InstallProgress>();   // the install under way
+        readonly HashSet<string> _unpacked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // its INFs whose extracting has begun
         readonly Dictionary<string, int> _tried = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);   // TriedKey -> exit code, kept over the rescan after an install
         bool _filling;             // FillDevices sets Checked itself: don't treat that as the user's click
         internal bool _autoInstall;        // drvsetup.exe: then install the ticked devices without asking
@@ -607,6 +608,7 @@ namespace DrvInstaller
             if (!all)
             {
                 EndSteps();
+                _unpacked.Clear();
                 foreach (var c in chosen) _steps[c.Device] = new InstallProgress { Inf = c.Inf.Path };
                 foreach (ListViewItem i in _devices.Items) ShowStep(i);
             }
@@ -705,8 +707,11 @@ namespace DrvInstaller
             _filling = false;
             SyncClassTicks();
             _count.Text = string.Format(T("{0}개"), _devices.Items.Cast<ListViewItem>().Count(i => i.Tag is DeviceInfo));
+            // Packs are extracted while others install: the status line goes by the install, and by the extracting only when that is all there is.
+            if (p.Step == InstallStep.Extracting) _unpacked.Add(p.Inf);
             int at = Math.Min(_steps.Count, 1 + _steps.Values.Count(s => s.Step >= InstallStep.Done));
-            if (p.Step == InstallStep.Extracting) _status.Text = string.Format(T("드라이버를 푸는 중 ({0}/{1})... 큰 드라이버 팩은 몇 분 걸릴 수 있습니다."), at, _steps.Count);
+            if (_steps.Values.Any(s => s.Step == InstallStep.Extracting) && !_steps.Values.Any(s => s.Step == InstallStep.Installing))
+                _status.Text = string.Format(T("드라이버를 푸는 중 ({0}/{1})... 큰 드라이버 팩은 몇 분 걸릴 수 있습니다."), _steps.Values.Count(s => _unpacked.Contains(s.Inf)), _steps.Count);
             else if (p.Step == InstallStep.Installing) _status.Text = string.Format(T("설치 중 ({0}/{1}): {2}"), at, _steps.Count, string.Join(", ", devices.Select(NameOf).Distinct()));
         }
 
