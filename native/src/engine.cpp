@@ -794,6 +794,14 @@ void HwidSet::Build(vector<DeviceInfo>& devs, const TargetOs& t)
     }
 }
 
+// Whether an INF in %windir%\INF came with Windows (an added one is oem<N>.inf). Windows
+// signs those through its system catalogs, so most name no CatalogFile of their own.
+static bool IsInBox(const wstring& installedInf)
+{
+    wstring n = Lower(installedInf);
+    return !(n.size() > 7 && IStarts(n, L"oem") && n.substr(n.size() - 4) == L".inf" && AllDigits(n.substr(3, n.size() - 7)));
+}
+
 static long long RankOf(bool isSigned, const wstring& picked, int feature)
 {
     int sig = isSigned ? 0 : Lower(picked).find(L".nt") != wstring::npos ? 0x8000 : 0xC000;
@@ -818,12 +826,13 @@ void HwidSet::SetOsAttr(InfCandidate& c, const wstring& osAttr) const
     c.catalogOk = !osAttr.empty() && osAttr.find(Fmt(L"2:%d.%d", os.major == 11 ? 10 : os.major, os.minor)) != wstring::npos;
 }
 
-bool HwidSet::Match(const InfRecord& r, InfCandidate& c) const
+bool HwidSet::Match(const InfRecord& r, InfCandidate& c, bool inBox) const
 {
     c = InfCandidate();
     c.path = r.path;
     bool isSigned;
     c.catalog = PickCatalog(r, isSigned);
+    isSigned = isSigned || inBox;
     for (auto& man : r.manufacturers) {
         int best = os.BestDecoration(man.decorations);
         int pos = best >= 0 ? 1 + best : os.arch == L"x86" ? 0 : -1;
@@ -1032,7 +1041,7 @@ static void RankCurrentDriver(DeviceInfo& d, const TargetOs& os, std::map<wstrin
             h.Build(one, os);
             InfCandidate cur;
             wstring matched;
-            if (h.Match(*it->second, cur)) d.currentRank = Score(d, cur, &d.matchingId, matched);
+            if (h.Match(*it->second, cur, IsInBox(d.driverInf))) d.currentRank = Score(d, cur, &d.matchingId, matched);
             if (d.currentRank != LLONG_MAX) return;
         }
     }
@@ -1846,6 +1855,9 @@ bool SelfTest(wstring& msg)
                  C = cand(L"C", Id, L"01/01/2021", true, true, L""), X = cand(L"X", Specific, L"01/01/2025", true, false, L""),
                  U = cand(L"U", Specific, L"01/01/2025", false, true, L""), F = cand(L"F", Id, L"01/01/2018", true, true, L"[Inst]\r\nFeatureScore=0x00"),
                  unsignedCur = cand(L"u", Id, L"01/01/2006", false, false, L"");
+    InfCandidate inBoxCur;
+    present.Match(InfRecord::Parse(L"tdibth.inf", TestInf(L",NTamd64", { L"[Dev.NTamd64]", L"%D%=Inst, " + Id })), inBoxCur, IsInBox(L"tdibth.inf"));
+    if (IsInBox(L"OEM38.inf")) { msg = L"selftest FAIL: an added INF taken for one of Windows"; return false; }
     InfCandidate G = cand(L"G", Id, L"01/01/2018", true, true, L"[Inst]\r\n[Inst.NT]\r\nFeatureScore=0x20\r\n[Inst.NTx86]\r\nFeatureScore=0x10\r\n[Inst.NTAMD64]\r\nFeatureScore=0x00");
     if (G.modelRanks.empty() || G.modelRanks[0] != 0) { msg = L"selftest FAIL: FeatureScore of the .NTamd64 install section"; return false; }
     InfRecord nt = InfRecord::Parse(L"nt.inf", TestInf(L",NT.6.1", { L"[Dev.NT.6.1]", L"%D%=Inst, " + Id, L"[Inst.NT]\r\n[Inst.NTx86]\r\nFeatureScore=0x10" }));
@@ -1867,6 +1879,7 @@ bool SelfTest(wstring& msg)
         { L"better rank, signed for this Windows", running(A, 0), { B }, L"B", true },
         { L"better rank, catalog for older Windows", running(A, 0), { X }, L"X", false },
         { L"signed replaces unsigned on the same ID", running(unsignedCur, 0), { A }, L"A", true },
+        { L"Windows' own driver counts as signed", running(inBoxCur, 0), { A }, L"A", false },
         { L"missing driver takes any match", TestDevice(nullptr, 28), { X }, L"X", true },
         { L"disabled device is not missing", running(A, 22), { C }, L"C", false },
     };

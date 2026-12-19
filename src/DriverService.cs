@@ -324,11 +324,12 @@ namespace DrvInstaller
         // a present ID. Like Windows: each [Manufacturer] entry uses only its best decoration
         // for this OS (NTx86 and too-new sections are skipped; undecorated = x86 only). A device
         // enumerates its less-specific IDs too, so exact matching covers Windows' own match.
-        public InfCandidate Match(InfRecord r)
+        public InfCandidate Match(InfRecord r, bool inBox = false)
         {
             var c = new InfCandidate { Path = r.Path };
             bool signed;
             c.Catalog = PickCatalog(r.VersionValue, out signed);
+            signed |= inBox;
             foreach (var man in r.Manufacturers)
             {
                 string decoration = Os.BestDecoration(man.Decorations);
@@ -363,6 +364,13 @@ namespace DrvInstaller
         {
             int sig = signed ? 0 : installPicked.IndexOf(".nt", StringComparison.OrdinalIgnoreCase) >= 0 ? 0x8000 : 0xC000;
             return (long)(sig + feature) << 16;
+        }
+
+        // Whether an INF in %windir%\INF came with Windows (an added one is oem<N>.inf). Windows
+        // signs those through its system catalogs, so most name no CatalogFile of their own.
+        internal static bool IsInBox(string installedInf)
+        {
+            return !Regex.IsMatch(installedInf, @"^oem\d+\.inf$", RegexOptions.IgnoreCase);
         }
 
         // SDIO calc_signature/pickcat over the [Version] CatalogFile entries (cat(key) = value
@@ -561,7 +569,7 @@ namespace DrvInstaller
                     try { text = File.Exists(p) ? File.ReadAllText(p) : null; } catch (IOException) { text = null; } catch (UnauthorizedAccessException) { text = null; }
                     infTexts[d.DriverInf] = text;
                 }
-                var cur = text == null ? null : HwidSet.FromDevices(new List<DeviceInfo> { d }, os).Match(d.DriverInf, text);
+                var cur = text == null ? null : HwidSet.FromDevices(new List<DeviceInfo> { d }, os).Match(InfRecord.Parse(d.DriverInf, text), HwidSet.IsInBox(d.DriverInf));
                 string matched;
                 if (cur != null) d.CurrentRank = Score(d, cur, d.MatchingId, out matched);
                 if (d.CurrentRank != long.MaxValue) return;
@@ -973,7 +981,7 @@ namespace DrvInstaller
         {
             var records = ListRecords(path, errors);
             anyInf = records.Count > 0;
-            return records.Select(present.Match).Where(c => c != null).ToList();
+            return records.Select(r => present.Match(r)).Where(c => c != null).ToList();
         }
 
         // Every INF in a source, PC-independent, paths as ListMatchingInfs gives them.
@@ -2090,6 +2098,8 @@ namespace DrvInstaller
                 return d;
             };
             var unsignedCur = cand("u", Id, "01/01/2006", false, false, "");
+            var inBoxCur = present.Match(InfRecord.Parse("tdibth.inf", TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, " + Id)), HwidSet.IsInBox("tdibth.inf"));
+            if (HwidSet.IsInBox("OEM38.inf")) { msg = "selftest FAIL: an added INF taken for one of Windows"; return false; }
             var picks = new[]
             {
                 Tuple.Create("more specific beats newer", pick(TestDevice(null, null, null), new[] { A, B, C }), B, true),
@@ -2101,6 +2111,7 @@ namespace DrvInstaller
                 Tuple.Create("better rank, signed for this Windows", pick(running(A, Id, 0), new[] { B }), B, true),
                 Tuple.Create("better rank, catalog for older Windows", pick(running(A, Id, 0), new[] { X }), X, false),
                 Tuple.Create("signed replaces unsigned on the same ID", pick(running(unsignedCur, Id, 0), new[] { A }), A, true),
+                Tuple.Create("Windows' own driver counts as signed", pick(running(inBoxCur, Id, 0), new[] { A }), A, false),
                 Tuple.Create("missing driver takes any match", pick(TestDevice(null, null, null, 28), new[] { X }), X, true),
                 Tuple.Create("disabled device is not missing", pick(running(A, Id, 22), new[] { C }), C, false),
             };

@@ -88,7 +88,7 @@ struct HwidSet {
     vector<DeviceInfo>* devices = nullptr;
     std::set<wstring> ids;   // upper-case
     void Build(vector<DeviceInfo>& devs, const TargetOs& t);
-    bool Match(const InfRecord& r, InfCandidate& c) const;
+    bool Match(const InfRecord& r, InfCandidate& c, bool inBox = false) const;
     wstring PickCatalog(const InfRecord& r, bool& isSigned) const;
     void SetOsAttr(InfCandidate& c, const wstring& osAttr) const;
 };
