@@ -1586,7 +1586,7 @@ static void Unpack(PackJob& job, const InstallSettings& s, void* ctx)
     }
     if (job.ok) job.ok = Run7z(L"x " + Q(file) + L" -o" + Q(job.temp) + L" -y" + includes, job.err);
     job.root = Join(job.temp, prefix);
-    step(StepWaiting);
+    step(job.ok ? StepExtracted : StepWaiting);
 }
 
 static DWORD WINAPI UnpackThread(LPVOID arg)

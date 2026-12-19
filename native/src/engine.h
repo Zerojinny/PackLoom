@@ -142,7 +142,7 @@ int RunCapture(const wstring& cmdline, std::string* output, DWORD timeoutMs = IN
 
 // Install the chosen INFs (paths as ListRecords gives them) from a source; log gets one block per INF.
 // Returns 0, 3010 (restart needed) or the first failure code. installed = INFs that went in.
-enum InstallStep { StepNone, StepWaiting, StepExtracting, StepInstalling, StepDone, StepFailed };
+enum InstallStep { StepNone, StepWaiting, StepExtracting, StepExtracted, StepInstalling, StepDone, StepFailed };
 struct InstallSettings {
     wstring extractFolder;
     bool deleteExtracted = false;

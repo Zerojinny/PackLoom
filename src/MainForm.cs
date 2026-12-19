@@ -723,9 +723,9 @@ namespace DrvInstaller
             var d = item.Tag as DeviceInfo;
             if (d == null || !_steps.TryGetValue(d, out p)) return;
             bool now = p.Step == InstallStep.Installing;
-            item.SubItems[3].Text = now ? T("설치 중...") : p.Step == InstallStep.Waiting ? T("대기 중") : p.Step == InstallStep.Extracting ? T("푸는 중...")
+            item.SubItems[3].Text = now ? T("설치 중...") : p.Step == InstallStep.Waiting ? T("대기 중") : p.Step == InstallStep.Extracting ? T("푸는 중...") : p.Step == InstallStep.Extracted ? T("압축 해제됨")
                                   : p.Step == InstallStep.Done ? T("설치 완료") : string.Format(T("설치 실패 (코드 {0})"), p.Code);
-            item.ForeColor = p.Step == InstallStep.Waiting ? Dark.Muted : p.Step == InstallStep.Done ? Dark.Good : p.Step == InstallStep.Failed ? Dark.Bad : Dark.Info;
+            item.ForeColor = p.Step == InstallStep.Waiting || p.Step == InstallStep.Extracted ? Dark.Muted : p.Step == InstallStep.Done ? Dark.Good : p.Step == InstallStep.Failed ? Dark.Bad : Dark.Info;
             item.BackColor = now ? Dark.RowSel : Color.Empty;
         }
 

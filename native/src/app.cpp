@@ -504,7 +504,7 @@ static void StepFromWorker(void*, const wstring& inf, InstallStep step, int rc) 
 // As drvsetup.exe: the row being installed stands out (NM_CUSTOMDRAW), a done one leaves the list, a failed one stays in red.
 static void ShowStep(const StepNote& s)
 {
-    wstring names, text = s.step == StepWaiting ? T(L"대기 중") : s.step == StepExtracting ? T(L"푸는 중...") : s.step == StepInstalling ? T(L"설치 중...") : Fmt(T(L"설치 실패 (코드 %d)"), s.rc);
+    wstring names, text = s.step == StepWaiting ? T(L"대기 중") : s.step == StepExtracting ? T(L"푸는 중...") : s.step == StepExtracted ? T(L"압축 해제됨") : s.step == StepInstalling ? T(L"설치 중...") : Fmt(T(L"설치 실패 (코드 %d)"), s.rc);
     std::set<wstring> seen;
     for (auto& k : g.steps) {
         const DriverChoice& c = g.preview.choices[k.first];

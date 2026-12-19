@@ -200,7 +200,7 @@ namespace DrvInstaller
         public string Name;        // the device's name in the lists: see DriverService.NameFor
     }
 
-    public enum InstallStep { Waiting, Extracting, Installing, Done, Failed }
+    public enum InstallStep { Waiting, Extracting, Extracted, Installing, Done, Failed }
 
     // Where one chosen INF (InfCandidate.Path) is in an install; Code = pnputil's exit code once Done or Failed.
     public sealed class InstallProgress
@@ -758,7 +758,7 @@ namespace DrvInstaller
                 else Extract(job.Path, job.Temp);
             }
             catch (Exception ex) { job.Error = ex; }
-            foreach (var inf in job.Infs) Report(progress, job.Prefix + inf, InstallStep.Waiting);
+            foreach (var inf in job.Infs) Report(progress, job.Prefix + inf, job.Error == null ? InstallStep.Extracted : InstallStep.Waiting);
         }
 
         // False for a network share, a USB stick or a CD: installing a network or USB driver can cut those off, so
