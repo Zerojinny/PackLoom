@@ -1648,26 +1648,32 @@ namespace DrvInstaller
             {
                 IndexLine(w, "drvidx", "4", pack.Length.ToString(CultureInfo.InvariantCulture),
                           pack.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture));
-                foreach (var r in records)
-                {
-                    IndexLine(w, "inf", r.Path);
-                    foreach (var kv in r.Ver) IndexLine(w, "v", kv.Key, kv.Value);
-                    foreach (var kv in r.Cats) IndexLine(w, "c", kv.Key, kv.Value);
-                    foreach (var man in r.Manufacturers)
-                    {
-                        IndexLine(w, new[] { "m" }.Concat(man.Decorations).ToArray());
-                        foreach (var sec in man.Sections)
-                        {
-                            IndexLine(w, "s", sec.Key.ToString(CultureInfo.InvariantCulture));
-                            foreach (var m in sec.Value)
-                                IndexLine(w, new[] { "d", m.Picked, m.Feature.ToString(CultureInfo.InvariantCulture), m.Desc }.Concat(m.Fields).ToArray());
-                        }
-                    }
-                }
-                IndexLine(w, "end");
+                WriteRecords(w, records);
             }
             if (File.Exists(file)) File.Delete(file);
             File.Move(tmp, file);
+        }
+
+        // Also the body of a shared driver list (SaveSharedSelection).
+        static void WriteRecords(TextWriter w, IEnumerable<InfRecord> records)
+        {
+            foreach (var r in records)
+            {
+                IndexLine(w, "inf", r.Path);
+                foreach (var kv in r.Ver) IndexLine(w, "v", kv.Key, kv.Value);
+                foreach (var kv in r.Cats) IndexLine(w, "c", kv.Key, kv.Value);
+                foreach (var man in r.Manufacturers)
+                {
+                    IndexLine(w, new[] { "m" }.Concat(man.Decorations).ToArray());
+                    foreach (var sec in man.Sections)
+                    {
+                        IndexLine(w, "s", sec.Key.ToString(CultureInfo.InvariantCulture));
+                        foreach (var m in sec.Value)
+                            IndexLine(w, new[] { "d", m.Picked, m.Feature.ToString(CultureInfo.InvariantCulture), m.Desc }.Concat(m.Fields).ToArray());
+                    }
+                }
+            }
+            IndexLine(w, "end");
         }
 
         static void IndexLine(TextWriter w, params string[] fields)
@@ -1689,33 +1695,39 @@ namespace DrvInstaller
                     if (h.Length != 4 || h[0] != "drvidx" || h[1] != "4"
                         || h[2] != pack.Length.ToString(CultureInfo.InvariantCulture))
                         return null;
-                    var records = new List<InfRecord>();
-                    InfRecord rec = null;
-                    InfManufacturer man = null;
-                    List<InfModel> sec = null;
-                    string line;
-                    while ((line = r.ReadLine()) != null)
-                    {
-                        string[] f = line.Split('\t');
-                        switch (f[0])
-                        {
-                            case "inf": records.Add(rec = new InfRecord { Path = f[1] }); man = null; sec = null; break;
-                            case "v": rec.Ver[f[1]] = f[2]; break;
-                            case "c": rec.Cats[f[1]] = f[2]; break;
-                            case "m": rec.Manufacturers.Add(man = new InfManufacturer { Decorations = f.Skip(1).ToArray() }); sec = null; break;
-                            case "s": man.Sections[int.Parse(f[1], CultureInfo.InvariantCulture)] = sec = new List<InfModel>(); break;
-                            case "d": sec.Add(new InfModel { Picked = f[1], Feature = int.Parse(f[2], CultureInfo.InvariantCulture), Desc = f[3], Fields = f.Skip(4).ToArray() }); break;
-                            case "end": return records;
-                            default: return null;
-                        }
-                    }
-                    return null;
+                    return ReadRecords(r);
                 }
             }
             catch (Exception)
             {   // bad gzip, missing field, a section before its manufacturer...: not an index we can use
                 return null;
             }
+        }
+
+        // What WriteRecords wrote; null when cut off or with unknown lines, and a broken line throws.
+        static List<InfRecord> ReadRecords(TextReader r)
+        {
+            var records = new List<InfRecord>();
+            InfRecord rec = null;
+            InfManufacturer man = null;
+            List<InfModel> sec = null;
+            string line;
+            while ((line = r.ReadLine()) != null)
+            {
+                string[] f = line.Split('\t');
+                switch (f[0])
+                {
+                    case "inf": records.Add(rec = new InfRecord { Path = f[1] }); man = null; sec = null; break;
+                    case "v": rec.Ver[f[1]] = f[2]; break;
+                    case "c": rec.Cats[f[1]] = f[2]; break;
+                    case "m": rec.Manufacturers.Add(man = new InfManufacturer { Decorations = f.Skip(1).ToArray() }); sec = null; break;
+                    case "s": man.Sections[int.Parse(f[1], CultureInfo.InvariantCulture)] = sec = new List<InfModel>(); break;
+                    case "d": sec.Add(new InfModel { Picked = f[1], Feature = int.Parse(f[2], CultureInfo.InvariantCulture), Desc = f[3], Fields = f.Skip(4).ToArray() }); break;
+                    case "end": return records;
+                    default: return null;
+                }
+            }
+            return null;
         }
 
         static readonly int[] SdioStructSize = { 132, 16, 24, 12, 1 };   // inffile, manufacturer, model, hardware ID, text
@@ -2365,8 +2377,8 @@ namespace DrvInstaller
                 SaveSelection(sel2, @"d:\X Y", new[] { "A/B.inf", "c/d.inf" });
                 List<string> selSrcs;
                 var selMerged = MergeSelections(new[] { sel, sel2 }, out selSrcs);
-                if (selSrcs.Count != 1 || !selMerged.SequenceEqual(new[] { "sub/pack.zip|good/g.inf", "a/b.inf", "c/d.inf" }))
-                { msg = "selftest FAIL: selection merge [" + string.Join(", ", selMerged) + "] sources " + string.Join(" | ", selSrcs); return false; }
+                if (selSrcs.Count != 1 || !selMerged.Select(r => r.Path).SequenceEqual(new[] { "sub/pack.zip|good/g.inf", "a/b.inf", "c/d.inf" }))
+                { msg = "selftest FAIL: selection merge [" + string.Join(", ", selMerged.Select(r => r.Path)) + "] sources " + string.Join(" | ", selSrcs); return false; }
 
                 // Our index: built for each pack (the broken one fails), then used instead of the
                 // pack with the same result, kept while fresh, and stale once the pack changes.

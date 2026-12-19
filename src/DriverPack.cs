@@ -69,7 +69,42 @@ namespace DrvInstaller
             File.WriteAllLines(file, new[] { SelectionHeader, "source=" + source }.Concat(infPaths), new UTF8Encoding(false));
         }
 
+        // A list to share: gzip'd, "drvsel 2", then each INF as our index keeps it (version, signed Windows, hardware IDs),
+        // so that FitList finds the closest drivers on a PC that has another source. The source's path, which can name
+        // the user, stays out.
+        public static void SaveSharedSelection(string file, IEnumerable<InfRecord> records)
+        {
+            using (var w = new StreamWriter(new GZipStream(File.Create(file), CompressionLevel.Optimal), new UTF8Encoding(false)))
+            {
+                IndexLine(w, "drvsel", "2");
+                WriteRecords(w, records);
+            }
+        }
+
+        // Either kind of list. Of an own list (SaveSelection) only the paths are known; a shared one has source "".
+        public static List<InfRecord> LoadSelectionRecords(string file, out string source)
+        {
+            bool gzip;
+            using (var f = File.OpenRead(file)) gzip = f.ReadByte() == 0x1f && f.ReadByte() == 0x8b;
+            if (!gzip) return LoadOwnSelection(file, out source).Select(p => new InfRecord { Path = p }).ToList();
+            source = "";
+            List<InfRecord> records = null;
+            try
+            {
+                using (var r = new StreamReader(new GZipStream(File.OpenRead(file), CompressionMode.Decompress), Encoding.UTF8))
+                    if (r.ReadLine() == "drvsel\t2") records = ReadRecords(r);
+            }
+            catch (Exception) { }   // someone else's file, broken in any way: said below
+            if (records == null) throw new InvalidDataException(Lang.T("드라이버 선택 목록 파일이 아니거나 손상되었습니다"));
+            return records;
+        }
+
         public static List<string> LoadSelection(string file, out string source)
+        {
+            return LoadSelectionRecords(file, out source).Select(r => r.Path).ToList();
+        }
+
+        static List<string> LoadOwnSelection(string file, out string source)
         {
             var lines = File.ReadAllLines(file, Encoding.UTF8);
             if (lines.Length == 0 || lines[0] != SelectionHeader) throw new InvalidDataException(Lang.T("드라이버 선택 목록 파일이 아닙니다"));
@@ -81,19 +116,28 @@ namespace DrvInstaller
         // Several lists as one: every INF once, in first-seen order. sources = each list's source,
         // distinct, a copy of one at another path counting as it (paths are relative to the source, so a
         // caller decides what differing sources mean).
-        public static List<string> MergeSelections(IEnumerable<string> files, out List<string> sources)
+        // An INF in several lists keeps what a shared one knows about it.
+        public static List<InfRecord> MergeSelections(IEnumerable<string> files, out List<string> sources)
         {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var paths = new List<string>();
+            var at = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var merged = new List<InfRecord>();
             sources = new List<string>();
             foreach (var f in files)
             {
                 string src;
-                foreach (var p in LoadSelection(f, out src)) if (seen.Add(p)) paths.Add(p);
+                foreach (var r in LoadSelectionRecords(f, out src))
+                {
+                    int i;
+                    if (!at.TryGetValue(r.Path, out i)) { at[r.Path] = merged.Count; merged.Add(r); }
+                    else if (!IsKnown(merged[i]) && IsKnown(r)) merged[i] = r;
+                }
                 if (src.Length > 0 && !sources.Any(s => SameSource(s, src))) sources.Add(src);
             }
-            return paths;
+            return merged;
         }
+
+        // False for an INF of an own list: its path is all there is.
+        public static bool IsKnown(InfRecord r) { return r.Ver.Count > 0 || r.Manufacturers.Count > 0; }
 
         // The PC model: its built-in PCI and HD Audio devices (vendor/device/subsystem, revision
         // left out) and Windows arch + major.minor, order-free, over ALL its devices. Not the
@@ -140,6 +184,38 @@ namespace DrvInstaller
                     foreach (var id in d.CompatibleIds) IndexLine(w, "cc", id);
                 }
             }
+        }
+
+        // A 12-digit address (Bluetooth, network) within a device ID; a GUID's last block is not one.
+        static readonly System.Text.RegularExpressions.Regex Address = new System.Text.RegularExpressions.Regex("(?<![0-9A-Za-z-])[0-9A-Fa-f]{12}(?![0-9A-Za-z])");
+        // Phones and players, printers, print queues: named by their owner.
+        static readonly string[] OwnerNamed = { "{eec5ad98-8080-425f-922a-dabf3de3f69a}", "{4d36e979-e325-11ce-bfc1-08002be10318}", "{1ed2bbf9-11f0-4084-b21f-ad83a8e6dcdc}" };
+
+        // A PC's list to give to others: its drivers are picked the same, but the PC's name, the devices' instance paths
+        // (serial numbers) and addresses are out, and so are names people give their devices (Bluetooth, sound endpoints, phones,
+        // printers). The new name is random, so that lists from different people still count as different PCs.
+        public static PcDevices ForSharing(PcDevices pc)
+        {
+            var shared = new PcDevices
+            {
+                Computer = string.Join(",", ComputersOf(pc).Select(n => "PC-" + Guid.NewGuid().ToString("N").Substring(0, 6).ToUpperInvariant())),
+                Os = pc.Os, Profile = pc.Profile,
+            };
+            foreach (var d in pc.Devices)
+            {
+                Func<string[], string[]> clean = ids => ids.Where(i => !Address.IsMatch(i)).ToArray();
+                string[] hw = clean(d.HardwareIds), cc = clean(d.CompatibleIds);
+                string id = (d.DeviceId ?? "").ToUpperInvariant(), first = hw.Concat(cc).FirstOrDefault();
+                if (first == null) continue;   // nothing to find a driver by
+                bool named = id.StartsWith("BTH") || id.StartsWith("SWD\\MMDEVAPI") || OwnerNamed.Contains((d.ClassGuid ?? "").ToLowerInvariant());
+                shared.Devices.Add(new DeviceInfo
+                {
+                    Name = named ? first : d.Name, DeviceId = id.Substring(0, id.IndexOf('\\') + 1), HardwareIds = hw, CompatibleIds = cc,
+                    ErrorCode = d.ErrorCode, ClassGuid = d.ClassGuid, DriverInf = d.DriverInf, DriverDate = d.DriverDate, DriverVersion = d.DriverVersion,
+                    MatchingId = d.MatchingId != null && Address.IsMatch(d.MatchingId) ? null : d.MatchingId,
+                });
+            }
+            return shared;
         }
 
         public static PcDevices LoadDeviceList(string file)
@@ -855,6 +931,19 @@ namespace DrvInstaller
             if (again.Count != 1 || again[0].Computer != "PC1,PC3" || again[0].Devices.Count != 1
                 || PickForPcs(recs, again, PickMode.Best, mergeLog.Add).Count != 1 || !mergeLog[0].StartsWith("PC 2대"))
                 return "merge again: " + string.Join(" / ", mergeLog);
+            // To share: no PC name, serial number, address or name a person gave, and the same drivers picked.
+            var mine = new PcDevices { Computer = "PC1,PC3", Os = back.Os, Profile = back.Profile };
+            mine.Devices.AddRange(back.Devices);
+            mine.Devices.Add(new DeviceInfo { Name = "Kim's phone", DeviceId = "BTHENUM\\DEV_F4B62D112233\\7&1", ClassGuid = "", MatchingId = "BTHENUM\\Dev_F4B62D112233",
+                                              HardwareIds = new[] { "BTHENUM\\Dev_F4B62D112233", "BTHENUM\\{0000110b-0000-1000-8000-00805f9b34fb}" }, CompatibleIds = new string[0] });
+            mine.Devices.Add(new DeviceInfo { Name = "Pad", DeviceId = "USB\\VID_1&PID_2\\SERIAL77", HardwareIds = new[] { "USB\\VID_1&PID_2" }, CompatibleIds = new string[0], ClassGuid = "" });
+            string sharedFile = Path.Combine(root, "shared" + DeviceListExt);
+            SaveDeviceList(sharedFile, ForSharing(mine));
+            string sharedText = File.ReadAllText(sharedFile);
+            var sharedPc = LoadDeviceList(sharedFile);
+            if (new[] { "PC1", "PC3", "Kim", "F4B62D112233", "SERIAL77" }.Any(sharedText.Contains) || ComputersOf(sharedPc).Distinct().Count() != 2 || sharedPc.Devices.Count != 3
+                || !sharedText.Contains("00805f9b34fb") || !PickForPcs(recs, new[] { sharedPc }, PickMode.Best, x => { }).SequenceEqual(PickForPcs(recs, new[] { mine }, PickMode.Best, x => { })))
+                return "device list to share: " + sharedText;
             Func<PickMode, string> pick = m => string.Join(",", PickForPcs(recs, new[] { back }, m, x => { }).OrderBy(i => i));
             if (pick(PickMode.Best) != "1" || pick(PickMode.Installed) != "0" || pick(PickMode.All) != "0,1")
                 return string.Format("pick for PC: best {0}, installed {1}, all {2}", pick(PickMode.Best), pick(PickMode.Installed), pick(PickMode.All));

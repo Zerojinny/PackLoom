@@ -17,7 +17,7 @@ namespace DrvInstaller
         readonly TextBox _folder = new TextBox();
         readonly ListView _files = new ListView();
         readonly DeviceTree _devices;
-        readonly Button _browse = new Button(), _refresh = new Button(), _delete = new Button(), _rename = new Button(), _merge = new Button(), _pick = new Button();
+        readonly Button _browse = new Button(), _refresh = new Button(), _delete = new Button(), _rename = new Button(), _merge = new Button(), _share = new Button(), _pick = new Button();
         readonly Label _title = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 6, 12, 3) };
         readonly Label _count = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Dark.Muted, Margin = new Padding(3, 8, 3, 3) };
         readonly Label _inName = new Label { AutoSize = true }, _inSub = new Label { AutoSize = true, ForeColor = Dark.Muted },
@@ -111,15 +111,17 @@ namespace DrvInstaller
             Setup(_pick, Lang.T("선택한 목록으로 드라이버팩 고르기"), Pick);
             _pick.Tag = Dark.AccentTag;
             Setup(_merge, Lang.T("합쳐 저장"), Merge);
+            Setup(_share, Lang.T("공유용으로 저장"), ShareLists);
             Setup(_rename, Lang.T("이름 바꾸기 (F2)"), StartRename);
             Setup(_delete, Lang.T("삭제"), Delete);
-            var bottom = Dark.Row(5);
+            var bottom = Dark.Row(6);
             bottom.ColumnStyles[0] = new ColumnStyle(SizeType.Percent, 100);
             bottom.Controls.Add(_summary, 0, 0);
             bottom.Controls.Add(_delete, 1, 0);
             bottom.Controls.Add(_rename, 2, 0);
-            bottom.Controls.Add(_merge, 3, 0);
-            bottom.Controls.Add(_pick, 4, 0);
+            bottom.Controls.Add(_share, 3, 0);
+            bottom.Controls.Add(_merge, 4, 0);
+            bottom.Controls.Add(_pick, 5, 0);
 
             var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(0) };
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -221,7 +223,7 @@ namespace DrvInstaller
             _title.Text = files.Length == 0 ? Lang.T("장치") : files.Length == 1 ? string.Format(Lang.T("{0}의 장치"), Path.GetFileNameWithoutExtension(files[0])) : string.Format(Lang.T("목록 {0}개의 장치"), files.Length);
             _count.Text = files.Length == 0 ? Lang.T("왼쪽에서 목록을 고르세요") : string.Format(Lang.T("{0}개"), _devices.DeviceCount);
             _summary.Text = string.Format(Lang.T("목록 {0}개, 선택 {1}개"), _files.Items.Count, files.Length);
-            foreach (var b in new[] { _pick, _merge, _delete }) b.Enabled = files.Length > 0;
+            foreach (var b in new[] { _pick, _merge, _share, _delete }) b.Enabled = files.Length > 0;
             _rename.Enabled = files.Length == 1;
             // The selected list's details (several: their totals).
             _inName.Text = files.Length == 0 ? Lang.T("목록을 고르세요") : files.Length == 1 ? Path.GetFileName(files[0]) : string.Format(Lang.T("목록 {0}개"), files.Length);
@@ -262,6 +264,25 @@ namespace DrvInstaller
                 Log(string.Format(Lang.T("목록 {0}개를 합쳐 {1}에 저장했습니다."), read, outDir));
             }
             catch (Exception ex) { Log(Lang.T("합치지 못했습니다: ") + ex.Message); }
+        }
+
+        // The selected lists without what tells whose they are (DriverService.ForSharing), under new names in "shared".
+        void ShareLists()
+        {
+            var lists = Selected().Select(f => { PcDevices pc; return _loaded.TryGetValue(f, out pc) ? pc : null; }).Where(pc => pc != null).ToList();
+            if (lists.Count == 0) { Log(Lang.T("공유할 목록을 고르세요.")); return; }
+            var outDir = Path.Combine(Path.GetDirectoryName(Selected()[0]), "shared");
+            try
+            {
+                Directory.CreateDirectory(outDir);
+                foreach (var pc in lists)
+                {
+                    var shared = DriverService.ForSharing(pc);
+                    DriverService.SaveDeviceList(Path.Combine(outDir, (DriverService.ComputersOf(shared).FirstOrDefault() ?? "PC") + DriverService.DeviceListExt), shared);
+                }
+                Log(string.Format(Lang.T("목록 {0}개를 PC 이름, 일련번호, 블루투스 주소 없이 {1}에 저장했습니다."), lists.Count, outDir));
+            }
+            catch (Exception ex) { Log(Lang.T("공유용으로 저장하지 못했습니다: ") + ex.Message); }
         }
 
         void Pick()

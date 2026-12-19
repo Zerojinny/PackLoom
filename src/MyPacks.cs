@@ -46,6 +46,14 @@ namespace DrvInstaller
         public readonly List<string> Paths = new List<string>();   // source INFs that replace it
     }
 
+    // A driver list against a source: what to tick there (DriverService.FitList).
+    public sealed class ListFit
+    {
+        public readonly HashSet<string> Paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        public int Total, Exact, Older;   // INFs of the list: all, there as they are, stood in for by an older one
+        public readonly List<string> Similar = new List<string>(), Missing = new List<string>();   // "list's INF -> source's" for the log; list's INFs with nothing
+    }
+
     public static partial class DriverService
     {
         public const string ManifestName = "drvpack.txt", PcListsDir = "drvpack.pcs";
@@ -346,6 +354,120 @@ namespace DrvInstaller
             return os.Count > 0 ? os.ToArray() : null;
         }
 
+        static string InfFileName(string path) { return path.Substring(path.LastIndexOfAny(new[] { '/', '|' }) + 1); }
+
+        // A source's INFs by path and by the hardware IDs asked for (ArchIds' keys).
+        sealed class InfFinder
+        {
+            public readonly Dictionary<string, int> ByPath = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            public readonly Tuple<DateTime, Version>[] Vers;
+            readonly Dictionary<string, List<KeyValuePair<int, long>>> _byId = new Dictionary<string, List<KeyValuePair<int, long>>>(StringComparer.Ordinal);   // ID -> (source INF, its oldest Windows)
+            readonly Dictionary<int, string[]> _catOs = new Dictionary<int, string[]>();
+            readonly IList<InfRecord> _src;
+
+            public InfFinder(IList<InfRecord> src, HashSet<string> needed)
+            {
+                _src = src;
+                Vers = new Tuple<DateTime, Version>[src.Count];
+                for (int i = 0; i < src.Count; i++)
+                {
+                    ByPath[src[i].Path] = i;
+                    Vers[i] = DriverVerOf(src[i]);
+                    if (needed.Count == 0) continue;
+                    foreach (var id in ArchIds(src[i]))
+                    {
+                        if (!needed.Contains(id.Key)) continue;
+                        List<KeyValuePair<int, long>> l;
+                        if (!_byId.TryGetValue(id.Key, out l)) _byId[id.Key] = l = new List<KeyValuePair<int, long>>();
+                        l.Add(new KeyValuePair<int, long>(i, id.Value));
+                    }
+                }
+            }
+
+            // The INFs serving an ID on every Windows the old one does: its models section's minimum (id.Value)
+            // and, when both have signed catalogs, the versions signed for (oldOs = CatOs of the old one).
+            public List<int> For(KeyValuePair<string, long> id, string[] oldOs)
+            {
+                List<KeyValuePair<int, long>> all;
+                if (!_byId.TryGetValue(id.Key, out all)) return new List<int>();
+                return all.Where(c => c.Value <= id.Value && (oldOs == null || Os(c.Key) == null || !oldOs.Except(Os(c.Key)).Any())).Select(c => c.Key).ToList();
+            }
+
+            string[] Os(int i) { string[] o; if (!_catOs.TryGetValue(i, out o)) _catOs[i] = o = CatOs(_src[i]); return o; }
+        }
+
+        // A driver list's INFs with what their own source knows about them (an own list holds only paths).
+        public static List<InfRecord> RecordsOf(IEnumerable<InfRecord> list, string source)
+        {
+            var bySource = new Dictionary<string, InfRecord>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in ListRecords(source, new List<string>())) bySource[r.Path] = r;
+            return list.Select(r => { InfRecord full; return bySource.TryGetValue(r.Path, out full) ? full : r; }).ToList();
+        }
+
+        // SDIO dates its pack names: DP_LAN_26104.7z|a/x.inf and DP_LAN_26114.7z|a/x.inf are one driver folder in two releases.
+        static string UndatedPath(string path)
+        {
+            return System.Text.RegularExpressions.Regex.Replace(path, @"(_SDIO\d+)?_\d{5}(?=\.[^./|]+\|)", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase).ToLowerInvariant();
+        }
+
+        // A driver list against a source that may be another one: the INFs it has as they are, and for the others the
+        // closest, per hardware ID the newest that serves it on the same architecture and Windows (InfFinder.For), even when
+        // older than the list's. INFs without IDs (libraries, lists that hold only paths) go by the path, pack dates aside.
+        public static ListFit FitList(List<InfRecord> list, IList<InfRecord> src)
+        {
+            var fit = new ListFit();
+            var want = list.GroupBy(r => r.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+            var here = new HashSet<string>(src.Select(r => r.Path), StringComparer.OrdinalIgnoreCase);
+            var paths = want.Select(r => r.Path).ToList();
+            paths = Rebase(paths, here) ?? paths;
+            fit.Total = want.Count;
+            var rest = new List<InfRecord>();
+            for (int i = 0; i < want.Count; i++)
+                if (here.Contains(paths[i])) { fit.Exact++; fit.Paths.Add(paths[i]); } else rest.Add(want[i]);
+            if (rest.Count == 0) return fit;
+
+            var restIds = rest.Select(ArchIds).ToList();
+            var finder = new InfFinder(src, new HashSet<string>(restIds.SelectMany(d => d.Keys), StringComparer.Ordinal));
+            var undated = Enumerable.Range(0, src.Count).ToLookup(i => UndatedPath(src[i].Path));
+            for (int n = 0; n < rest.Count; n++)
+            {
+                var r = rest[n];
+                var ver = DriverVerOf(r);
+                string path = UndatedPath(r.Path), name = InfFileName(r.Path);
+                // The newest; of equals the one in the same folder of another release, then one of the same file name.
+                Func<IEnumerable<int>, int> best = cands => cands.OrderByDescending(i => finder.Vers[i], Comparer<Tuple<DateTime, Version>>.Create(CompareVer))
+                    .ThenByDescending(i => undated[path].Contains(i)).ThenByDescending(i => name.Equals(InfFileName(src[i].Path), StringComparison.OrdinalIgnoreCase)).First();
+                var found = new HashSet<int>();
+                int missing = 0;
+                if (restIds[n].Count > 0)
+                {
+                    var os = CatOs(r);
+                    // IDs of one INF mostly share their candidates: each set of them is ranked once.
+                    var ranked = new Dictionary<string, int>();
+                    foreach (var id in restIds[n])
+                    {
+                        var cands = finder.For(id, os);
+                        if (cands.Count == 0) { missing++; continue; }
+                        string key = string.Join(",", cands);
+                        int b;
+                        if (!ranked.TryGetValue(key, out b)) ranked[key] = b = best(cands);
+                        found.Add(b);
+                    }
+                }
+                else if (undated[path].Any()) found.Add(best(undated[path]));
+                else if (IsKnown(r))
+                    for (int i = 0; i < src.Count && found.Count == 0; i++)
+                        if (CompareVer(finder.Vers[i], ver) == 0 && name.Equals(InfFileName(src[i].Path), StringComparison.OrdinalIgnoreCase)) found.Add(i);
+                if (found.Count == 0) { fit.Missing.Add(r.Path); continue; }
+                bool older = IsKnown(r) && found.Any(i => CompareVer(finder.Vers[i], ver) < 0);
+                if (older) fit.Older++;
+                fit.Similar.Add(r.Path + " -> " + string.Join(", ", found.Select(i => src[i].Path)) + (older ? Lang.T(" (더 오래된 버전)") : "")
+                                + (missing > 0 ? string.Format(Lang.T(" (하드웨어 ID {0}개는 이 소스에 없음)"), missing) : ""));
+                foreach (int i in found) fit.Paths.Add(src[i].Path);
+            }
+            return fit;
+        }
+
         // Each INF of the pack against the source: for every hardware ID (per architecture) it serves, the
         // newest INF in the source that serves it too. Newer ones replace it (several when its IDs went to
         // different INFs); else the same version is kept, found by its path or, when that changed (SDIO renames
@@ -366,27 +488,13 @@ namespace DrvInstaller
 
             var oldIds = m.Infs.ToDictionary(e => e, e => { InfRecord r; return inPack.TryGetValue(e.PackPath, out r) ? ArchIds(r) : new Dictionary<string, long>(); });
             var needed = new HashSet<string>(oldIds.Values.SelectMany(s => s.Keys), StringComparer.Ordinal);
-            var byId = new Dictionary<string, List<KeyValuePair<int, long>>>(StringComparer.Ordinal);   // ID -> (source INF, its oldest Windows)
-            var byPath = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            var vers = new Tuple<DateTime, Version>[src.Count];
-            for (int i = 0; i < src.Count; i++)
-            {
-                byPath[src[i].Path] = i;
-                vers[i] = DriverVerOf(src[i]);
-                foreach (var id in ArchIds(src[i]))
-                {
-                    if (!needed.Contains(id.Key)) continue;
-                    List<KeyValuePair<int, long>> l;
-                    if (!byId.TryGetValue(id.Key, out l)) byId[id.Key] = l = new List<KeyValuePair<int, long>>();
-                    l.Add(new KeyValuePair<int, long>(i, id.Value));
-                }
-            }
-            Func<string, string> fileName = p => p.Substring(p.LastIndexOfAny(new[] { '/', '|' }) + 1);
+            var finder = new InfFinder(src, needed);
+            var byPath = finder.ByPath;
+            var vers = finder.Vers;
+            Func<string, string> fileName = InfFileName;
             // The record's source paths, as this source has them when it is the made source a folder level up or down.
             var srcPaths = Rebase(m.Infs.Select(e => e.SourcePath).ToList(), new HashSet<string>(byPath.Keys, StringComparer.OrdinalIgnoreCase));
             if (srcPaths != null) log(Lang.T("만든 소스와 폴더 한 단계 다른 같은 소스로 봅니다: 경로를 맞춰 찾음"));
-            var catOs = new Dictionary<int, string[]>();
-            Func<int, string[]> srcOs = i => { string[] o; if (!catOs.TryGetValue(i, out o)) catOs[i] = o = CatOs(src[i]); return o; };
 
             var result = new List<PackUpdate>();
             for (int at = 0; at < m.Infs.Count; at++)
@@ -422,10 +530,7 @@ namespace DrvInstaller
                 }
                 foreach (var id in ids)
                 {
-                    List<KeyValuePair<int, long>> all;
-                    var cands = byId.TryGetValue(id.Key, out all)
-                        ? all.Where(c => c.Value <= id.Value && (oldOs == null || srcOs(c.Key) == null || !oldOs.Except(srcOs(c.Key)).Any())).Select(c => c.Key).ToList()
-                        : new List<int>();
+                    var cands = finder.For(id, oldOs);
                     if (cands.Count == 0) { missingIds++; continue; }
                     int best = cands[0];
                     foreach (int c in cands) if (CompareVer(vers[c], vers[best]) > 0) best = c;
@@ -518,6 +623,24 @@ namespace DrvInstaller
             string selSource;
             var sel = LoadSelection(RebuildSelection(s2, check(s2)), out selSource);
             if (selSource != s2 || string.Join(",", sel) != "DP_T_2.zip|a/x.inf,DP_T_2.zip|b/y.inf,DP_T_2.zip|lib/l.inf") return "rebuild list: " + string.Join(",", sel);
+
+            // Shared, then opened on the next release: x.inf's two IDs go to two INFs (not the Windows 11-only one), the library by its
+            // name and version. The other way round: the older one, said so. Without the IDs: by the path, pack dates aside.
+            string sharedSel = Path.Combine(d, "shared" + SelectionExt);
+            var made = ListRecords(s1, null);
+            SaveSharedSelection(sharedSel, made);
+            var sharedRecs = LoadSelectionRecords(sharedSel, out selSource);
+            var fit = FitList(sharedRecs, ListRecords(s2, null));
+            if (selSource != "" || fit.Exact != 0 || fit.Older != 0 || fit.Missing.Count != 0 || string.Join(",", fit.Paths.OrderBy(p => p)) != "DP_T_2.zip|a/x.inf,DP_T_2.zip|b/y.inf,DP_T_2.zip|lib/l.inf")
+                return "shared list: " + string.Join("; ", fit.Similar.Concat(fit.Missing));
+            if (FitList(sharedRecs, made).Exact != 2) return "shared list, same source";
+            fit = FitList(ListRecords(s2, null).Where(r => r.Path.EndsWith("a/x.inf")).ToList(), made);
+            if (fit.Older != 1 || !fit.Paths.SetEquals(new[] { "DP_T_1.zip|a/x.inf" })) return "older stand-in: " + string.Join("; ", fit.Similar.Concat(fit.Missing));
+            fit = FitList(new List<InfRecord> { new InfRecord { Path = "DP_X_26104.7z|a/x.inf" }, new InfRecord { Path = "DP_X_26104.7z|b.inf" } },
+                          new List<InfRecord> { new InfRecord { Path = "drivers/DP_X_26114.7z|a/x.inf" }, new InfRecord { Path = "DP_X_26114.7z|a/x.inf" } });
+            if (fit.Missing.Count != 1 || !fit.Paths.SetEquals(new[] { "DP_X_26114.7z|a/x.inf" })) return "list without IDs: " + string.Join("; ", fit.Similar.Concat(fit.Missing));
+            using (var f = File.OpenWrite(sharedSel)) f.SetLength(f.Length / 2);
+            try { LoadSelectionRecords(sharedSel, out selSource); return "cut-off shared list opened"; } catch (InvalidDataException) { }
 
             // Picked for a PC list: the list goes in the pack, and a rebuild picks for it again.
             var pc = new PcDevices { Computer = "PC1", Os = new TargetOs("amd64", 10, 0, 19045, 1), Profile = "0123456789abcdef" };

@@ -49,7 +49,7 @@ namespace DrvInstaller
         // 내 팩 관리's 다시 만들기: tick the drivers to build the pack from (a driver list, its source read
         // first when it is another), and offer the pack's own name when it is made.
         // pcFiles: the pack's own PC lists (null: none), picked again with its pick mode after the ticks.
-        internal void Rebuild(string selectionFile, string pack, string[] pcFiles, PickMode mode, int split = 0, string[] set = null)
+        internal async void Rebuild(string selectionFile, string pack, string[] pcFiles, PickMode mode, int split = 0, string[] set = null)
         {
             _rebuildTarget = pack;
             _rebuildSet = set;
@@ -63,7 +63,7 @@ namespace DrvInstaller
                 if (_pcs.Count > 0) ClearPcDevices();
                 SetMode(mode);
             }
-            OpenSelection(selectionFile, false);
+            if (!await OpenSelection(selectionFile, false)) { _rebuildTarget = null; _rebuildSet = null; return; }
             // OpenSelection replaces the ticks and PickForPcs adds to them, so the PC lists go second.
             if (pcFiles != null) { if (_pendingSel != null) _pendingPcs = pcFiles; else PickForPcs(pcFiles); }
             Log(set == null ? string.Format(T("다시 만들기: 체크를 살펴본 뒤 '팩 만들기'를 누르면 {0}로 저장을 권합니다."), Path.GetFileName(pack))
@@ -180,7 +180,8 @@ namespace DrvInstaller
                 using (var f = new OpenFileDialog { Title = T("드라이버 팩"), Filter = T("드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim"), InitialDirectory = DriverService.BrowseStart(_source) })
                     if (f.ShowDialog(this) == DialogResult.OK) { _source = f.FileName; LoadList(); }
             });
-            Dark.AddMenu(_pcMenu, T("이 PC 장치 목록 저장..."), SaveDeviceList);
+            Dark.AddMenu(_pcMenu, T("이 PC 장치 목록 저장..."), () => SaveDeviceList(false));
+            Dark.AddMenu(_pcMenu, T("이 PC 장치 목록 공유용으로 저장..."), () => SaveDeviceList(true));
             Dark.AddMenu(_pcMenu, T("PC 목록 폴더로 고르기..."), () => { var d = PickFolder(string.Format(T("PC 장치 목록(*{0}) 폴더"), DriverService.DeviceListExt)); if (d != null) PickForPcs(DriverService.DeviceListFiles(d).ToArray()); });
             Dark.AddMenu(_pcMenu, T("PC 목록 파일로 고르기..."), () => PickForPcs(null));
             Dark.AddMenu(_pcMenu, T("장치 목록 관리..."), () => new ListsForm(() => { Activate(); return this; }).Show(this));   // merging and deleting live there
@@ -767,7 +768,7 @@ namespace DrvInstaller
                 SetView(false);
                 Log(string.Format(T("{0}: INF {1}개{2}"), src, rows.Count, saved ? T(" (저장한 목록, 다시 읽으려면 '불러오기')") : ""));
                 SetBusy(false, "");
-                if (_pendingSel != null) { var f = _pendingSel; _pendingSel = null; OpenSelection(f, true); }
+                if (_pendingSel != null) { var f = _pendingSel; _pendingSel = null; await OpenSelection(f, true); }
                 if (_pendingPcs != null) { var p = _pendingPcs; _pendingPcs = null; PickForPcs(p); }
             }
             catch (Exception ex)
@@ -1414,7 +1415,15 @@ namespace DrvInstaller
             if (NothingTicked(paths)) return;
             using (var dlg = new SaveFileDialog { Title = T("드라이버 목록 내보내기"), FileName = T("드라이버 목록") + DriverService.SelectionExt,
                                                  Filter = string.Format(T("드라이버 목록 (*{0})|*{0}"), DriverService.SelectionExt) })
-                if (dlg.ShowDialog(this) == DialogResult.OK) WriteSelection(dlg.FileName, paths);
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    DriverService.SaveSharedSelection(dlg.FileName, Ticked().Select(r => r.Record).GroupBy(r => r.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.First()));
+                    Notice(string.Format(T("공유용 드라이버 목록을 저장했습니다: INF {0}개 -> {1}"), paths.Count, dlg.FileName), false);
+                }
+                catch (Exception ex) { Notice(T("드라이버 목록을 저장하지 못했습니다: ") + ex.Message); }
+            }
         }
 
         void WriteSelection(string file, List<string> paths)
@@ -1427,10 +1436,10 @@ namespace DrvInstaller
             catch (Exception ex) { Log(T("드라이버 목록을 저장하지 못했습니다: ") + ex.Message); }
         }
 
-        void ImportSelection()
+        async void ImportSelection()
         {
             using (var dlg = new OpenFileDialog { Title = T("드라이버 목록 가져오기"), Filter = string.Format(T("드라이버 목록 (*{0})|*{0}"), DriverService.SelectionExt) })
-                if (dlg.ShowDialog(this) == DialogResult.OK) OpenSelection(dlg.FileName, false);
+                if (dlg.ShowDialog(this) == DialogResult.OK) await OpenSelection(dlg.FileName, false);
         }
 
         // Several .drvsel files as one list (every INF once), saved by name in the selections folder.
@@ -1444,18 +1453,21 @@ namespace DrvInstaller
                 files = dlg.FileNames;
             }
             if (files.Length < 2) { Notice(T("병합할 목록을 2개 이상 고르세요 (Ctrl 또는 Shift+클릭).")); return; }
-            List<string> paths, sources;
-            try { paths = DriverService.MergeSelections(files, out sources); }
+            List<InfRecord> merged;
+            List<string> sources;
+            try { merged = DriverService.MergeSelections(files, out sources); }
             catch (Exception ex) { Log(T("드라이버 목록을 병합하지 못했습니다: ") + ex.Message); return; }
-            var name = Dark.Ask(this, T("드라이버 목록 병합"), string.Format(T("목록 {0}개, INF {1}개를 저장할 이름:"), files.Length, paths.Count), T("병합"), BadName);
+            var name = Dark.Ask(this, T("드라이버 목록 병합"), string.Format(T("목록 {0}개, INF {1}개를 저장할 이름:"), files.Length, merged.Count), T("병합"), BadName);
             if (name == null) return;
             var file = Path.Combine(DriverService.SelectionFolder, name + DriverService.SelectionExt);
             if (File.Exists(file) && Dark.Message(this, string.Format(T("'{0}' 목록이 이미 있습니다. 바꿀까요?"), name), Text,
                                                   MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
             try
             {
-                DriverService.SaveSelection(file, sources.Count > 0 ? sources[0] : "", paths);
-                Log(string.Format(T("드라이버 목록 병합: {0} -> INF {1}개, {2}"), string.Join(", ", files.Select(Path.GetFileName)), paths.Count, file));
+                // With a shared list among them, what it knows about its INFs is kept.
+                if (merged.Any(DriverService.IsKnown)) DriverService.SaveSharedSelection(file, merged);
+                else DriverService.SaveSelection(file, sources.Count > 0 ? sources[0] : "", merged.Select(r => r.Path));
+                Log(string.Format(T("드라이버 목록 병합: {0} -> INF {1}개, {2}"), string.Join(", ", files.Select(Path.GetFileName)), merged.Count, file));
                 // INF paths are relative to the source: lists from other sources only fit if those hold the same packs.
                 if (sources.Count > 1) Notice(string.Format(T("목록들의 소스가 달라 첫 소스로 병합했습니다: {0}"), sources[0]), false);
             }
@@ -1471,7 +1483,7 @@ namespace DrvInstaller
             foreach (var f in files)
             {
                 string file = f;
-                _savedMenu.DropDownItems.Add(Path.GetFileNameWithoutExtension(file), null, delegate { OpenSelection(file, false); });
+                _savedMenu.DropDownItems.Add(Path.GetFileNameWithoutExtension(file), null, async delegate { await OpenSelection(file, false); });
             }
             if (files.Count == 0) _savedMenu.DropDownItems.Add(new ToolStripMenuItem(T("(저장한 목록 없음)")) { Enabled = false });
             _savedMenu.DropDownItems.Add(new ToolStripSeparator());
@@ -1479,22 +1491,23 @@ namespace DrvInstaller
             Dark.Apply(_selMenu);   // theme the new items
         }
 
-        // Tick the list's INFs instead of the ticks now. A list made from another source offers to
-        // read that one first; loaded = the list was waiting for LoadList.
-        void OpenSelection(string file, bool loaded)
+        // Tick the list's INFs instead of the ticks now, and the closest ones for those this source lacks. A list
+        // made from another source here offers to read that one; loaded = the list was waiting for LoadList.
+        // False when nothing came of it (cancelled, unreadable).
+        async Task<bool> OpenSelection(string file, bool loaded)
         {
             string source;
-            List<string> paths;
-            try { paths = DriverService.LoadSelection(file, out source); }
-            catch (Exception ex) { Log(T("드라이버 목록을 읽지 못했습니다 ") + Path.GetFileName(file) + ": " + ex.Message); return; }
+            List<InfRecord> list;
+            try { list = DriverService.LoadSelectionRecords(file, out source); }
+            catch (Exception ex) { Notice(T("드라이버 목록을 읽지 못했습니다 ") + Path.GetFileName(file) + ": " + ex.Message); return false; }
             bool other = !loaded && source.Length > 0 && !string.Equals(source, _loadedSource, StringComparison.OrdinalIgnoreCase);
             // Paths in a list are relative to its source: when the loaded source fits them (a copy on another drive,
             // a moved folder, a folder level up or down), tick here without asking; before a load, compare the sources.
-            if (_rows.Count > 0)
+            if (other && _rows.Count > 0)
             {
                 var here = new HashSet<string>(_rows.Select(r => r.Record.Path), StringComparer.OrdinalIgnoreCase);
-                paths = DriverService.Rebase(paths, here) ?? paths;
-                if (other && DriverService.FitsHere(source, paths, here))
+                var paths = list.Select(r => r.Path).ToList();
+                if (DriverService.FitsHere(source, DriverService.Rebase(paths, here) ?? paths, here))
                 {
                     other = false;
                     Log(string.Format(T("목록의 소스({0})와 경로만 다른 같은 소스로 봅니다."), source));
@@ -1505,44 +1518,62 @@ namespace DrvInstaller
                 other = false;
                 Log(string.Format(T("목록의 소스({0})와 지금 소스는 경로만 다른 같은 소스입니다."), source));
             }
-            if (other && DriverService.SourceExists(source)
-                && (_rows.Count == 0 || Dark.Message(this, string.Format(T("이 목록은 다른 소스에서 만들었습니다:\n{0}\n\n그 소스를 읽고 체크할까요? (취소: 지금 소스에 체크)"), source),
-                                                     Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK))
+            int now = _ticked.Count(t => t);
+            other = other && DriverService.SourceExists(source);
+            if (other)
             {
-                _source = source;
-                _pendingSel = file;
-                LoadList();
-                return;
+                var answer = _rows.Count == 0 ? DialogResult.No
+                    : Dark.Message(this, string.Format(T("이 목록은 다른 소스에서 만들었습니다:\n{0}\n\n지금 소스에서 같거나 비슷한 드라이버를 찾아 체크할 수 있습니다."), source)
+                                         + (now > 0 ? string.Format(T("\n지금 체크한 INF {0}개는 목록으로 바뀝니다."), now) : ""),
+                                   Text, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, yes: T("비슷한 드라이버로 체크"), no: T("원래 소스 읽기"));
+                if (answer == DialogResult.Cancel) return false;
+                if (answer == DialogResult.No)
+                {
+                    _source = source;
+                    _pendingSel = file;
+                    LoadList();
+                    return true;
+                }
             }
             if (_rows.Count == 0)
             {
-                if (loaded) { Log(T("소스에 INF가 없어 드라이버 목록을 체크하지 못했습니다.")); return; }
-                if (!DriverService.SourceExists(Src())) { Log(T("드라이버 목록을 쓰려면 먼저 소스를 고르세요.")); return; }
+                if (loaded) { Log(T("소스에 INF가 없어 드라이버 목록을 체크하지 못했습니다.")); return false; }
+                if (!DriverService.SourceExists(Src())) { Log(T("드라이버 목록을 쓰려면 먼저 소스를 고르세요.")); return false; }
                 _pendingSel = file;
                 LoadList();
-                return;
+                return true;
             }
-            int now = _ticked.Count(t => t);
-            if (!loaded && now > 0 && Dark.Message(this, string.Format(T("지금 체크한 INF {0}개를 '{1}' 목록(INF {2}개)으로 바꿉니다."), now, Path.GetFileNameWithoutExtension(file), paths.Count),
-                                                   Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
-            var want = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
-            var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < _rows.Count; i++)
-                if (_ticked[i] = want.Contains(_rows[i].Record.Path)) found.Add(_rows[i].Record.Path);
+            if (!loaded && !other && now > 0 && Dark.Message(this, string.Format(T("지금 체크한 INF {0}개를 '{1}' 목록(INF {2}개)으로 바꿉니다."), now, Path.GetFileNameWithoutExtension(file), list.Count),
+                                                   Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return false;
+            SetBusy(true, T("드라이버 목록을 소스와 맞추는 중..."));
+            ListFit fit = null;
+            string failed = null;
+            var rows = _rows;
+            // An own list holds paths only: its source, when it is here, knows the hardware IDs to go by.
+            try { fit = await Task.Run(() => DriverService.FitList(other ? DriverService.RecordsOf(list, source) : list, rows.Select(r => r.Record).ToList())); }
+            catch (Exception ex) { failed = ex.Message; }
+            SetBusy(false, "");
+            if (failed != null) { Notice(T("드라이버 목록을 소스와 맞추지 못했습니다: ") + failed); return false; }
+            for (int i = 0; i < _rows.Count; i++) _ticked[i] = fit.Paths.Contains(_rows[i].Record.Path);
             _list.Invalidate();
             if (_deviceView) SyncDeviceChecks();
             UpdateStatus();
-            var missing = want.Where(p => !found.Contains(p)).ToList();
-            Log(string.Format(T("드라이버 목록 {0}: INF {1}개 중 {2}개 체크{3}"), Path.GetFileName(file), want.Count, found.Count,
-                              missing.Count == 0 ? "" : string.Format(T(", 이 소스에 없는 INF {0}개: {1}"), missing.Count, string.Join(", ", missing.Take(5)) + (missing.Count > 5 ? ", ..." : ""))));
+            if (fit.Similar.Count > 0) Log(T("비슷한 드라이버로 바꿈:") + "\r\n  " + string.Join("\r\n  ", fit.Similar));
+            if (fit.Missing.Count > 0) Log(T("이 소스에서 찾지 못함:") + "\r\n  " + string.Join("\r\n  ", fit.Missing));
+            Notice(string.Format(T("목록의 INF {0}개: 그대로 {1}개"), fit.Total, fit.Exact)
+                   + (fit.Similar.Count > 0 ? string.Format(T(", 비슷한 것 {0}개"), fit.Similar.Count) : "")
+                   + (fit.Older > 0 ? string.Format(T("(더 오래된 버전 {0}개)"), fit.Older) : "")
+                   + (fit.Missing.Count > 0 ? string.Format(T(", 못 찾음 {0}개"), fit.Missing.Count) : ""), fit.Missing.Count > 0);
+            return true;
         }
 
-        async void SaveDeviceList()
+        // share: to give to others (DriverService.ForSharing).
+        async void SaveDeviceList(bool share)
         {
             string file;
             using (var dlg = new SaveFileDialog
             {
-                Title = T("이 PC 장치 목록 저장"), FileName = Environment.MachineName + DriverService.DeviceListExt,
+                Title = T("이 PC 장치 목록 저장"), FileName = (share ? T("PC 장치 목록 (공유용)") : Environment.MachineName) + DriverService.DeviceListExt,
                 Filter = string.Format(T("장치 목록 (*{0})|*{0}"), DriverService.DeviceListExt), InitialDirectory = DriverService.LastListFolder,
             })
             {
@@ -1554,6 +1585,7 @@ namespace DrvInstaller
             try
             {
                 var pc = await Task.Run(() => DriverService.CollectDevices());
+                if (share) pc = DriverService.ForSharing(pc);
                 DriverService.SaveDeviceList(file, pc);
                 Log(string.Format(T("장치 목록 저장: {0} ({1}), OEM 드라이버·드라이버 없는 장치 {2}개 -> {3}"), pc.Computer, pc.Os, pc.Devices.Count, file));
             }

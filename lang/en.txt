@@ -770,18 +770,12 @@
 >Taken as the list's source ({0}) at another path.
 <목록의 소스({0})와 지금 소스는 경로만 다른 같은 소스입니다.
 >The list's source ({0}) is the current source at another path.
-<이 목록은 다른 소스에서 만들었습니다:\n{0}\n\n그 소스를 읽고 체크할까요? (취소: 지금 소스에 체크)
->This list was made from another source:\n{0}\n\nLoad that source and select there? (Cancel: select in the current source)
 <소스에 INF가 없어 드라이버 목록을 체크하지 못했습니다.
 >The source has no INFs, so the driver list was not applied.
 <드라이버 목록을 쓰려면 먼저 소스를 고르세요.
 >Choose a source first to use a driver list.
 <지금 체크한 INF {0}개를 '{1}' 목록(INF {2}개)으로 바꿉니다.
 >The current selection (INFs: {0}) will be replaced by the list '{1}' (INFs: {2}).
-<드라이버 목록 {0}: INF {1}개 중 {2}개 체크{3}
->Driver list {0}: INFs: {1}, selected: {2}{3}
-<, 이 소스에 없는 INF {0}개: {1}
->, INFs not in this source: {0}: {1}
 
 # ---- Merging packs
 <드라이버팩 합치기...
@@ -1178,3 +1172,47 @@
 >Select the folder to save to.
 <체크한 장치 %d개를 설치합니다.
 >Devices to install: %d.
+<이 PC 장치 목록 공유용으로 저장...
+>Save this PC's device list for sharing...
+<PC 장치 목록 (공유용)
+>PC device list (shared)
+<공유용 드라이버 목록을 저장했습니다: INF {0}개 -> {1}
+>Driver list for sharing saved: INFs: {0} -> {1}
+<이 목록은 다른 소스에서 만들었습니다:\n{0}\n\n지금 소스에서 같거나 비슷한 드라이버를 찾아 체크할 수 있습니다.
+>This list was made from another source:\n{0}\n\nThe same or similar drivers can be selected in the current source.
+<\n지금 체크한 INF {0}개는 목록으로 바뀝니다.
+>\nThe INFs selected now ({0}) are replaced by the list.
+<비슷한 드라이버로 체크
+>Select similar drivers
+<원래 소스 읽기
+>Load its source
+<드라이버 목록을 소스와 맞추는 중...
+>Matching the driver list to the source...
+<드라이버 목록을 소스와 맞추지 못했습니다: 
+>Could not match the driver list to the source: 
+<비슷한 드라이버로 바꿈:
+>Replaced by similar drivers:
+<이 소스에서 찾지 못함:
+>Not found in this source:
+<목록의 INF {0}개: 그대로 {1}개
+>INFs in the list: {0}, as they are: {1}
+<, 비슷한 것 {0}개
+>, similar: {0}
+<(더 오래된 버전 {0}개)
+> (older versions: {0})
+<, 못 찾음 {0}개
+>, not found: {0}
+< (더 오래된 버전)
+> (older version)
+< (하드웨어 ID {0}개는 이 소스에 없음)
+> (hardware IDs not in this source: {0})
+<드라이버 선택 목록 파일이 아니거나 손상되었습니다
+>Not a driver list file, or a damaged one
+<공유용으로 저장
+>Save for sharing
+<공유할 목록을 고르세요.
+>Select the lists to share.
+<목록 {0}개를 PC 이름, 일련번호, 블루투스 주소 없이 {1}에 저장했습니다.
+>Lists saved without PC names, serial numbers and Bluetooth addresses: {0}, in {1}
+<공유용으로 저장하지 못했습니다: 
+>Could not save for sharing: 

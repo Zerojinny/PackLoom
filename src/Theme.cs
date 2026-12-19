@@ -551,9 +551,10 @@ namespace DrvInstaller
                 if (sys != null) grid.Controls.Add(new PictureBox { Image = sys.ToBitmap(), SizeMode = PictureBoxSizeMode.AutoSize, Margin = new Padding(0, 0, (int)(12 * k), 0) }, 0, 0);
                 grid.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size((int)(460 * k), 0), Margin = new Padding(0, 4, 0, 0) }, 1, 0);
                 var results = buttons == MessageBoxButtons.YesNo ? new[] { DialogResult.Yes, DialogResult.No }
+                            : buttons == MessageBoxButtons.YesNoCancel ? new[] { DialogResult.Yes, DialogResult.No, DialogResult.Cancel }
                             : buttons == MessageBoxButtons.OKCancel ? new[] { DialogResult.OK, DialogResult.Cancel } : new[] { DialogResult.OK };
                 // yes/no: the action's own words ("설치", "취소") in place of 예/확인 and 아니요/취소
-                var labels = buttons == MessageBoxButtons.YesNo ? new[] { yes ?? Lang.T("예"), no ?? Lang.T("아니요") } : new[] { yes ?? Lang.T("확인"), no ?? Lang.T("취소") };
+                var labels = buttons == MessageBoxButtons.YesNo || buttons == MessageBoxButtons.YesNoCancel ? new[] { yes ?? Lang.T("예"), no ?? Lang.T("아니요"), Lang.T("취소") } : new[] { yes ?? Lang.T("확인"), no ?? Lang.T("취소") };
                 var made = results.Select((r, i) => new Button { Text = labels[i], DialogResult = r }).ToArray();
                 var bar = ButtonBar(k, made);
                 f.Controls.Add(grid);
