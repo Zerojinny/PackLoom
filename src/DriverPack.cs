@@ -550,8 +550,7 @@ namespace DrvInstaller
                 {
                     PackFolder(stage, part, say);
                     AddManifest(part, ManifestText(source, infs, info, pcs, null, split, set), pcs, say);
-                    if (File.Exists(full)) File.Delete(full);
-                    File.Move(part, full);
+                    SwapIn(part, full);
                 }
                 finally
                 {
@@ -731,9 +730,51 @@ namespace DrvInstaller
             foreach (var f in Directory.GetFiles(from)) File.Move(f, Path.Combine(to, Path.GetFileName(f)));
         }
 
+        // Puts part in place of full. The old file is only moved aside until then, so a failure leaves it as it was.
+        static void SwapIn(string part, string full)
+        {
+            string old = full + ".replacing";
+            if (File.Exists(full))
+            {
+                // Moving a read-only file works but deleting it doesn't: refuse it here, as deleting it would.
+                if ((File.GetAttributes(full) & FileAttributes.ReadOnly) != 0) throw new UnauthorizedAccessException(full);
+                File.Delete(old);
+                File.Move(full, old);
+            }
+            try { File.Move(part, full); }
+            catch
+            {
+                if (File.Exists(old)) File.Move(old, full);
+                throw;
+            }
+            // The new file is in place: a locked old one is only a leftover, removed by the next swap.
+            try { File.Delete(old); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+
+        static string TestSwapIn(string root)
+        {
+            string full = Path.Combine(root, "swap.zip"), part = Path.Combine(root, "swap.building.zip");
+            File.WriteAllText(full, "old");
+            File.WriteAllText(part, "new");
+            bool threw = false;
+            using (File.Open(part, FileMode.Open, FileAccess.Read, FileShare.None))   // locked, as by a virus scanner
+                try { SwapIn(part, full); } catch (IOException) { threw = true; }
+            if (!threw || File.ReadAllText(full) != "old" || !File.Exists(part)) return "failed swap lost the old pack";
+            File.SetAttributes(full, FileAttributes.ReadOnly);
+            threw = false;
+            try { SwapIn(part, full); } catch (UnauthorizedAccessException) { threw = true; }
+            File.SetAttributes(full, FileAttributes.Normal);
+            if (!threw || File.ReadAllText(full) != "old") return "read-only pack replaced";
+            SwapIn(part, full);
+            if (File.ReadAllText(full) != "new" || File.Exists(part) || File.Exists(full + ".replacing")) return "swap";
+            return null;
+        }
+
         // Summaries (class/provider/OS/arch) and pack building, from a zip and from a folder of packs.
         static string TestDriverPack(string root, string zip, string packs)
         {
+            string swapFail = TestSwapIn(root);
+            if (swapFail != null) return swapFail;
             var r = InfRecord.Parse("a.inf", "[Version]\r\nClass=Net\r\nProvider=%P%\r\nCatalogFile=a.cat\r\n[Strings]\r\nP=\"Acme\"\r\nD=\"AMD PCI\"\r\n"
                                     + "[Manufacturer]\r\n%M%=Dev,NTamd64.10.0,NTx86\r\n[Dev.NTamd64.10.0]\r\n%D%=I, PCI\\VEN_1\r\n[Dev.NTx86]\r\n%D%=I, PCI\\VEN_1\r\n");
             var s = Summarize(r);
