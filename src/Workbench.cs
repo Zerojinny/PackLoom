@@ -542,13 +542,15 @@ namespace DrvInstaller
     // The status dot of the bottom bar.
     sealed class Dot : Control, IOwnPaint
     {
+        bool _failed;
+        public bool Failed { set { _failed = value; Invalidate(); } }   // red instead of green
         public Dot() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true); }
         protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.Clear(Parent != null ? Parent.BackColor : Dark.Back);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             int d = Math.Min(Width, (int)(8 * Wb.K(this)));
-            using (var b = new SolidBrush(Dark.Ok)) e.Graphics.FillEllipse(b, (Width - d) / 2f, (Height - d) / 2f, d, d);
+            using (var b = new SolidBrush(_failed ? Dark.Bad : Dark.Ok)) e.Graphics.FillEllipse(b, (Width - d) / 2f, (Height - d) / 2f, d, d);
         }
     }
 }

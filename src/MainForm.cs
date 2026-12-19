@@ -110,7 +110,9 @@ namespace DrvInstaller
         bool _filling;             // FillDevices sets Checked itself: don't treat that as the user's click
         internal bool _autoInstall;        // drvsetup.exe: then install the ticked devices without asking
         bool _autoRun;                     // the install now running is that automatic one
-        string _installResult;             // an automatic install shows no result box: the rescan after it leads its status line with this
+        bool _installFailed;               // ... and its dot is red
+        Dot _dot;
+        string _installResult;             // no result box after an install: the rescan after it leads its status line with this
         // An automatic install (/auto, AutoInstall=1) runs unattended: a failure goes to the status line and the log, never a box that waits for a click.
         bool Unattended { get { return _autoInstall || _autoRun; } }
         string _logFile;                   // /auto: the log also goes here, line by line
@@ -353,7 +355,8 @@ namespace DrvInstaller
             _all.AutoSize = true;
             _all.Font = Wb.Ui(this, 12);
             Setup(_preview, T("드라이버 찾기"), Preview);   // drvsetup.exe has no such button: it finds them after every scan
-            Setup(_install, T("설치"), Install);
+            Setup(_install, T("설치"), () => { if (NothingLeft()) Close(); else Install(); });
+            _all.CheckedChanged += delegate { UpdateInstallButton(); };
             _install.MinimumSize = new Size(px(110), 0);
             Setup(_elevate, T("관리자로 다시 실행"), Elevate);
             _elevate.Visible = !_admin;
@@ -365,7 +368,7 @@ namespace DrvInstaller
             _status.Height = px(38);
             Setup(_advancedBtn, T("고급 ▸"), ToggleAdvanced);
             if (installOnly) _all.Visible = false;   // with 고급
-            var dot = new Dot { Size = new Size(px(8), px(16)) };
+            var dot = _dot = new Dot { Size = new Size(px(8), px(16)) };
             var bottomItems = new Control[] { dot, _status, _progress, installOnly ? null : _logBtn, installOnly ? _advancedBtn : null, _all, installOnly ? null : _preview, _install, _elevate };
             var bottom = Dark.Row(bottomItems.Length);
             bottom.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 100);
@@ -470,7 +473,7 @@ namespace DrvInstaller
                 int problems = _scan.Count(d => d.HasProblem);
                 SetBusy(false, (installed != null ? T("설치 결과: ") + installed + " · " : "")
                                + string.Format(T("장치 {0}개, 문제 장치 {1}개. "), _scan.Count, problems)
-                               + (_installOnly ? T("설정에서 드라이버 소스를 고르면 설치할 장치가 표시됩니다.") : T("'드라이버 찾기'를 누르면 드라이버를 설치할 장치가 표시됩니다.")));
+                               + (_installOnly ? T("설정에서 드라이버 소스를 고르면 설치할 장치가 표시됩니다.") : T("'드라이버 찾기'를 누르면 드라이버를 설치할 장치가 표시됩니다.")), installed != null && _installFailed);
                 if (_installOnly)
                 {   // no 드라이버 찾기 button here: find the drivers after every scan (at start, after an install)
                     string src = _source.Text.Trim().Trim('"');
@@ -487,7 +490,7 @@ namespace DrvInstaller
 
         void Preview() { Preview(null); }
 
-        // installed: the unattended install this search follows, told at the head of the status line.
+        // installed: the install this search follows, told at the head of the status line.
         async void Preview(string installed)
         {
             string src = SourceOrComplain();
@@ -528,7 +531,9 @@ namespace DrvInstaller
                     Log(string.Format(T("  드라이버 없음: {0} (Windows에서는 정상, 소스에도 맞는 드라이버 없음) {1}"), d.Name.Trim(), d.HardwareIds[0]));
                 _previewedSource = src;
                 FillDevices();
-                SetBusy(false, (installed != null ? T("설치 결과: ") + installed + " · " : "") + summary + (choices.Any(c => c.Install) ? T(". 체크한 장치만 설치합니다.") : ""));
+                if (NothingLeft() && choices.Any(c => c.Install)) summary = T("더 설치할 드라이버가 없습니다. 다시 설치하려면 장치를 체크하세요.");
+                else if (choices.Any(c => c.Install)) summary += T(". 체크한 장치만 설치합니다.");
+                SetBusy(false, (installed != null ? T("설치 결과: ") + installed + " · " : "") + summary, installed != null && _installFailed);
                 if (_autoInstall)
                 {
                     _autoInstall = false;   // once, at start
@@ -556,7 +561,7 @@ namespace DrvInstaller
 
         void Install() { Install(false); }
 
-        // auto = drvsetup's automatic install: no questions, and the result box is left out when a reboot follows.
+        // auto = drvsetup's automatic install: no questions.
         async void Install(bool auto)
         {
             _autoRun = auto;
@@ -637,11 +642,8 @@ namespace DrvInstaller
                 if (ScheduleReboot(result)) return;
                 result += T("\n\n재부팅을 예약하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요.");
             }
-            // The rescan below rewrites the status line, and drvsetup.exe has no log: say it here,
-            // or, unattended (AutoInstall=1), at the head of the rescan's status line instead of a box that waits for a click.
-            if (Unattended) _installResult = result.Replace("\n\n", " ").Replace('\n', ' ');
-            else Dark.Message(this, T("설치 결과: ") + result + (kept.Length > 0 ? T("\n\n풀어놓은 드라이버는 남겨 두었습니다:\n") + kept : ""), T("드라이버 설치"),
-                         MessageBoxButtons.OK, rc == 0 || rc == 3010 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            _installResult = result.Replace("\n\n", " · ").Replace('\n', ' ');   // the rescan rewrites the status line
+            _installFailed = rc != 0 && rc != 3010;
             Rescan(); // show which problem devices got fixed
         }
 
@@ -724,7 +726,7 @@ namespace DrvInstaller
         {
             string o;
             int rc = DriverService.Reboot(_rebootAfter, out o);
-            if (rc != 0) { Log(T("재부팅을 예약하지 못했습니다: ") + o.Trim()); return false; }   // the caller's result box says so
+            if (rc != 0) { Log(T("재부팅을 예약하지 못했습니다: ") + o.Trim()); return false; }   // the caller's result says so
             Log(string.Format(T("  → {0}초 뒤 재부팅합니다."), _rebootAfter));
             if (DriverService.AutoExit) return true;   // the caller closes the window
             if (DriverService.RebootSilent) { Close(); return true; }   // ini RebootSilent=1: no box, Windows' countdown goes on
@@ -1228,12 +1230,23 @@ namespace DrvInstaller
             _inIds.Text = string.Join("\n", ids.Take(8)) + (ids.Count > 8 ? string.Format(T("\n... 외 {0}개 (Ctrl+C로 모두 복사)"), ids.Count - 8) : "");
         }
 
+        // drvsetup.exe: the drivers were looked up, nothing is ticked and nothing recommended is left untried. 설치 is then 마침, which closes.
+        bool NothingLeft()
+        {
+            return _installOnly && _previewedSource != null && !_all.Checked && _ticked.Count == 0
+                   && !_choices.Values.Any(c => c.Install && !_tried.ContainsKey(TriedKey(c)));
+        }
+
+        void UpdateInstallButton()
+        {
+            _install.Text = NothingLeft() ? T("마침") : _previewedSource != null && _ticked.Count > 0 ? string.Format(T("설치 ({0})"), _ticked.Count) : T("설치");
+        }
+
         void UpdateInstallStatus()
         {
-            _install.Text = T("설치");
+            UpdateInstallButton();
             if (_previewedSource == null) return;
             int infs = _ticked.Select(d => _choices[d].Inf.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-            if (_ticked.Count > 0) _install.Text = string.Format(T("설치 ({0})"), _ticked.Count);
             _status.Text = string.Format(T("체크한 장치 {0}개 (INF {1}개)를 설치합니다.{2}"), _ticked.Count, infs,
                                          _navKey == AllKey ? "" : T(" 다른 장치는 왼쪽 '모든 장치'에서 고를 수 있습니다."));
         }
@@ -1260,14 +1273,15 @@ namespace DrvInstaller
             return src;
         }
 
-        void SetBusy(bool busy, string status)
+        void SetBusy(bool busy, string status, bool failed = false)
         {
             foreach (var c in new Control[] { _sourceBtn, _extractBtn, _all, _preview, _rescan, _elevate, _settingsBtn })
                 c.Enabled = !busy;
-            _install.Enabled = !busy && _admin;
+            _install.Enabled = !busy && (_admin || NothingLeft());
             _progress.Visible = busy;
             UseWaitCursor = busy;
             _status.Text = status;
+            _dot.Failed = failed;
         }
 
         // A failure: why in the log, what failed and what to do in the status line; drvsetup.exe has no log, so a box says why.
@@ -1275,7 +1289,7 @@ namespace DrvInstaller
         void Fail(string what, string why, string next, int exitCode = 1)
         {
             Log(what + ": " + why);
-            SetBusy(false, what + ". " + next);
+            SetBusy(false, what + ". " + next, true);
             bool unattended = Unattended;
             _autoInstall = false;   // given up: a source picked later by hand must not start it
             if (DriverService.AutoExit) Finish(exitCode);

@@ -351,8 +351,6 @@
 >See the failed lines in the log, check the driver source files and the free space of the folder drivers are extracted to, then click 'Install' again.
 <풀어놓은 드라이버(남겨 둠):
 >Extracted drivers (kept):
-<풀어놓은 드라이버는 남겨 두었습니다:
->The extracted drivers were kept:
 
 # ---- Restart
 <재부팅을 예약하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요.
@@ -1178,3 +1176,7 @@
 >Not applied
 <재부팅 후 적용
 >Applied after a restart
+<마침
+>Finish
+<더 설치할 드라이버가 없습니다. 다시 설치하려면 장치를 체크하세요.
+>No more drivers to install. Tick a device to install it again.

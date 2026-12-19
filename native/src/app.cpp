@@ -215,7 +215,7 @@ struct App {
     bool filling = false;       // ticks being set by code, not by the user
     wstring logFile;            // /auto: the log also goes here, line by line
     int exitCode = 0;
-    wstring installResult;      // AutoInstall=1 shows no result box: the next preview's status line starts with it
+    wstring installResult;      // no result box after an install: the next preview's status line starts with it
 } g;
 
 // MessageBox with its buttons renamed for the action ("설치" / "취소"); a CBT hook, so it works on XP too.
@@ -439,6 +439,21 @@ static wstring Verdict(const DriverChoice& c)
     return at->second == 0 ? T(L"적용 안 됨") : at->second == 3010 ? T(L"재부팅 후 적용") : Fmt(T(L"설치 실패 (코드 %d)"), at->second);
 }
 
+// As drvsetup.exe: the drivers were looked up, nothing is ticked and nothing recommended is left untried. 설치 is then 마침, which closes.
+static bool NothingLeft()
+{
+    if (g.previewed.empty() || !IEq(g.previewed, SourceText())) return false;
+    for (int i = ListView_GetItemCount(g.list) - 1; i >= 0; i--) {
+        LPARAM k = RowParam(i);
+        if (k < 0) continue;
+        const DriverChoice& c = g.preview.choices[(size_t)k];
+        if (ListView_GetCheckState(g.list, i) || (c.install && !g.tried.count(TriedKey(c)))) return false;
+    }
+    return true;
+}
+
+static void UpdateInstallButton() { SetWindowTextW(g.installBtn, NothingLeft() ? T(L"마침") : T(L"설치")); }
+
 // As drvsetup.exe: a row per device class ("디스플레이 어댑터 (2)") with its devices under it, one line each;
 // the INF, versions and a short reason are in the tooltip (LVN_GETINFOTIP).
 static void FillList()
@@ -472,6 +487,7 @@ static void FillList()
     }
     SyncClassTicks();
     g.filling = false;
+    UpdateInstallButton();
 }
 
 struct InstallJob { wstring source; vector<DriverChoice> chosen; InstallSettings settings; int rc = 0, installed = 0; };
@@ -607,12 +623,11 @@ static void Installed(InstallJob* job)
 {
     bool ok = job->rc == 0 || job->rc == 3010;
     wstring result = job->rc == 0 ? T(L"완료") : job->rc == 3010 ? T(L"완료 (재부팅 필요)") : Fmt(T(L"실패 또는 일부 실패 (코드 %d)"), job->rc);
-    wstring note = ok ? L"" : T(L"\n\n로그의 실패 줄을 보고, 드라이버 소스 파일과 풀어놓을 폴더의 빈 공간을 확인한 뒤 '설치'를 다시 누르세요.");
     const wstring outcome = Outcome();
-    note = outcome + note;
-    AppendLog(L"  → " + result + (outcome.empty() ? L"" : L". " + outcome.substr(2)));
+    wstring line = result + (outcome.empty() ? L"" : L". " + outcome.substr(2));
+    AppendLog(L"  → " + line);
+    if (!ok) AppendLog(T(L"로그의 실패 줄을 보고, 드라이버 소스 파일과 풀어놓을 폴더의 빈 공간을 확인한 뒤 '설치'를 다시 누르세요."));
     SetBusy(false, result);
-    bool autoRun = g.autoPending;
     g.autoPending = false;
     int installed = job->installed, rc = job->rc;
     delete job;
@@ -633,15 +648,10 @@ static void Installed(InstallJob* job)
             return;
         }
         AppendLog(T(L"재부팅을 예약하지 못했습니다: ") + err);
-        note += T(L"\n\n재부팅을 예약하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요.");
+        line += L" " + wstring(T(L"재부팅을 예약하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요."));
     }
     if (g.settings.autoExit) { Finish(rc); return; }
-    if (autoRun) {   // unattended: no box that waits for a click; the next preview's status line starts with it
-        wstring flat = result + note;
-        for (size_t at; (at = flat.find(L"\n\n")) != wstring::npos; ) flat.replace(at, 2, L" ");
-        g.installResult = flat;
-    }
-    else MessageBoxW(g.wnd, (T(L"설치 결과: ") + result + note).c_str(), L"PackLoom", MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONWARNING));
+    g.installResult = line;   // the preview rewrites the status line
     StartPreview();   // show what changed
 }
 
@@ -745,7 +755,7 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             ListView_InsertColumn(g.list, i, &c);
         }
         g.log = make(L"EDIT", L"", WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, WS_EX_CLIENTEDGE, IDC_LOG);
-        g.status = make(L"STATIC", L"", 0, 0, IDC_STATUS);
+        g.status = make(L"STATIC", L"", SS_LEFTNOWORDWRAP | SS_ENDELLIPSIS, 0, IDC_STATUS);
         g.installBtn = make(L"BUTTON", T(L"설치"), WS_TABSTOP, 0, IDC_INSTALL);
         if (g.settings.autoExit) {
             g.exitCode = ERROR_CANCELLED;   // unless Finish says otherwise: the window was closed by hand
@@ -773,7 +783,8 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         case IDC_FILE: BrowseFile(); return 0;
         case IDC_PREVIEW: StartPreview(); return 0;
         case IDOK: if (GetFocus() == g.source) StartPreview(); return 0;   // Enter (IsDialogMessage); not from the list, which would drop the ticks
-        case IDC_INSTALL: StartInstall(true); return 0;
+        case IDC_INSTALL: if (NothingLeft()) DestroyWindow(wnd); else StartInstall(true); return 0;
+        case IDC_SOURCE: if (HIWORD(wp) == EN_CHANGE) UpdateInstallButton(); return 0;
         }
         break;
     case WM_NOTIFY: {
@@ -792,6 +803,7 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 if (!set) SetWindowTextW(g.status, T(L"디스크는 한꺼번에 체크되지 않습니다. 필요하면 장치를 하나씩 체크하세요."));
             }
             SyncClassTicks();
+            UpdateInstallButton();
             return 0;
         }
         if (h->code == LVN_GETINFOTIPW) {
@@ -844,6 +856,7 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (none) summary += Fmt(T(L", 드라이버 없음 %zu개"), none);
         AppendLog(L"  → " + summary);
+        if (devs && NothingLeft()) summary = T(L"더 설치할 드라이버가 없습니다. 다시 설치하려면 장치를 체크하세요.");
         SetBusy(false, (g.installResult.empty() ? L"" : T(L"설치 결과: ") + g.installResult + L" · ") + summary);
         g.installResult.clear();
         if (g.autoPending) StartInstall(false);
