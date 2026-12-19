@@ -165,12 +165,14 @@
 >Other devices
 <정상
 >OK
-<드라이버 없음 (28)
->No driver (28)
+<기본 드라이버
+>Windows driver
+<설치 안 됨
+>Not installed
+<사용 안 함
+>Disabled
 <문제 (코드 {0})
 >Problem (code {0})
-<문제 (코드 %u)
->Problem (code %u)
 <소스에 맞는 드라이버 없음
 >No match in the source
 <설치 권장

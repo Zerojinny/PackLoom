@@ -349,21 +349,14 @@ static void StartPreview()
     CloseHandle(CreateThread(nullptr, 0, PreviewThread, new wstring(src), 0, nullptr));
 }
 
-static wstring StatusText(const DeviceInfo& d)
-{
-    if (!d.HasProblem()) return HasNoDriver(d) ? T(L"드라이버 없음") : T(L"정상");
-    if (d.errorCode == 28) return T(L"드라이버 없음 (28)");
-    return Fmt(T(L"문제 (코드 %u)"), d.errorCode);
-}
-
 // The engine's English reason in a few Korean words (as drvsetup.exe's MainForm.ShortReason).
 static wstring ShortReason(const DriverChoice& c)
 {
     const wstring& r = c.reason;
     auto starts = [&](const wchar_t* p) { return r.compare(0, wcslen(p), p) == 0; };
     if (starts(L"disk drive")) return T(L"디스크는 Windows 드라이버를 유지 (자동으로 고르지 않음)");
+    if (starts(L"no driver installed") || c.device->errorCode == 28) return T(L"드라이버가 없어 설치");
     if (starts(L"device has a problem")) return Fmt(T(L"장치에 문제가 있어 설치 (코드 %u)"), c.device->errorCode);
-    if (starts(L"no driver installed")) return T(L"드라이버가 없어 설치");
     if (starts(L"basic display driver")) return T(L"기본 디스플레이 드라이버만 있어 설치");
     if (starts(L"current driver's rank unknown")) return T(L"지금 드라이버를 알 수 없어 유지");
     if (starts(L"current driver ranks same or better")) return T(L"지금 드라이버가 같거나 더 맞아 유지");
@@ -494,7 +487,7 @@ static void FillList()
             AddRow(row++, Fmt(L"%s (%zu)", cls->c_str(), counts[*cls]), -1, {});
         }
         int i = AddRow(row++, c.name, (LPARAM)k,
-                       { StatusText(*c.device), Verdict(c), c.inf->Str() });
+                       { Verdict(c), c.inf->Str() });
         ListView_SetCheckState(g.list, i, c.install && !g.seen.count(TriedKey(c)));
     }
     SyncClassTicks();
@@ -537,7 +530,7 @@ static void ShowStep(const StepNote& s)
         }
         if (g.preview.choices[(size_t)k].inf->path == s.inf && g.steps.count((size_t)k)) {
             if (s.step == StepDone) { ListView_DeleteItem(g.list, i); continue; }
-            ListView_SetItemText(g.list, i, 2, &text[0]);
+            ListView_SetItemText(g.list, i, 1, &text[0]);
         }
         left++;
     }
@@ -620,7 +613,7 @@ static void StartInstall(bool followUp)
         LPARAM k = RowParam(i);
         if (k < 0 || !ListView_GetCheckState(g.list, i)) continue;
         g.steps[(size_t)k] = StepWaiting;
-        ListView_SetItemText(g.list, i, 2, const_cast<wchar_t*>(T(L"대기 중")));
+        ListView_SetItemText(g.list, i, 1, const_cast<wchar_t*>(T(L"대기 중")));
     }
     CloseHandle(CreateThread(nullptr, 0, InstallThread, job, 0, nullptr));
 }
@@ -783,9 +776,9 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         // 1 px wide small images: one indent unit per pixel, so a device row's iIndent of 20 moves its check box by 20 px.
         ListView_SetImageList(g.list, ImageList_Create(1, 1, ILC_COLOR32, 1, 0), LVSIL_SMALL);
         // No 고급 button here, so 고른 드라이버 stays a column (keyboard users can read it); the reason is in the tooltip.
-        const wchar_t* cols[] = { T(L"장치"), T(L"상태"), T(L"판단"), T(L"고른 드라이버 (날짜, 버전)") };
-        int widths[] = { 320, 110, 150, 420 };
-        for (int i = 0; i < 4; i++) {
+        const wchar_t* cols[] = { T(L"장치"), T(L"판단"), T(L"고른 드라이버 (날짜, 버전)") };
+        int widths[] = { 380, 170, 420 };   // no 상태: see MainForm.cs
+        for (int i = 0; i < 3; i++) {
             LVCOLUMNW c = {};
             c.mask = LVCF_TEXT | LVCF_WIDTH;
             c.pszText = (LPWSTR)cols[i];
@@ -872,6 +865,7 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             if (cd->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) {
                 auto at = g.steps.find((size_t)cd->nmcd.lItemlParam);
                 if (at != g.steps.end() && at->second == StepFailed) cd->clrText = RGB(192, 0, 0);
+                else if (g.preview.choices[(size_t)cd->nmcd.lItemlParam].install) cd->clrText = RGB(0, 84, 166);   // needs a driver: blue, as drvsetup.exe
                 if (at != g.steps.end() && at->second == StepInstalling) {
                     cd->clrText = GetSysColor(COLOR_INFOTEXT);
                     cd->clrTextBk = GetSysColor(COLOR_INFOBK);

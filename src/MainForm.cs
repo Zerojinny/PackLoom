@@ -243,7 +243,7 @@ namespace DrvInstaller
             _devices.FullRowSelect = true;
             _devices.HideSelection = false;
             // drvsetup.exe sizes its columns itself (고급 opens two); here they keep the mock's shares.
-            Wb.Table(_devices, new[] { 4 }, new[] { 2, 4 }, installOnly ? new float[0] : new[] { .27f, .15f, .21f, .20f, .17f });
+            Wb.Table(_devices, new[] { 4 }, new[] { 2, 4 }, installOnly ? new float[0] : new[] { .27f, .18f, .18f, .20f, .17f });
             if (!installOnly) _devices.SmallImageList = new ImageList { ImageSize = new Size(1, px(54)) };   // two-line rows: the name, then the INF and versions
             _devices.Columns.Add(T("장치"), px(280));
             _devices.Columns.Add(T("상태"), px(120));
@@ -324,13 +324,14 @@ namespace DrvInstaller
             if (!installOnly) body.Controls.Add(right, 2, 0);
             if (installOnly)
             {
-                // 장치, 상태, 판단 only; 고급 adds 고른 드라이버 and 하드웨어 ID (columns 2 and 4).
-                int[] widths = { 300, 110, 0, 170, 0 };
+                // 장치, 판단 only; 고급 adds 고른 드라이버 and 하드웨어 ID (columns 2 and 4). No 상태 (1): "정상" for a device on
+                // Windows' own driver beside "드라이버 없음" for one without any only puzzled people.
+                int[] widths = { 400, 0, 0, 170, 0 };
                 for (int i = 0; i < widths.Length; i++) _devices.Columns[i].Width = px(widths[i]);
                 _devices.Columns[3].DisplayIndex = 2;
                 _devices.ColumnWidthChanging += (s, e) =>
                 {   // a hidden column can't be dragged open
-                    if (!_advanced && (e.ColumnIndex == 2 || e.ColumnIndex == 4) && e.NewWidth > 0) { e.Cancel = true; e.NewWidth = 0; }
+                    if ((e.ColumnIndex == 1 || !_advanced && (e.ColumnIndex == 2 || e.ColumnIndex == 4)) && e.NewWidth > 0) { e.Cancel = true; e.NewWidth = 0; }
                 };
                 _devices.Resize += delegate { FitLastColumn(); };
                 ClientSize = new Size(px(720), px(540));
@@ -1156,14 +1157,16 @@ namespace DrvInstaller
                         Status(d),
                         has ? string.Format("{0} ({1:yyyy-MM-dd}, {2})", c.Inf.Path, c.Inf.Date, c.Inf.Version)
                             : (d.HasProblem || NoDriver(d)) && _previewedSource != null ? T("소스에 맞는 드라이버 없음") : "",
-                        has ? Verdict(c) : "",
+                        has ? Verdict(c) : _installOnly && _previewedSource != null ? T("소스에 맞는 드라이버 없음") : "",
                         d.HardwareIds.Length > 0 ? d.HardwareIds[0] : d.DeviceId
                     }) { Tag = d, Checked = _ticked.Contains(d), IndentCount = indent };
                     if (has) item.ToolTipText = _installOnly ? infLine + "\r\n" + ShortReason(d, c) : c.Reason;
                     if (has && c.Install && _tried.ContainsKey(TriedKey(c))) item.ToolTipText += "\r\n" + Verdict(c);
                     if (NameNow(d) != "") item.ToolTipText += "\r\n" + NameNow(d);
-                    if (d.HasProblem) item.ForeColor = Dark.Bad;
-                    else if (has && c.Install) item.ForeColor = Dark.Info;
+                    // drvsetup.exe: whatever needs a driver is blue, also when Windows runs it on none. Red there = an install that failed.
+                    if (d.HasProblem && d.ErrorCode != 22 && !_installOnly) item.ForeColor = Dark.Bad;
+                    else if (has && c.Install || _installOnly && d.HasProblem && _previewedSource == null) item.ForeColor = Dark.Info;
+                    else if (d.ErrorCode == 22) item.ForeColor = Dark.Muted;
                     else if (!has) item.ForeColor = Dark.Muted;
                     ShowStep(item);
                     _devices.Items.Add(item);
@@ -1193,8 +1196,8 @@ namespace DrvInstaller
         {
             string r = c.Reason ?? "";
             if (r.StartsWith("disk drive")) return T("디스크는 Windows 드라이버를 유지 (자동으로 고르지 않음)");
+            if (r.StartsWith("no driver installed") || d.ErrorCode == 28) return T("드라이버가 없어 설치");
             if (r.StartsWith("device has a problem")) return string.Format(T("장치에 문제가 있어 설치 (코드 {0})"), d.ErrorCode);
-            if (r.StartsWith("no driver installed")) return T("드라이버가 없어 설치");
             if (r.StartsWith("basic display driver")) return T("기본 디스플레이 드라이버만 있어 설치");
             if (r.StartsWith("current driver's rank unknown")) return T("지금 드라이버를 알 수 없어 유지");
             if (r.StartsWith("current driver ranks same or better")) return T("지금 드라이버가 같거나 더 맞아 유지");
@@ -1384,8 +1387,9 @@ namespace DrvInstaller
 
         static string Status(DeviceInfo d)
         {
-            if (!d.HasProblem) return DriverService.HasNoDriver(d) ? T("드라이버 없음") : T("정상");
-            if (d.ErrorCode == 28) return T("드라이버 없음 (28)");
+            if (!d.HasProblem) return DriverService.HasNoDriver(d) ? T("드라이버 없음") : d.DriverInf != null && HwidSet.IsInBox(d.DriverInf) ? T("기본 드라이버") : T("정상");
+            if (d.ErrorCode == 28) return T("설치 안 됨");
+            if (d.ErrorCode == 22) return T("사용 안 함");
             return string.Format(T("문제 (코드 {0})"), d.ErrorCode);
         }
 
