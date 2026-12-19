@@ -241,8 +241,8 @@ namespace DrvInstaller
                 bool group = item.Font != null && item.Font.Bold;
                 if (group && e.ColumnIndex > 0) return;   // a group row (a device class) is drawn whole by its first cell
                 var bounds = group ? new Rectangle(e.Bounds.Left, e.Bounds.Top, Math.Max(e.Bounds.Width, list.ClientSize.Width - e.Bounds.Left), e.Bounds.Height) : e.Bounds;
-                bool sel = item.Selected;
-                var back = sel ? Dark.RowSel : item.Index == look.Hot ? Dark.NavOn : group ? Dark.Panel : list.BackColor;
+                bool sel = item.Selected, marked = item.BackColor != list.BackColor;   // marked: the device being installed
+                var back = sel ? Dark.RowSel : marked ? item.BackColor : item.Index == look.Hot ? Dark.NavOn : group ? Dark.Panel : list.BackColor;
                 using (var b = new SolidBrush(back)) e.Graphics.FillRectangle(b, bounds);
                 using (var pen = new Pen(Dark.Line)) e.Graphics.DrawLine(pen, bounds.Left, bounds.Bottom - 1, bounds.Right, bounds.Bottom - 1);
                 // IndentCount moves the first cell, check box too: in units of the row-height image list's width (1 px), where
@@ -260,6 +260,7 @@ namespace DrvInstaller
                         e.Graphics.DrawImage(img, left + (int)(8 * k), bounds.Top + (bounds.Height - img.Height) / 2);
                         text = new Rectangle(left + (int)(8 * k) + img.Width + (int)(12 * k), text.Top, text.Right - left - img.Width - (int)(20 * k), text.Height);
                     }
+                    if (marked) using (var mark = new SolidBrush(Dark.Accent)) e.Graphics.FillRectangle(mark, bounds.Left, bounds.Top, (int)(5 * k), bounds.Height - 1);
                     if (sel) using (var mark = new SolidBrush(Dark.Accent)) e.Graphics.FillRectangle(mark, text.Left - (int)(6 * k), bounds.Top, Math.Max(2, (int)(2 * k)), bounds.Height - 1);
                 }
                 bool unticked = list.CheckBoxes ? !item.Checked : item.StateImageIndex == 0;

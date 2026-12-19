@@ -200,13 +200,15 @@ static int CmdInstall(const vector<wstring>& a, const Settings& s)
 // ------------------------------------------------------------------- window ---
 
 enum { IDC_SOURCE = 100, IDC_FOLDER, IDC_FILE, IDC_PREVIEW, IDC_LIST, IDC_LOG, IDC_INSTALL, IDC_STATUS };
-enum { WM_APP_LOG = WM_APP + 1, WM_APP_PREVIEWED, WM_APP_INSTALLED };
+enum { WM_APP_LOG = WM_APP + 1, WM_APP_PREVIEWED, WM_APP_INSTALLED, WM_APP_STEP };
 
 struct App {
     HWND wnd = nullptr, source, folderBtn, fileBtn, list, log, installBtn, status;
     HFONT font = nullptr, bold = nullptr;   // bold: the class rows
     Settings settings;
     Preview preview;
+    std::map<size_t, InstallStep> steps;   // the install under way: a choice's index -> where it is
+    std::map<wstring, int> tried;   // TriedKey -> exit code, kept over the search after an install
     wstring previewed;          // the source the list shows
     bool busy = false;
     bool autoPending = false;   // /auto or AutoInstall: install right after the first preview
@@ -426,12 +428,24 @@ static int CompareText(const wstring& a, const wstring& b)
     return CompareStringW(LOCALE_USER_DEFAULT, NORM_IGNORECASE, a.c_str(), -1, b.c_str(), -1) - CSTR_EQUAL;
 }
 
+static wstring TriedKey(const DriverChoice& c) { return Upper(c.device->deviceId + L"|" + c.inf->path); }
+
+// A driver still recommended right after this window installed it says so, and is not ticked again.
+static wstring Verdict(const DriverChoice& c)
+{
+    if (!c.install) return T(L"지금 드라이버 유지 권장");
+    auto at = g.tried.find(TriedKey(c));
+    if (at == g.tried.end()) return T(L"설치 권장");
+    return at->second == 0 ? T(L"적용 안 됨") : at->second == 3010 ? T(L"재부팅 후 적용") : Fmt(T(L"설치 실패 (코드 %d)"), at->second);
+}
+
 // As drvsetup.exe: a row per device class ("디스플레이 어댑터 (2)") with its devices under it, one line each;
 // the INF, versions and a short reason are in the tooltip (LVN_GETINFOTIP).
 static void FillList()
 {
     g.filling = true;
     ListView_DeleteAllItems(g.list);
+    g.steps.clear();
     auto& ch = g.preview.choices;
     vector<size_t> order(ch.size());
     std::map<wstring, size_t> counts;
@@ -453,14 +467,65 @@ static void FillList()
             AddRow(row++, Fmt(L"%s (%zu)", cls->c_str(), counts[*cls]), -1, {});
         }
         int i = AddRow(row++, c.name, (LPARAM)k,
-                       { StatusText(*c.device), c.install ? T(L"설치 권장") : T(L"지금 드라이버 유지 권장"), c.inf->Str() });
-        ListView_SetCheckState(g.list, i, c.install);
+                       { StatusText(*c.device), Verdict(c), c.inf->Str() });
+        ListView_SetCheckState(g.list, i, c.install && !g.tried.count(TriedKey(c)));
     }
     SyncClassTicks();
     g.filling = false;
 }
 
 struct InstallJob { wstring source; vector<DriverChoice> chosen; InstallSettings settings; int rc = 0, installed = 0; };
+
+struct StepNote { wstring inf; InstallStep step; int rc; };
+
+static void StepFromWorker(void*, const wstring& inf, InstallStep step, int rc) { PostMessageW(g.wnd, WM_APP_STEP, 0, (LPARAM)new StepNote{ inf, step, rc }); }
+
+// As drvsetup.exe: the row being installed stands out (NM_CUSTOMDRAW), a done one leaves the list, a failed one stays in red.
+static void ShowStep(const StepNote& s)
+{
+    wstring names, text = s.step == StepWaiting ? T(L"대기 중") : s.step == StepExtracting ? T(L"푸는 중...") : s.step == StepInstalling ? T(L"설치 중...") : Fmt(T(L"설치 실패 (코드 %d)"), s.rc);
+    std::set<wstring> seen;
+    for (auto& k : g.steps) {
+        const DriverChoice& c = g.preview.choices[k.first];
+        if (c.inf->path != s.inf) continue;
+        k.second = s.step;
+        if (s.step >= StepDone) g.tried[TriedKey(c)] = s.rc;
+        if (seen.insert(c.name).second) names += (names.empty() ? L"" : L", ") + c.name;
+    }
+    g.filling = true;
+    SendMessageW(g.list, WM_SETREDRAW, FALSE, 0);
+    int left = 0;   // devices under the class row above, counted from the bottom
+    for (int i = ListView_GetItemCount(g.list) - 1; i >= 0; i--) {
+        LPARAM k = RowParam(i);
+        if (k < 0) {
+            if (!left) { ListView_DeleteItem(g.list, i); continue; }
+            wchar_t head[300] = L"";
+            ListView_GetItemText(g.list, i, 0, head, ARRAYSIZE(head));
+            wstring h = head;
+            h = h.substr(0, h.rfind(L'(')) + Fmt(L"(%d)", left);
+            ListView_SetItemText(g.list, i, 0, &h[0]);
+            left = 0;
+            continue;
+        }
+        if (g.preview.choices[(size_t)k].inf->path == s.inf && g.steps.count((size_t)k)) {
+            if (s.step == StepDone) { ListView_DeleteItem(g.list, i); continue; }
+            ListView_SetItemText(g.list, i, 2, &text[0]);
+        }
+        left++;
+    }
+    for (int i = 0; s.step == StepInstalling && i < ListView_GetItemCount(g.list); i++) {
+        auto at = g.steps.find((size_t)RowParam(i));
+        if (at != g.steps.end() && at->second == StepInstalling) { ListView_EnsureVisible(g.list, i, FALSE); break; }
+    }
+    SendMessageW(g.list, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(g.list, nullptr, TRUE);
+    g.filling = false;
+    SyncClassTicks();
+    size_t ended = std::count_if(g.steps.begin(), g.steps.end(), [](const std::pair<const size_t, InstallStep>& k) { return k.second >= StepDone; });
+    size_t now = std::min(g.steps.size(), ended + 1);
+    if (s.step == StepExtracting) SetWindowTextW(g.status, Fmt(T(L"드라이버를 푸는 중 (%zu/%zu)... 큰 드라이버 팩은 몇 분 걸릴 수 있습니다."), now, g.steps.size()).c_str());
+    else if (s.step == StepInstalling) SetWindowTextW(g.status, Fmt(T(L"설치 중 (%zu/%zu): %s"), now, g.steps.size(), names.c_str()).c_str());
+}
 
 static DWORD WINAPI InstallThread(LPVOID arg)
 {
@@ -477,6 +542,7 @@ static void StartInstall(bool ask)
     job->source = g.previewed;
     job->settings.extractFolder = g.settings.extractFolder;
     job->settings.deleteExtracted = g.settings.deleteExtracted;
+    job->settings.step = StepFromWorker;
     if (g.settings.autoExit) job->settings.infTimeoutMs = 15 * 60 * 1000;
     int n = ListView_GetItemCount(g.list);
     for (int i = 0; i < n; i++) {
@@ -513,7 +579,28 @@ static void StartInstall(bool ask)
     }
     SetBusy(true, T(L"설치 중... (큰 드라이버 팩은 몇 분 걸릴 수 있습니다)"));
     AppendLog(Fmt(T(L"[설치] %s (체크한 장치 %zu개)"), job->source.c_str(), ticked));
+    g.steps.clear();
+    for (int i = 0; i < n; i++) {
+        LPARAM k = RowParam(i);
+        if (k < 0 || !ListView_GetCheckState(g.list, i)) continue;
+        g.steps[(size_t)k] = StepWaiting;
+        ListView_SetItemText(g.list, i, 2, const_cast<wchar_t*>(T(L"대기 중")));
+    }
     CloseHandle(CreateThread(nullptr, 0, InstallThread, job, 0, nullptr));
+}
+
+// How many devices the install went well for, and which ones it did not.
+static wstring Outcome()
+{
+    int done = 0, failed = 0;
+    wstring names;
+    for (auto& k : g.steps) {
+        if (k.second == StepDone) done++;
+        if (k.second == StepFailed && ++failed <= 10) names += (names.empty() ? L"" : L", ") + g.preview.choices[k.first].name;
+    }
+    if (done + failed == 0) return L"";
+    return L"\n\n" + Fmt(T(L"장치 %d개 성공, %d개 실패."), done, failed)
+         + (failed ? L" " + (T(L"실패한 장치: ") + names) + (failed > 10 ? L", ..." : L"") : L"");
 }
 
 static void Installed(InstallJob* job)
@@ -521,7 +608,9 @@ static void Installed(InstallJob* job)
     bool ok = job->rc == 0 || job->rc == 3010;
     wstring result = job->rc == 0 ? T(L"완료") : job->rc == 3010 ? T(L"완료 (재부팅 필요)") : Fmt(T(L"실패 또는 일부 실패 (코드 %d)"), job->rc);
     wstring note = ok ? L"" : T(L"\n\n로그의 실패 줄을 보고, 드라이버 소스 파일과 풀어놓을 폴더의 빈 공간을 확인한 뒤 '설치'를 다시 누르세요.");
-    AppendLog(L"  → " + result);
+    const wstring outcome = Outcome();
+    note = outcome + note;
+    AppendLog(L"  → " + result + (outcome.empty() ? L"" : L". " + outcome.substr(2)));
     SetBusy(false, result);
     bool autoRun = g.autoPending;
     g.autoPending = false;
@@ -533,7 +622,7 @@ static void Installed(InstallJob* job)
             AppendLog(Fmt(T(L"  → %d초 뒤 재부팅합니다."), g.settings.rebootAfter));
             if (g.settings.autoExit) { Finish(rc); return; }
             if (g.settings.rebootSilent) { DestroyWindow(g.wnd); return; }
-            if (Ask(Fmt(T(L"설치 결과: %s\n\n%d초 뒤 재부팅합니다. 재부팅하지 않으려면 '재부팅 취소'를 누르세요."), result.c_str(), g.settings.rebootAfter),
+            if (Ask(Fmt(T(L"설치 결과: %s\n\n%d초 뒤 재부팅합니다. 재부팅하지 않으려면 '재부팅 취소'를 누르세요."), (result + outcome).c_str(), g.settings.rebootAfter),
                     MB_OKCANCEL | MB_ICONINFORMATION, T(L"재부팅"), T(L"재부팅 취소")) == IDCANCEL) {
                 if (CancelReboot()) AppendLog(T(L"  → 재부팅을 취소했습니다."));
                 else {
@@ -718,6 +807,16 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             NMLVCUSTOMDRAW* cd = (NMLVCUSTOMDRAW*)lp;
             if (cd->nmcd.dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
             if (cd->nmcd.dwDrawStage == CDDS_ITEMPREPAINT && (LPARAM)cd->nmcd.lItemlParam < 0) { SelectObject(cd->nmcd.hdc, g.bold); return CDRF_NEWFONT; }
+            if (cd->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) {
+                auto at = g.steps.find((size_t)cd->nmcd.lItemlParam);
+                if (at != g.steps.end() && at->second == StepFailed) cd->clrText = RGB(192, 0, 0);
+                if (at != g.steps.end() && at->second == StepInstalling) {
+                    cd->clrText = GetSysColor(COLOR_INFOTEXT);
+                    cd->clrTextBk = GetSysColor(COLOR_INFOBK);
+                    SelectObject(cd->nmcd.hdc, g.bold);
+                    return CDRF_NEWFONT;
+                }
+            }
             return CDRF_DODEFAULT;
         }
         break;
@@ -748,6 +847,12 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         SetBusy(false, (g.installResult.empty() ? L"" : T(L"설치 결과: ") + g.installResult + L" · ") + summary);
         g.installResult.clear();
         if (g.autoPending) StartInstall(false);
+        return 0;
+    }
+    case WM_APP_STEP: {
+        StepNote* s = (StepNote*)lp;
+        ShowStep(*s);
+        delete s;
         return 0;
     }
     case WM_APP_INSTALLED:

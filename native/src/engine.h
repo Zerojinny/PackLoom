@@ -142,7 +142,13 @@ int RunCapture(const wstring& cmdline, std::string* output, DWORD timeoutMs = IN
 
 // Install the chosen INFs (paths as ListRecords gives them) from a source; log gets one block per INF.
 // Returns 0, 3010 (restart needed) or the first failure code. installed = INFs that went in.
-struct InstallSettings { wstring extractFolder; bool deleteExtracted = false; DWORD infTimeoutMs = INFINITE; };   // timeout: ERROR_TIMEOUT, the rest is left out
+enum InstallStep { StepNone, StepWaiting, StepExtracting, StepInstalling, StepDone, StepFailed };
+struct InstallSettings {
+    wstring extractFolder;
+    bool deleteExtracted = false;
+    DWORD infTimeoutMs = INFINITE;   // timeout: ERROR_TIMEOUT, the rest is left out
+    void (*step)(void* ctx, const wstring& inf, InstallStep step, int rc) = nullptr;   // where each INF (InfCandidate::path) is
+};
 int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, const InstallSettings& s,
                     void (*log)(void*, const wstring&), void* ctx, int& installed);
 wstring SetupLogErrors(const std::string& text, const wstring* infName);   // parsed failure lines

@@ -105,6 +105,8 @@ namespace DrvInstaller
         readonly Dictionary<DeviceInfo, DriverChoice> _choices = new Dictionary<DeviceInfo, DriverChoice>();
         readonly HashSet<DeviceInfo> _ticked = new HashSet<DeviceInfo>();   // devices whose chosen INF will be installed
         string _previewedSource;   // the source _choices came from
+        readonly Dictionary<DeviceInfo, InstallProgress> _steps = new Dictionary<DeviceInfo, InstallProgress>();   // the install under way
+        readonly Dictionary<string, int> _tried = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);   // TriedKey -> exit code, kept over the rescan after an install
         bool _filling;             // FillDevices sets Checked itself: don't treat that as the user's click
         internal bool _autoInstall;        // drvsetup.exe: then install the ticked devices without asking
         bool _autoRun;                     // the install now running is that automatic one
@@ -235,7 +237,7 @@ namespace DrvInstaller
             _devices.FullRowSelect = true;
             _devices.HideSelection = false;
             // drvsetup.exe sizes its columns itself (고급 opens two); here they keep the mock's shares.
-            Wb.Table(_devices, new[] { 4 }, new[] { 2, 4 }, installOnly ? new float[0] : new[] { .28f, .16f, .25f, .13f, .18f });
+            Wb.Table(_devices, new[] { 4 }, new[] { 2, 4 }, installOnly ? new float[0] : new[] { .27f, .15f, .21f, .20f, .17f });
             if (!installOnly) _devices.SmallImageList = new ImageList { ImageSize = new Size(1, px(54)) };   // two-line rows: the name, then the INF and versions
             _devices.Columns.Add(T("장치"), px(280));
             _devices.Columns.Add(T("상태"), px(120));
@@ -246,6 +248,7 @@ namespace DrvInstaller
             _devices.ItemCheck += (s, e) =>
             {
                 if (_filling) return;
+                if (UseWaitCursor) { e.NewValue = e.CurrentValue; return; }   // the ticks are being installed
                 var item = _devices.Items[e.Index];
                 var d = item.Tag as DeviceInfo;
                 if (d == null)
@@ -461,6 +464,7 @@ namespace DrvInstaller
                 _scan = await Task.Run(() => DriverService.Scan());
                 _choices.Clear();   // drivers may have changed; preview again to re-decide
                 _ticked.Clear();
+                _steps.Clear();
                 _previewedSource = null;
                 FillDevices();
                 int problems = _scan.Count(d => d.HasProblem);
@@ -470,7 +474,7 @@ namespace DrvInstaller
                 if (_installOnly)
                 {   // no 드라이버 찾기 button here: find the drivers after every scan (at start, after an install)
                     string src = _source.Text.Trim().Trim('"');
-                    if (src.Length > 0 && DriverService.SourceExists(src)) Preview();
+                    if (src.Length > 0 && DriverService.SourceExists(src)) Preview(installed);
                     else if (_autoInstall) Fail(T("드라이버 소스를 찾을 수 없습니다"), src.Length > 0 ? src : T("지정한 소스가 없습니다."), T("설정에서 드라이버 소스를 고르세요."), 2);
                 }
             }
@@ -481,7 +485,10 @@ namespace DrvInstaller
             }
         }
 
-        async void Preview()
+        void Preview() { Preview(null); }
+
+        // installed: the unattended install this search follows, told at the head of the status line.
+        async void Preview(string installed)
         {
             string src = SourceOrComplain();
             if (src == null) return;
@@ -515,13 +522,13 @@ namespace DrvInstaller
                 foreach (var c in choices)
                 {
                     _choices[c.Device] = c;
-                    if (c.Install) _ticked.Add(c.Device);
+                    if (c.Install && !_tried.ContainsKey(TriedKey(c))) _ticked.Add(c.Device);   // not again by itself what this window just tried
                 }
                 foreach (var d in _scan.Where(NoDriver))
                     Log(string.Format(T("  드라이버 없음: {0} (Windows에서는 정상, 소스에도 맞는 드라이버 없음) {1}"), d.Name.Trim(), d.HardwareIds[0]));
                 _previewedSource = src;
                 FillDevices();
-                SetBusy(false, summary + (choices.Any(c => c.Install) ? T(". 체크한 장치만 설치합니다.") : ""));
+                SetBusy(false, (installed != null ? T("설치 결과: ") + installed + " · " : "") + summary + (choices.Any(c => c.Install) ? T(". 체크한 장치만 설치합니다.") : ""));
                 if (_autoInstall)
                 {
                     _autoInstall = false;   // once, at start
@@ -589,27 +596,36 @@ namespace DrvInstaller
             string output = "";
             lock (DriverService.KeptDirs) DriverService.KeptDirs.Clear();
             DriverService.InstalledInfs = 0;
+            IProgress<InstallProgress> progress = new Progress<InstallProgress>(ShowProgress);   // made here: it calls back on this window's thread
+            if (!all)
+            {
+                EndSteps();
+                foreach (var c in chosen) _steps[c.Device] = new InstallProgress { Inf = c.Inf.Path };
+                foreach (ListViewItem i in _devices.Items) ShowStep(i);
+            }
             try
             {
                 rc = await Task.Run(() =>
                 {
                     string o;
-                    int r = all ? DriverService.InstallFrom(src, true, out o) : DriverService.InstallSelected(src, chosen, out o);
+                    int r = all ? DriverService.InstallFrom(src, true, out o) : DriverService.InstallSelected(src, chosen, out o, progress);
                     output = o;
                     return r;
                 });
             }
             catch (Exception ex)
             {
+                EndSteps();
+                FillDevices();
                 Fail(T("설치하지 못했습니다"), ex.Message,
                      T("드라이버 소스 파일과 풀어놓을 폴더의 빈 공간을 확인하고 '설치'를 다시 누르세요."));
                 return;
             }
             Log(output.TrimEnd());
-            string result = Describe(rc), kept;
+            string result = Describe(rc) + Outcome(), kept;
             lock (DriverService.KeptDirs) kept = string.Join("\n", DriverService.KeptDirs);
             Log("  → " + result + (kept.Length > 0 ? T("\n  풀어놓은 드라이버(남겨 둠): ") + kept.Replace("\n", ", ") : ""));
-            SetBusy(false, result);
+            SetBusy(false, result.Replace("\n\n", " ").Replace('\n', ' '));
             if (DriverService.AutoExit)
             {
                 if (_rebootAfter >= 0 && DriverService.InstalledInfs > 0) ScheduleReboot(result);
@@ -623,10 +639,83 @@ namespace DrvInstaller
             }
             // The rescan below rewrites the status line, and drvsetup.exe has no log: say it here,
             // or, unattended (AutoInstall=1), at the head of the rescan's status line instead of a box that waits for a click.
-            if (Unattended) _installResult = result.Replace("\n\n", " ");
+            if (Unattended) _installResult = result.Replace("\n\n", " ").Replace('\n', ' ');
             else Dark.Message(this, T("설치 결과: ") + result + (kept.Length > 0 ? T("\n\n풀어놓은 드라이버는 남겨 두었습니다:\n") + kept : ""), T("드라이버 설치"),
                          MessageBoxButtons.OK, rc == 0 || rc == 3010 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
             Rescan(); // show which problem devices got fixed
+        }
+
+        static string TriedKey(DriverChoice c) { return c.Device.DeviceId + "|" + c.Inf.Path; }
+
+        // How many devices the install went well for, and which ones it did not ("" for /all, which picks no devices).
+        string Outcome()
+        {
+            var failed = _steps.Where(s => s.Value.Step == InstallStep.Failed).Select(s => NameOf(s.Key)).ToList();
+            int done = _steps.Values.Count(s => s.Step == InstallStep.Done);
+            if (done + failed.Count == 0) return "";
+            return "\n\n" + string.Format(T("장치 {0}개 성공, {1}개 실패."), done, failed.Count)
+                 + (failed.Count == 0 ? "" : "\n" + T("실패한 장치: ") + string.Join(", ", failed.Take(10)) + (failed.Count > 10 ? ", ..." : ""));
+        }
+
+        // The 판단 column: a driver still recommended right after this window installed it says so, and is not ticked again.
+        string Verdict(DriverChoice c)
+        {
+            int rc;
+            if (!c.Install) return T("지금 드라이버 유지 권장");
+            if (!_tried.TryGetValue(TriedKey(c), out rc)) return T("설치 권장");
+            return rc == 0 ? T("적용 안 됨") : rc == 3010 ? T("재부팅 후 적용") : string.Format(T("설치 실패 (코드 {0})"), rc);
+        }
+
+        // One step of the install: the row being installed stands out, a done one leaves "설치할 장치", a failed one stays in red.
+        void ShowProgress(InstallProgress p)
+        {
+            var devices = _steps.Where(s => string.Equals(s.Value.Inf, p.Inf, StringComparison.OrdinalIgnoreCase)).Select(s => s.Key).ToList();
+            if (devices.Count == 0) return;
+            foreach (var d in devices)
+            {
+                _steps[d] = p;
+                if (p.Step >= InstallStep.Done) _tried[TriedKey(_choices[d])] = p.Code;
+                if (p.Step == InstallStep.Done) _ticked.Remove(d);
+            }
+            _filling = true;
+            _devices.BeginUpdate();
+            foreach (var item in _devices.Items.Cast<ListViewItem>().Where(i => devices.Contains(i.Tag as DeviceInfo)).ToList())
+            {
+                if (_navKey == NeedKey && p.Step == InstallStep.Done) { item.Remove(); continue; }
+                ShowStep(item);
+                if (p.Step == InstallStep.Installing) item.EnsureVisible();
+            }
+            foreach (var head in _devices.Items.Cast<ListViewItem>().Where(i => i.Tag is string).ToList())
+            {
+                int left = ClassRows(head).Count();
+                if (left == 0) head.Remove(); else head.Text = string.Format("{0} ({1})", head.Tag, left);
+            }
+            _devices.EndUpdate();
+            _filling = false;
+            SyncClassTicks();
+            _count.Text = string.Format(T("{0}개"), _devices.Items.Cast<ListViewItem>().Count(i => i.Tag is DeviceInfo));
+            int at = Math.Min(_steps.Count, 1 + _steps.Values.Count(s => s.Step >= InstallStep.Done));
+            if (p.Step == InstallStep.Extracting) _status.Text = string.Format(T("드라이버를 푸는 중 ({0}/{1})... 큰 드라이버 팩은 몇 분 걸릴 수 있습니다."), at, _steps.Count);
+            else if (p.Step == InstallStep.Installing) _status.Text = string.Format(T("설치 중 ({0}/{1}): {2}"), at, _steps.Count, string.Join(", ", devices.Select(NameOf).Distinct()));
+        }
+
+        // A device's row while its driver is installed.
+        void ShowStep(ListViewItem item)
+        {
+            InstallProgress p;
+            var d = item.Tag as DeviceInfo;
+            if (d == null || !_steps.TryGetValue(d, out p)) return;
+            bool now = p.Step == InstallStep.Installing;
+            item.SubItems[3].Text = now ? T("설치 중...") : p.Step == InstallStep.Waiting ? T("대기 중") : p.Step == InstallStep.Extracting ? T("푸는 중...")
+                                  : p.Step == InstallStep.Done ? T("설치 완료") : string.Format(T("설치 실패 (코드 {0})"), p.Code);
+            item.ForeColor = p.Step == InstallStep.Waiting ? Dark.Muted : p.Step == InstallStep.Done ? Dark.Good : p.Step == InstallStep.Failed ? Dark.Bad : Dark.Info;
+            item.BackColor = now ? Dark.RowSel : Color.Empty;
+        }
+
+        // An install that stopped, or the next one: only what got installed keeps its mark.
+        void EndSteps()
+        {
+            foreach (var d in _steps.Where(s => s.Value.Step != InstallStep.Done).Select(s => s.Key).ToList()) _steps.Remove(d);
         }
 
         // Windows' restart countdown after an install; the box can cancel it (no box, and the window
@@ -954,6 +1043,8 @@ namespace DrvInstaller
         bool Needed(DeviceInfo d)
         {
             DriverChoice c;
+            InstallProgress p;
+            if (_steps.TryGetValue(d, out p) && p.Step == InstallStep.Done) return false;
             return d.HasProblem || _ticked.Contains(d) || (_choices.TryGetValue(d, out c) && c.Install);
         }
 
@@ -1034,14 +1125,16 @@ namespace DrvInstaller
                         Status(d),
                         has ? string.Format("{0} ({1:yyyy-MM-dd}, {2})", c.Inf.Path, c.Inf.Date, c.Inf.Version)
                             : (d.HasProblem || NoDriver(d)) && _previewedSource != null ? T("소스에 맞는 드라이버 없음") : "",
-                        has ? (c.Install ? T("설치 권장") : T("지금 드라이버 유지 권장")) : "",
+                        has ? Verdict(c) : "",
                         d.HardwareIds.Length > 0 ? d.HardwareIds[0] : d.DeviceId
                     }) { Tag = d, Checked = _ticked.Contains(d), IndentCount = indent };
                     if (has) item.ToolTipText = _installOnly ? infLine + "\r\n" + ShortReason(d, c) : c.Reason;
+                    if (has && c.Install && _tried.ContainsKey(TriedKey(c))) item.ToolTipText += "\r\n" + Verdict(c);
                     if (NameNow(d) != "") item.ToolTipText += "\r\n" + NameNow(d);
                     if (d.HasProblem) item.ForeColor = Dark.Bad;
                     else if (has && c.Install) item.ForeColor = Dark.Info;
                     else if (!has) item.ForeColor = Dark.Muted;
+                    ShowStep(item);
                     _devices.Items.Add(item);
                 }
             }
@@ -1129,7 +1222,7 @@ namespace DrvInstaller
                         : d.DriverInf + (d.DriverDate == DateTime.MinValue ? "" : string.Format("\n{0:yyyy-MM-dd} · {1}", d.DriverDate, d.DriverVersion));
             _inDriver.Text = has ? string.Format("{0}\n{1:yyyy-MM-dd} · {2}", c.Inf.Path, c.Inf.Date, c.Inf.Version)
                            : _previewedSource == null ? T("'드라이버 찾기'를 누르면 소스에서 고릅니다") : T("소스에 맞는 드라이버 없음");
-            _inWhy.Text = has ? (c.Install ? T("설치 권장: ") : T("지금 드라이버 유지 권장: ")) + c.Reason : "";
+            _inWhy.Text = has ? Verdict(c) + ": " + c.Reason : "";
             _inWhy.ForeColor = has && c.Install ? Dark.Info : Dark.Text;
             var ids = d.HardwareIds.Concat(d.CompatibleIds).ToList();
             _inIds.Text = string.Join("\n", ids.Take(8)) + (ids.Count > 8 ? string.Format(T("\n... 외 {0}개 (Ctrl+C로 모두 복사)"), ids.Count - 8) : "");

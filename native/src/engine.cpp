@@ -1568,6 +1568,7 @@ int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, c
         if (ids.empty()) infs.push_back(c.inf->path);
         if (IdIndex(ids, c.matchedId) < 0) ids.push_back(c.matchedId);
     }
+    auto step = [&](const wstring& inf, InstallStep to, int rc) { if (s.step) s.step(ctx, inf, to, rc); };
     int worst = 0;
     bool dirSource = IsDir(source);
     std::map<wstring, vector<wstring>> devicesOf;   // pack -> the devices its drivers are for
@@ -1591,6 +1592,7 @@ int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, c
             int image;
             wstring file = SplitImageIndex(archive, image), prefix;
             temp = NewInstallDir(s.extractFolder, DeviceLabel(devicesOf[pack]));
+            for (auto& p : byPack[pack]) step(p, StepExtracting, 0);
             wstring includes;
             std::set<wstring> dirs;
             for (auto& p : byPack[pack]) {
@@ -1609,10 +1611,12 @@ int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, c
             if (ok) ok = Run7z(L"x " + Q(file) + L" -o" + Q(temp) + L" -y" + includes, err);
             if (!ok) {
                 log(ctx, L"== pack " + (pack.empty() ? NameOf(source) : pack) + L": " + err);
+                for (auto& p : byPack[pack]) step(p, StepFailed, ERROR_FILE_NOT_FOUND);
                 worst = Worse(worst, ERROR_FILE_NOT_FOUND);
                 DeleteTree(temp);
                 continue;
             }
+            for (auto& p : byPack[pack]) step(p, StepWaiting, 0);
             root = Join(temp, prefix);
             if (!pack.empty()) log(ctx, L"== pack " + pack);
         }
@@ -1623,7 +1627,9 @@ int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, c
             bool vista;
             wstring logPath = SetupLogPath(vista);
             ULONGLONG from = FileSize(logPath);
+            step(p, StepInstalling, 0);
             int rc = InstallInfFor(inf, idsOf[p], s.infTimeoutMs);
+            step(p, rc == 0 || rc == 3010 ? StepDone : StepFailed, rc);
             wstring msg = Fmt(L"== %s (exit %d)", in.c_str(), rc);
             if (rc == 0) msg += L"\r\n   installed";
             else if (rc == 3010) msg += L"\r\n   installed, restart needed";

@@ -199,6 +199,16 @@ namespace DrvInstaller
         public string Name;        // the device's name in the lists: see DriverService.NameFor
     }
 
+    public enum InstallStep { Waiting, Extracting, Installing, Done, Failed }
+
+    // Where one chosen INF (InfCandidate.Path) is in an install; Code = pnputil's exit code once Done or Failed.
+    public sealed class InstallProgress
+    {
+        public string Inf;
+        public InstallStep Step;
+        public int Code;
+    }
+
     // The Windows an INF is matched against: decides which [Manufacturer] decoration
     // (NTamd64.10.0...19041 etc.) applies, the same way Windows picks one.
     public sealed class TargetOs
@@ -661,7 +671,7 @@ namespace DrvInstaller
 
         // Install just the chosen INFs, e.g. those of the devices the user ticked in the GUI. From an archive only their folders are extracted; from a
         // folder, "pack.7z|dir/x.inf" entries are installed out of that pack file.
-        public static int InstallSelected(string path, List<DriverChoice> chosen, out string output)
+        public static int InstallSelected(string path, List<DriverChoice> chosen, out string output, IProgress<InstallProgress> progress = null)
         {
             if (!SourceExists(path))
                 throw new FileNotFoundException("path not found: " + path);
@@ -674,8 +684,8 @@ namespace DrvInstaller
                 {
                     string o;
                     var inner = g.Select(c => c.Inf.Path.Substring(g.Key.Length == 0 ? 0 : g.Key.Length + 1)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                    worst = Worse(worst, g.Key.Length == 0 ? InstallInfs(path, inner, out o)
-                                       : InstallFromPack(Path.Combine(path, g.Key.Replace('/', '\\')), inner, DeviceLabel(g.Select(c => c.Name)), out o));
+                    worst = Worse(worst, g.Key.Length == 0 ? InstallInfs(path, inner, "", progress, out o)
+                                       : InstallFromPack(Path.Combine(path, g.Key.Replace('/', '\\')), inner, DeviceLabel(g.Select(c => c.Name)), g.Key + PackSep, progress, out o));
                     if (g.Key.Length > 0) sb.AppendLine("== pack " + g.Key);
                     sb.Append(o);
                 }
@@ -683,20 +693,23 @@ namespace DrvInstaller
                 return worst;
             }
             return InstallFromPack(path, chosen.Select(c => c.Inf.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-                                   DeviceLabel(chosen.Select(c => c.Name)), out output);
+                                   DeviceLabel(chosen.Select(c => c.Name)), "", progress, out output);
         }
 
-        static int InstallFromPack(string path, List<string> infs, string label, out string output)
+        // prefix + an INF here = its InfCandidate.Path, which progress goes by.
+        static int InstallFromPack(string path, List<string> infs, string label, string prefix, IProgress<InstallProgress> progress, out string output)
         {
             if (!SourceExists(path))
                 throw new FileNotFoundException("path not found: " + path);
             string temp = NewInstallDir(label);
             try
             {
+                foreach (var inf in infs) Report(progress, prefix + inf, InstallStep.Extracting);
                 string folder = temp;
                 if (CanPickFiles(path)) folder = ExtractDirs(path, MatchDirs(infs), temp);
                 else Extract(path, temp);
-                return InstallInfs(folder, infs, out output);
+                foreach (var inf in infs) Report(progress, prefix + inf, InstallStep.Waiting);
+                return InstallInfs(folder, infs, prefix, progress, out output);
             }
             finally
             {
@@ -704,8 +717,13 @@ namespace DrvInstaller
             }
         }
 
+        static void Report(IProgress<InstallProgress> progress, string inf, InstallStep step, int code = 0)
+        {
+            if (progress != null) progress.Report(new InstallProgress { Inf = inf, Step = step, Code = code });
+        }
+
         // pnputil /add-driver per chosen INF: only those packages enter the driver store.
-        static int InstallInfs(string root, List<string> infs, out string output)
+        static int InstallInfs(string root, List<string> infs, string prefix, IProgress<InstallProgress> progress, out string output)
         {
             var sb = new StringBuilder();
             int worst = 0;
@@ -713,10 +731,12 @@ namespace DrvInstaller
             {
                 string o, inf = Path.Combine(root, rel.Replace('/', '\\'));
                 long logFrom = SetupLogLength();
+                Report(progress, prefix + rel, InstallStep.Installing);
                 int rc = Run("pnputil.exe", string.Format("/add-driver \"{0}\" /install", inf), out o, AutoExit ? AutoExitInfMs : 0);
                 sb.AppendLine(string.Format("== {0} (exit {1})", rel, rc)).AppendLine(o.TrimEnd());
                 if (rc != 0 && rc != 3010) sb.Append(SetupLogErrors(logFrom, Path.GetFileName(inf)));
                 if (rc == 0 || rc == 3010) System.Threading.Interlocked.Increment(ref InstalledInfs);
+                Report(progress, prefix + rel, rc == 0 || rc == 3010 ? InstallStep.Done : InstallStep.Failed, rc);
                 worst = Worse(worst, rc);
             }
             output = sb.ToString();
