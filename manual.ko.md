@@ -397,6 +397,7 @@ vs_BuildTools.exe --add Microsoft.VisualStudio.Component.VC.v141.x86.x64 --add M
   같은 이름으로 다시 만들 때 실패해도 원래 팩이 지워지지 않습니다.
   PC 목록으로 고른 팩은 그 목록도 팩에 넣어 두고, 다시 만들 때 PC 목록으로 다시 고릅니다.
 - 설치 창의 장치 이름 아래에 고른 드라이버의 inf 파일명과 버전(지금 버전 → 팩 버전)을 표시합니다.
+- 드라이버가 없거나 Windows 기본 드라이버로 동작하는 설치 권장 장치는 새 드라이버의 제품 이름(예: NVIDIA GeForce RTX 3060 Ti)으로 보입니다. 지금 Windows에 표시된 이름은 마우스를 올리면 나옵니다. (drvsetup, drvsetupxp도 같음)
 
 ### 2026-12-15
 

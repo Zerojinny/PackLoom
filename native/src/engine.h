@@ -46,6 +46,7 @@ struct InfModel {
     vector<wstring> fields;   // install section, hardware ID, compatible IDs...
     wstring picked;           // install section used: see PickInstall
     int feature = 0xFF;
+    wstring desc;             // device description, [Strings] resolved
 };
 
 struct InfManufacturer {
@@ -68,6 +69,7 @@ struct InfCandidate {
     int date = 0;                // yyyymmdd, 0 = none (0001-01-01)
     Ver version;
     vector<vector<wstring>> models;   // applicable model lines: install section, hardware ID, compatible IDs...
+    vector<wstring> names;            // per model line: its device description
     vector<long long> modelRanks;     // per model line: (signature + FeatureScore) << 16
     wstring catalog, catOsAttr;       // "" = none
     bool catalogOk = false;
@@ -98,6 +100,7 @@ struct DriverChoice {
     const InfCandidate* inf = nullptr;
     long long score = 0;
     wstring matchedId, reason;
+    wstring name;                // the device's name in the list: see NameFor
     bool install = false;
 };
 
@@ -128,7 +131,7 @@ bool Inflate(const std::string& gz, std::string& out);   // gzip member -> bytes
 extern vector<wstring> g_indexDirs;   // /index:<dir>
 wstring Find7z();
 vector<DeviceInfo> Scan(const TargetOs& os);
-long long Score(const DeviceInfo& d, const InfCandidate& c, const wstring* onlyId, wstring& matched);
+long long Score(const DeviceInfo& d, const InfCandidate& c, const wstring* onlyId, wstring& matched, size_t* model = nullptr);   // model = the model line it came from
 vector<DriverChoice> ChooseDrivers(vector<DeviceInfo>& devices, const vector<InfCandidate>& cands);
 // Every INF in a source (folder with loose INFs and packs, or one pack[.wim:N]); errors get "<pack>: why".
 vector<InfRecord> ListRecords(const wstring& source, vector<wstring>& errors);

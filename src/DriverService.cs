@@ -40,6 +40,7 @@ namespace DrvInstaller
         public DateTime Date = DateTime.MinValue;   // [Version] DriverVer
         public Version Version = new Version(0, 0);
         public readonly List<string[]> Models = new List<string[]>(); // applicable model lines: install section, hardware ID, compatible IDs...
+        public readonly List<string> Names = new List<string>();      // per model line: its device description
         public readonly List<long> ModelRanks = new List<long>();     // per model line: (signature + FeatureScore) << 16, as SDIO's calc_score
         public string Catalog;     // [Version] CatalogFile picked for this arch (SDIO pickcat), null = none
         public string CatOsAttr;   // OSAttr of that .cat ("2:6.1,2:10.0"), null = not found
@@ -195,6 +196,7 @@ namespace DrvInstaller
         public string MatchedId;   // the device ID the score came from
         public bool Install;
         public string Reason;
+        public string Name;        // the device's name in the lists: see DriverService.NameFor
     }
 
     // The Windows an INF is matched against: decides which [Manufacturer] decoration
@@ -342,6 +344,7 @@ namespace DrvInstaller
                     for (int i = 1; i < m.Fields.Length && !present; i++) present = _ids.Contains(m.Fields[i]);
                     if (!present) continue;
                     c.Models.Add(m.Fields);
+                    c.Names.Add(m.Desc);
                     c.ModelRanks.Add(RankOf(signed, m.Picked, m.Feature));
                 }
             }
@@ -808,8 +811,15 @@ namespace DrvInstaller
         // onlyId restricts it to one device ID (the current driver's MatchingDeviceId).
         public static long Score(DeviceInfo d, InfCandidate c, string onlyId, out string matched)
         {
+            int model;
+            return Score(d, c, onlyId, out matched, out model);
+        }
+
+        static long Score(DeviceInfo d, InfCandidate c, string onlyId, out string matched, out int model)   // model = the line it came from
+        {
             long best = long.MaxValue;
             matched = null;
+            model = -1;
             for (int m = 0; m < c.Models.Count; m++)
             {
                 string[] f = c.Models[m];
@@ -821,7 +831,7 @@ namespace DrvInstaller
                            : j >= 0 ? (k == 1 ? 0x2000 + j : 0x3000 + j + 0x100 * (k - 1)) : -1;
                     if (s < 0) continue;
                     s += c.ModelRanks[m];
-                    if (s < best) { best = s; matched = f[k]; }
+                    if (s < best) { best = s; matched = f[k]; model = m; }
                 }
             }
             return best;
@@ -844,20 +854,31 @@ namespace DrvInstaller
             foreach (var d in devices)
             {
                 DriverChoice best = null;
+                string desc = null;
                 foreach (var c in list)
                 {
                     string matched;
-                    long s = Score(d, c, null, out matched);
+                    int model;
+                    long s = Score(d, c, null, out matched, out model);
                     if (s == long.MaxValue) continue;
-                    if (best == null || Better(c, s, best.Inf, best.Score))
-                        best = new DriverChoice { Device = d, Inf = c, Score = s, MatchedId = matched };
+                    if (best != null && !Better(c, s, best.Inf, best.Score)) continue;
+                    best = new DriverChoice { Device = d, Inf = c, Score = s, MatchedId = matched };
+                    desc = c.Names[model];
                 }
                 if (best == null) continue;
                 best.Install = ShouldInstall(d, best, out best.Reason);
                 best.Reason += string.Format(" [matched {0}; current {1}]", best.MatchedId, d.MatchingId ?? "none");
+                best.Name = NameFor(d, best.Install, desc);
                 result.Add(best);
             }
             return result;
+        }
+
+        // A device to install that has no driver, or only one of Windows' own, is called something like "Microsoft Basic
+        // Display Adapter": the new driver's name for it says what it is. A maker's driver already gave it a good name.
+        static string NameFor(DeviceInfo d, bool install, string desc)
+        {
+            return install && !string.IsNullOrWhiteSpace(desc) && desc[0] != '%' && (d.DriverInf == null || HwidSet.IsInBox(d.DriverInf)) ? desc.Trim() : d.Name.Trim();
         }
 
         static bool Better(InfCandidate a, long sa, InfCandidate b, long sb)
@@ -2115,6 +2136,11 @@ namespace DrvInstaller
                 Tuple.Create("missing driver takes any match", pick(TestDevice(null, null, null, 28), new[] { X }), X, true),
                 Tuple.Create("disabled device is not missing", pick(running(A, Id, 22), new[] { C }), C, false),
             };
+            if (NameFor(new DeviceInfo { Name = "Basic", DriverInf = "display.inf" }, true, "GeForce") != "GeForce"
+                || NameFor(new DeviceInfo { Name = "Basic", DriverInf = "display.inf" }, false, "GeForce") != "Basic"
+                || NameFor(new DeviceInfo { Name = "CH340 (COM3)", DriverInf = "oem3.inf" }, true, "CH340") != "CH340 (COM3)"
+                || NameFor(new DeviceInfo { Name = "PCI" }, true, "%x%") != "PCI")
+            { msg = "selftest FAIL: name of a device to install"; return false; }
             Func<uint, DeviceInfo> disk = error => { var d = TestDevice(null, null, null, error); d.CompatibleIds = new[] { "gendisk" }; return d; };
             if (pick(disk(0), new[] { A }).Install || pick(disk(28), new[] { A }).Install) { msg = "selftest FAIL: a disk drive got a driver by itself"; return false; }
             var bare = TestDevice(null, null, null);

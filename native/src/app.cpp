@@ -359,6 +359,15 @@ static wstring ShortReason(const DriverChoice& c)
     return cut != wstring::npos && cut > 0 ? r.substr(0, cut) : r;
 }
 
+// The tooltip's last line: what Windows calls the device now, when the list shows the new driver's name ("" = the same).
+static wstring NameNow(const DriverChoice& c)
+{
+    wstring now = c.device->name;
+    while (!now.empty() && iswspace(now.back())) now.pop_back();
+    while (!now.empty() && iswspace(now[0])) now.erase(0, 1);
+    return now == c.name ? L"" : L"\r\n" + (T(L"지금 이름: ") + now);
+}
+
 // "x.inf · 10.0.1 → 11.2.3" for the tooltip ("pack.7z|dir/x.inf" -> x.inf).
 static wstring InfLine(const DriverChoice& c)
 {
@@ -433,7 +442,7 @@ static void FillList()
         if (c) return c < 0;
         if (a.install != b.install) return a.install;
         if (a.device->HasProblem() != b.device->HasProblem()) return a.device->HasProblem();
-        return CompareText(a.device->name, b.device->name) < 0;
+        return CompareText(a.name, b.name) < 0;
     });
     int row = 0;
     const wstring* cls = nullptr;
@@ -443,7 +452,7 @@ static void FillList()
             cls = &c.device->className;
             AddRow(row++, Fmt(L"%s (%zu)", cls->c_str(), counts[*cls]), -1, {});
         }
-        int i = AddRow(row++, c.device->name, (LPARAM)k,
+        int i = AddRow(row++, c.name, (LPARAM)k,
                        { StatusText(*c.device), c.install ? T(L"설치 권장") : T(L"지금 드라이버 유지 권장"), c.inf->Str() });
         ListView_SetCheckState(g.list, i, c.install);
     }
@@ -701,7 +710,7 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
             LPARAM k = RowParam(tip->iItem);
             if (k >= 0 && (size_t)k < g.preview.choices.size()) {
                 const DriverChoice& c = g.preview.choices[(size_t)k];
-                lstrcpynW(tip->pszText, (InfLine(c) + L"\r\n" + ShortReason(c)).c_str(), tip->cchTextMax);
+                lstrcpynW(tip->pszText, (InfLine(c) + L"\r\n" + ShortReason(c) + NameNow(c)).c_str(), tip->cchTextMax);
             }
             return 0;
         }

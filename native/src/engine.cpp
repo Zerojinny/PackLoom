@@ -689,6 +689,7 @@ InfRecord InfRecord::Parse(const wstring& path, const wstring& text)
                 m.fields = Fields(Value(line));
                 m.picked = PickInstall(sections, m.fields[0], pos == 0 ? L"" : man.decorations[pos - 1]);
                 m.feature = FeatureScore(sections, m.picked);
+                m.desc = Resolve(strings, Trim(Trim(line.substr(0, line.find(L'='))), L"\""));
                 list.push_back(m);
             }
             man.sections[(int)pos] = list;
@@ -843,6 +844,7 @@ bool HwidSet::Match(const InfRecord& r, InfCandidate& c, bool inBox) const
             for (size_t i = 1; i < m.fields.size() && !present; i++) present = ids.count(Upper(m.fields[i])) > 0;
             if (!present) continue;
             c.models.push_back(m.fields);
+            c.names.push_back(m.desc);
             c.modelRanks.push_back(RankOf(isSigned, m.picked, m.feature));
         }
     }
@@ -907,7 +909,7 @@ static int IdIndex(const vector<wstring>& ids, const wstring& id)
     return -1;
 }
 
-long long Score(const DeviceInfo& d, const InfCandidate& c, const wstring* onlyId, wstring& matched)
+long long Score(const DeviceInfo& d, const InfCandidate& c, const wstring* onlyId, wstring& matched, size_t* model)
 {
     long long best = LLONG_MAX;
     matched.clear();
@@ -920,7 +922,7 @@ long long Score(const DeviceInfo& d, const InfCandidate& c, const wstring* onlyI
                         : j >= 0 ? (k == 1 ? 0x2000 + j : 0x3000 + j + 0x100 * (long long)(k - 1)) : -1;
             if (s < 0) continue;
             s += c.modelRanks[m];
-            if (s < best) { best = s; matched = f[k]; }
+            if (s < best) { best = s; matched = f[k]; if (model) *model = m; }
         }
     }
     return best;
@@ -960,6 +962,14 @@ static bool ShouldInstall(const DeviceInfo& d, const DriverChoice& ch, wstring& 
     return true;
 }
 
+// A device to install that has no driver, or only one of Windows' own, is called something like "Microsoft Basic
+// Display Adapter": the new driver's name for it says what it is. A maker's driver already gave it a good name.
+static wstring NameFor(const DeviceInfo& d, bool install, const wstring& desc)
+{
+    wstring n = Trim(desc);
+    return install && !n.empty() && n[0] != L'%' && (d.driverInf.empty() || IsInBox(d.driverInf)) ? n : Trim(d.name);
+}
+
 vector<DriverChoice> ChooseDrivers(vector<DeviceInfo>& devices, const vector<InfCandidate>& cands)
 {
     vector<DriverChoice> result;
@@ -968,16 +978,18 @@ vector<DriverChoice> ChooseDrivers(vector<DeviceInfo>& devices, const vector<Inf
         bool have = false;
         for (auto& c : cands) {
             wstring matched;
-            long long s = Score(d, c, nullptr, matched);
+            size_t model = 0;
+            long long s = Score(d, c, nullptr, matched, &model);
             if (s == LLONG_MAX) continue;
             if (!have || Better(c, s, *best.inf, best.score)) {
-                best.device = &d; best.inf = &c; best.score = s; best.matchedId = matched;
+                best.device = &d; best.inf = &c; best.score = s; best.matchedId = matched; best.name = c.names[model];
                 have = true;
             }
         }
         if (!have) continue;
         best.install = ShouldInstall(d, best, best.reason);
         best.reason += Fmt(L" [matched %s; current %s]", best.matchedId.c_str(), d.hasMatchingId ? d.matchingId.c_str() : L"none");
+        best.name = NameFor(d, best.install, best.name);
         result.push_back(best);
     }
     return result;
@@ -1275,6 +1287,7 @@ static bool LoadIndex(const wstring& file, ULONGLONG packSize, vector<InfRecord>
             InfModel m;
             m.picked = f[1];
             m.feature = _wtoi(f[2].c_str());
+            m.desc = f[3];
             m.fields.assign(f.begin() + 4, f.end());
             if (m.fields.empty()) m.fields.push_back(L"");
             sec->push_back(m);
@@ -1883,6 +1896,16 @@ bool SelfTest(wstring& msg)
         { L"missing driver takes any match", TestDevice(nullptr, 28), { X }, L"X", true },
         { L"disabled device is not missing", running(A, 22), { C }, L"C", false },
     };
+    auto named = [](const wchar_t* name, const wchar_t* inf, bool install, const wchar_t* desc) {
+        DeviceInfo d;
+        d.name = name; d.driverInf = inf;
+        return NameFor(d, install, desc);
+    };
+    if (named(L"Basic", L"display.inf", true, L"GeForce") != L"GeForce" || named(L"Basic", L"display.inf", false, L"GeForce") != L"Basic"
+        || named(L"CH340 (COM3)", L"oem3.inf", true, L"CH340") != L"CH340 (COM3)" || named(L"PCI", L"", true, L"%x%") != L"PCI") {
+        msg = L"selftest FAIL: name of a device to install";
+        return false;
+    }
     DeviceInfo noId = TestDevice(nullptr);
     noId.hardwareIds.clear();
     if (!HasNoDriver(TestDevice(nullptr)) || HasNoDriver(noId) || HasNoDriver(TestDevice(nullptr, 28)) || HasNoDriver(TestDevice(Id.c_str(), 0))) {

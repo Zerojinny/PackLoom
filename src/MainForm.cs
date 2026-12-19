@@ -983,6 +983,15 @@ namespace DrvInstaller
             _navFilling = false;
         }
 
+        // What the list calls a device, and what Windows calls it now when that differs.
+        string NameOf(DeviceInfo d)
+        {
+            DriverChoice c;
+            return _choices.TryGetValue(d, out c) ? c.Name : d.Name.Trim();
+        }
+
+        string NameNow(DeviceInfo d) { return NameOf(d) == d.Name.Trim() ? "" : T("지금 이름: ") + d.Name.Trim(); }
+
         // In "설치할 장치" a ticked device always stays listed, so nothing gets installed out of sight;
         // the search looks at names and hardware IDs.
         void FillDevices()
@@ -1003,6 +1012,7 @@ namespace DrvInstaller
             int count = 0;
             DriverChoice c;
             foreach (var g in _scan.Where(d => shown(d) && (q.Length == 0 || d.Name.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0
+                                                            || NameOf(d).IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0
                                                             || d.HardwareIds.Any(h => h.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)))
                                    .GroupBy(d => grouped ? ClassOf(d) : "")
                                    .OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase))
@@ -1011,7 +1021,7 @@ namespace DrvInstaller
                     _devices.Items.Add(new ListViewItem(new[] { string.Format("{0} ({1})", g.Key, g.Count()), "", "", "", "" }) { Tag = g.Key, Font = _classFont });
                 foreach (var d in g.OrderByDescending(d => _ticked.Contains(d))
                                         .ThenByDescending(d => d.HasProblem)
-                                        .ThenBy(d => d.Name.Trim()))
+                                        .ThenBy(d => NameOf(d)))
                 {
                     bool has = _choices.TryGetValue(d, out c);
                     count++;
@@ -1019,7 +1029,7 @@ namespace DrvInstaller
                                          + (d.DriverInf != null && d.DriverVersion != null ? d.DriverVersion + " → " : "") + c.Inf.Version : null;
                     var item = new ListViewItem(new[]
                     {
-                        d.Name.Trim() + (has && !_installOnly ? "\n" + infLine : ""),
+                        NameOf(d) + (has && !_installOnly ? "\n" + infLine : ""),
                         Status(d),
                         has ? string.Format("{0} ({1:yyyy-MM-dd}, {2})", c.Inf.Path, c.Inf.Date, c.Inf.Version)
                             : (d.HasProblem || NoDriver(d)) && _previewedSource != null ? T("소스에 맞는 드라이버 없음") : "",
@@ -1027,6 +1037,7 @@ namespace DrvInstaller
                         d.HardwareIds.Length > 0 ? d.HardwareIds[0] : d.DeviceId
                     }) { Tag = d, Checked = _ticked.Contains(d), IndentCount = indent };
                     if (has) item.ToolTipText = _installOnly ? infLine + "\r\n" + ShortReason(d, c) : c.Reason;
+                    if (NameNow(d) != "") item.ToolTipText += "\r\n" + NameNow(d);
                     if (d.HasProblem) item.ForeColor = Dark.Bad;
                     else if (has && c.Install) item.ForeColor = Dark.Info;
                     else if (!has) item.ForeColor = Dark.Muted;
@@ -1111,8 +1122,8 @@ namespace DrvInstaller
             }
             DriverChoice c;
             bool has = _choices.TryGetValue(d, out c);
-            _inName.Text = d.Name.Trim();
-            _inSub.Text = Status(d) + " · " + ClassOf(d);
+            _inName.Text = NameOf(d);
+            _inSub.Text = Status(d) + " · " + ClassOf(d) + (NameNow(d) == "" ? "" : "\n" + NameNow(d));
             _inNow.Text = d.DriverInf == null ? T("없음")
                         : d.DriverInf + (d.DriverDate == DateTime.MinValue ? "" : string.Format("\n{0:yyyy-MM-dd} · {1}", d.DriverDate, d.DriverVersion));
             _inDriver.Text = has ? string.Format("{0}\n{1:yyyy-MM-dd} · {2}", c.Inf.Path, c.Inf.Date, c.Inf.Version)

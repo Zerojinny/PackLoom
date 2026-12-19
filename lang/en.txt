@@ -161,6 +161,8 @@
 >Hardware ID
 <지금 드라이버
 >Current driver
+<지금 이름: 
+>Current name: 
 <고른 이유
 >Reason
 <선택한 장치
