@@ -600,7 +600,7 @@ namespace DrvInstaller
                 string folder = path;
                 if (!Directory.Exists(path) && (all || !CanPickFiles(path)))
                 {   // whole archive: /all, or a .7z/.wim with no 7-Zip to pick files with
-                    temp = NewInstallDir();
+                    temp = NewInstallDir(PackLabel(path));
                     Extract(path, temp);
                     folder = temp;
                 }
@@ -610,17 +610,16 @@ namespace DrvInstaller
                 bool anyInf;
                 var errors = new List<string>();
                 var choices = ChooseDrivers(present.Devices, ListMatchingInfs(folder, present, out anyInf, errors));
-                var infs = choices.Where(c => c.Install).Select(c => c.Inf.Path)
-                                  .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                var chosen = choices.Where(c => c.Install).ToList();
                 string skipped = string.Concat(errors.Select(e => "skipped: " + e + Environment.NewLine));
-                if (infs.Count == 0)
+                if (chosen.Count == 0)
                 {
                     output = skipped + (!anyInf ? "No .inf found in this source."
                            : choices.Count == 0 ? "No driver in this source matches this PC's hardware."
                            : "Nothing to install: this PC already has the same or better drivers (try /all).");
                     return 0;
                 }
-                int rc = InstallSelected(folder, infs, out output);
+                int rc = InstallSelected(folder, chosen, out output);
                 output = skipped + output;
                 return rc;
             }
@@ -645,7 +644,7 @@ namespace DrvInstaller
             }
             foreach (var pack in PackFiles(folder))
             {
-                string temp = NewInstallDir();
+                string temp = NewInstallDir(PackLabel(pack));
                 try
                 {
                     Extract(pack, temp);
@@ -660,10 +659,9 @@ namespace DrvInstaller
             return worst;
         }
 
-        // Install just the given INFs (paths as ListMatchingInfs returns them), e.g. those the
-        // user ticked in the GUI. From an archive only their folders are extracted; from a
+        // Install just the chosen INFs, e.g. those of the devices the user ticked in the GUI. From an archive only their folders are extracted; from a
         // folder, "pack.7z|dir/x.inf" entries are installed out of that pack file.
-        public static int InstallSelected(string path, List<string> infs, out string output)
+        public static int InstallSelected(string path, List<DriverChoice> chosen, out string output)
         {
             if (!SourceExists(path))
                 throw new FileNotFoundException("path not found: " + path);
@@ -671,20 +669,28 @@ namespace DrvInstaller
             {
                 var sb = new StringBuilder();
                 int worst = 0;
-                foreach (var g in infs.GroupBy(i => i.IndexOf(PackSep) < 0 ? "" : i.Substring(0, i.IndexOf(PackSep)),
-                                               StringComparer.OrdinalIgnoreCase))
+                foreach (var g in chosen.GroupBy(c => c.Inf.Path.IndexOf(PackSep) < 0 ? "" : c.Inf.Path.Substring(0, c.Inf.Path.IndexOf(PackSep)),
+                                                 StringComparer.OrdinalIgnoreCase))
                 {
                     string o;
-                    var inner = g.Select(i => i.Substring(g.Key.Length == 0 ? 0 : g.Key.Length + 1)).ToList();
+                    var inner = g.Select(c => c.Inf.Path.Substring(g.Key.Length == 0 ? 0 : g.Key.Length + 1)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                     worst = Worse(worst, g.Key.Length == 0 ? InstallInfs(path, inner, out o)
-                                       : InstallSelected(Path.Combine(path, g.Key.Replace('/', '\\')), inner, out o));
+                                       : InstallFromPack(Path.Combine(path, g.Key.Replace('/', '\\')), inner, DeviceLabel(g.Select(c => c.Name)), out o));
                     if (g.Key.Length > 0) sb.AppendLine("== pack " + g.Key);
                     sb.Append(o);
                 }
                 output = sb.ToString();
                 return worst;
             }
-            string temp = NewInstallDir();
+            return InstallFromPack(path, chosen.Select(c => c.Inf.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                                   DeviceLabel(chosen.Select(c => c.Name)), out output);
+        }
+
+        static int InstallFromPack(string path, List<string> infs, string label, out string output)
+        {
+            if (!SourceExists(path))
+                throw new FileNotFoundException("path not found: " + path);
+            string temp = NewInstallDir(label);
             try
             {
                 string folder = temp;
@@ -1272,17 +1278,38 @@ namespace DrvInstaller
         }
 
         // Where packs are extracted to install their drivers: setting "ExtractFolder" in the ini wins;
-        // missing or empty = DefaultExtractFolder. Each extraction gets its own drvinst_<time> folder there, kept after the
+        // missing or empty = DefaultExtractFolder. Each extraction gets its own <devices>_<time> folder there, kept after the
         // install (listed in KeptDirs) unless DeleteExtracted (setting "DeleteExtracted").
         public const string DefaultExtractFolder = @"C:\drivers";
         public static string ExtractFolder = "";
         public static bool DeleteExtracted;
         public static readonly List<string> KeptDirs = new List<string>();
 
-        static string NewInstallDir()
+        // The devices a pack's drivers are for, as a folder name: "NVIDIA GeForce RTX 3060 Ti", "Realtek Audio, Intel LAN +3".
+        // At most 40 characters of names: the longest path in SDIO's packs is 160, and Windows stops at 260.
+        static string DeviceLabel(IEnumerable<string> names)
+        {
+            const int Max = 40;
+            var list = names.Select(n => Regex.Replace(n, "[\\s\\x00-\\x1f<>:\"/\\\\|?*]+", " ").Trim())
+                            .Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (list.Count == 0) return "drvinst";
+            string s = list[0].Length > Max ? list[0].Substring(0, Max).TrimEnd() : list[0];
+            int used = 1;
+            while (used < list.Count && s.Length + 2 + list[used].Length <= Max) s += ", " + list[used++];
+            return used < list.Count ? s + " +" + (list.Count - used) : s;
+        }
+
+        // For a pack extracted whole: its file name.
+        static string PackLabel(string path)
+        {
+            int image;
+            return DeviceLabel(new[] { Path.GetFileNameWithoutExtension(SplitImageIndex(path, out image)) });
+        }
+
+        static string NewInstallDir(string label)
         {
             string root = ExtractFolder.Length > 0 ? ExtractFolder : DefaultExtractFolder;
-            string name = "drvinst_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), d = Path.Combine(root, name);
+            string name = label + "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), d = Path.Combine(root, name);
             for (int n = 2; Directory.Exists(d); n++) d = Path.Combine(root, name + "_" + n);   // several packs in one second (/all)
             Directory.CreateDirectory(d);
             return d;
@@ -2141,6 +2168,9 @@ namespace DrvInstaller
                 || NameFor(new DeviceInfo { Name = "CH340 (COM3)", DriverInf = "oem3.inf" }, true, "CH340") != "CH340 (COM3)"
                 || NameFor(new DeviceInfo { Name = "PCI" }, true, "%x%") != "PCI")
             { msg = "selftest FAIL: name of a device to install"; return false; }
+            string label = DeviceLabel(new[] { "Realtek: Audio ", "realtek audio", "Intel LAN" }), many = DeviceLabel(new[] { new string('a', 50), "b" });
+            if (label != "Realtek Audio, Intel LAN" || many != new string('a', 40) + " +1" || DeviceLabel(new[] { " " }) != "drvinst")
+            { msg = "selftest FAIL: folder name of extracted drivers: " + label + " / " + many; return false; }
             Func<uint, DeviceInfo> disk = error => { var d = TestDevice(null, null, null, error); d.CompatibleIds = new[] { "gendisk" }; return d; };
             if (pick(disk(0), new[] { A }).Install || pick(disk(28), new[] { A }).Install) { msg = "selftest FAIL: a disk drive got a driver by itself"; return false; }
             var bare = TestDevice(null, null, null);

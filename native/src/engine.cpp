@@ -1521,12 +1521,34 @@ static int Worse(int worst, int rc)
     return rc != 0 && (worst == 0 || worst == 3010) ? rc : worst;
 }
 
-static wstring NewInstallDir(const wstring& extractFolder)
+// The devices a pack's drivers are for, as a folder name: "NVIDIA GeForce RTX 3060 Ti", "Realtek Audio, Intel LAN +3".
+// At most 40 characters of names: the longest path in SDIO's packs is 160, and Windows stops at 260.
+static wstring DeviceLabel(const vector<wstring>& names)
+{
+    const size_t Max = 40;
+    vector<wstring> list;
+    for (auto& name : names) {
+        wstring n;
+        for (wchar_t c : name) {
+            if (c <= L' ' || iswspace(c) || wcschr(L"<>:\"/\\|?*", c)) c = L' ';
+            if (c != L' ' || (!n.empty() && n.back() != L' ')) n += c;
+        }
+        n = Trim(n);
+        if (!n.empty() && IdIndex(list, n) < 0) list.push_back(n);
+    }
+    if (list.empty()) return L"drvinst";
+    wstring s = Trim(list[0].substr(0, Max));
+    size_t used = 1;
+    while (used < list.size() && s.size() + 2 + list[used].size() <= Max) s += L", " + list[used++];
+    return used < list.size() ? s + Fmt(L" +%zu", list.size() - used) : s;
+}
+
+static wstring NewInstallDir(const wstring& extractFolder, const wstring& label)
 {
     wstring root = extractFolder.empty() ? L"C:\\drivers" : extractFolder;
     SYSTEMTIME t;
     GetLocalTime(&t);
-    wstring name = Fmt(L"drvinst_%04d%02d%02d_%02d%02d%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond), d = Join(root, name);
+    wstring name = label + Fmt(L"_%04d%02d%02d_%02d%02d%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond), d = Join(root, name);
     for (int n = 2; IsDir(d); n++) d = Join(root, name + Fmt(L"_%d", n));
     MakeDirs(d);
     return d;
@@ -1548,6 +1570,11 @@ int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, c
     }
     int worst = 0;
     bool dirSource = IsDir(source);
+    std::map<wstring, vector<wstring>> devicesOf;   // pack -> the devices its drivers are for
+    for (auto& c : chosen) {
+        size_t bar = c.inf->path.find(L'|');
+        if (c.install) devicesOf[bar == wstring::npos ? L"" : c.inf->path.substr(0, bar)].push_back(c.name);
+    }
     std::map<wstring, vector<wstring>> byPack;   // "" = loose INFs of a folder source (or the source pack itself)
     vector<wstring> packOrder;
     for (auto& p : infs) {
@@ -1563,7 +1590,7 @@ int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, c
         else {
             int image;
             wstring file = SplitImageIndex(archive, image), prefix;
-            temp = NewInstallDir(s.extractFolder);
+            temp = NewInstallDir(s.extractFolder, DeviceLabel(devicesOf[pack]));
             wstring includes;
             std::set<wstring> dirs;
             for (auto& p : byPack[pack]) {
@@ -1904,6 +1931,11 @@ bool SelfTest(wstring& msg)
     if (named(L"Basic", L"display.inf", true, L"GeForce") != L"GeForce" || named(L"Basic", L"display.inf", false, L"GeForce") != L"Basic"
         || named(L"CH340 (COM3)", L"oem3.inf", true, L"CH340") != L"CH340 (COM3)" || named(L"PCI", L"", true, L"%x%") != L"PCI") {
         msg = L"selftest FAIL: name of a device to install";
+        return false;
+    }
+    if (DeviceLabel({ L"Realtek: Audio ", L"realtek audio", L"Intel LAN" }) != L"Realtek Audio, Intel LAN"
+        || DeviceLabel({ wstring(50, L'a'), L"b" }) != wstring(40, L'a') + L" +1" || DeviceLabel({ L" " }) != L"drvinst") {
+        msg = L"selftest FAIL: folder name of extracted drivers";
         return false;
     }
     DeviceInfo noId = TestDevice(nullptr);

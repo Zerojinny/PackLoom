@@ -578,6 +578,7 @@ namespace DrvInstaller
                 question = string.Format(T("체크한 장치 {0}개에 드라이버(INF {1}개)를 설치합니다.\n\n{2}\n\n계속할까요?"),
                                          _ticked.Count, infs.Count, string.Join("\n", infs.Take(15)) + (infs.Count > 15 ? "\n..." : ""));
             }
+            var chosen = _ticked.Select(d => _choices[d]).ToList();
             if (!UseExtractFolder()) return;
             if (!auto && Dark.Message(this, question, T("드라이버 설치"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, yes: T("설치"), no: T("취소")) != DialogResult.Yes)
                 return;
@@ -593,7 +594,7 @@ namespace DrvInstaller
                 rc = await Task.Run(() =>
                 {
                     string o;
-                    int r = all ? DriverService.InstallFrom(src, true, out o) : DriverService.InstallSelected(src, infs, out o);
+                    int r = all ? DriverService.InstallFrom(src, true, out o) : DriverService.InstallSelected(src, chosen, out o);
                     output = o;
                     return r;
                 });
