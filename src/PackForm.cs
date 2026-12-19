@@ -1488,13 +1488,17 @@ namespace DrvInstaller
             try { paths = DriverService.LoadSelection(file, out source); }
             catch (Exception ex) { Log(T("드라이버 목록을 읽지 못했습니다 ") + Path.GetFileName(file) + ": " + ex.Message); return; }
             bool other = !loaded && source.Length > 0 && !string.Equals(source, _loadedSource, StringComparison.OrdinalIgnoreCase);
-            // Paths in a list are relative to its source: when the loaded source holds them all (a copy on
-            // another drive, a moved folder), tick here without asking; before a load, compare the sources.
-            if (other && _rows.Count > 0 && paths.Count > 0)
+            // Paths in a list are relative to its source: when the loaded source fits them (a copy on another drive,
+            // a moved folder, a folder level up or down), tick here without asking; before a load, compare the sources.
+            if (_rows.Count > 0)
             {
                 var here = new HashSet<string>(_rows.Select(r => r.Record.Path), StringComparer.OrdinalIgnoreCase);
-                if (paths.All(here.Contains)) { other = false; Log(string.Format(T("목록의 소스({0})와 경로만 다른 같은 소스로 봅니다: INF가 모두 지금 소스에 있음"), source)); }
-                else if (DriverService.Rebase(paths, here, true) != null) { other = false; Log(string.Format(T("목록의 소스({0})와 폴더 한 단계 다른 같은 소스로 봅니다: INF가 모두 지금 소스에 있음"), source)); }
+                paths = DriverService.Rebase(paths, here) ?? paths;
+                if (other && DriverService.FitsHere(source, paths, here))
+                {
+                    other = false;
+                    Log(string.Format(T("목록의 소스({0})와 경로만 다른 같은 소스로 봅니다."), source));
+                }
             }
             else if (other && _rows.Count == 0 && DriverService.SameSource(source, Src()))
             {
@@ -1521,9 +1525,6 @@ namespace DrvInstaller
             int now = _ticked.Count(t => t);
             if (!loaded && now > 0 && Dark.Message(this, string.Format(T("지금 체크한 INF {0}개를 '{1}' 목록(INF {2}개)으로 바꿉니다."), now, Path.GetFileNameWithoutExtension(file), paths.Count),
                                                    Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
-            // A list from the source a folder level up or down (F:\SDIO vs F:\SDIO\drivers): its paths as this one has them.
-            var rebased = DriverService.Rebase(paths, new HashSet<string>(_rows.Select(r => r.Record.Path), StringComparer.OrdinalIgnoreCase), true);
-            if (rebased != null) paths = rebased;
             var want = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
             var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < _rows.Count; i++)

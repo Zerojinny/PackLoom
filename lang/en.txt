@@ -766,10 +766,8 @@
 >Unable to read the driver list
 <드라이버 선택 목록 파일이 아닙니다
 >Not a driver list file
-<목록의 소스({0})와 경로만 다른 같은 소스로 봅니다: INF가 모두 지금 소스에 있음
->Taken as the list's source ({0}) at another path: all INFs are in the current source
-<목록의 소스({0})와 폴더 한 단계 다른 같은 소스로 봅니다: INF가 모두 지금 소스에 있음
->Taken as the list's source ({0}), one folder level apart: all INFs are in the current source
+<목록의 소스({0})와 경로만 다른 같은 소스로 봅니다.
+>Taken as the list's source ({0}) at another path.
 <목록의 소스({0})와 지금 소스는 경로만 다른 같은 소스입니다.
 >The list's source ({0}) is the current source at another path.
 <이 목록은 다른 소스에서 만들었습니다:\n{0}\n\n그 소스를 읽고 체크할까요? (취소: 지금 소스에 체크)

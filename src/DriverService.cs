@@ -1575,9 +1575,9 @@ namespace DrvInstaller
         // Paths of a list or a record made on a source one folder level apart from this one (F:\SDIO\drivers
         // and F:\SDIO, maybe copied elsewhere too): the same INFs with leading folders added or taken off
         // ("DP_X.7z|a/x.inf" <-> "drivers/DP_X.7z|a/x.inf"). The prefix is found from the paths themselves.
-        // Returns them as here has them (in order; those that do not fit as they were), or null: with all,
-        // unless every one fits; else unless it fits more of them than they fit as they are.
-        public static List<string> Rebase(IList<string> paths, HashSet<string> here, bool all)
+        // Returns them as here has them (in order; those that do not fit as they were), or null unless
+        // that fits more of them than they fit as they are.
+        public static List<string> Rebase(IList<string> paths, HashSet<string> here)
         {
             int asIs = paths.Count(here.Contains);
             if (paths.Count == 0 || asIs == paths.Count) return null;
@@ -1600,7 +1600,18 @@ namespace DrvInstaller
                 int fit = mapped.Count(here.Contains);
                 if (fit > bestFit) { best = mapped; bestFit = fit; }
             }
-            return best == null || (all && bestFit < paths.Count) ? null : best;
+            return best;
+        }
+
+        // Whether a list's paths (as Rebase fits them) can be ticked here without asking about the source it was made
+        // from: some are here, and those that are not are gone from that source too (an SDIO update replaces packs),
+        // so reading it would find no more.
+        public static bool FitsHere(string source, IList<string> paths, HashSet<string> here)
+        {
+            var missing = paths.Where(p => !here.Contains(p)).ToList();
+            if (missing.Count == paths.Count) return false;
+            return !missing.Select(p => p.Split(PackSep)[0]).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Any(f => Directory.Exists(source) ? File.Exists(source.TrimEnd('\\') + "\\" + f.Replace('/', '\\')) : SourceExists(source));
         }
 
         static ulong Fnv(string s)
