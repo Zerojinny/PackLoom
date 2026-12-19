@@ -685,6 +685,11 @@ namespace DrvInstaller
             }
             _filling = true;
             _devices.BeginUpdate();
+            // Once a scrolled list's rows fit the page, removing one scrolls it back too far (top index -1): the rows
+            // left then stand a row or two low, or aren't drawn at all. So to the top first (a class row can go with each).
+            if (p.Step == InstallStep.Done && _devices.Items.Count > 0
+                && _devices.Items.Count - 2 * devices.Count <= (int)Dark.SendMessage(_devices.Handle, 0x1028 /* LVM_GETCOUNTPERPAGE */, IntPtr.Zero, IntPtr.Zero))
+                _devices.EnsureVisible(0);
             foreach (var item in _devices.Items.Cast<ListViewItem>().Where(i => devices.Contains(i.Tag as DeviceInfo)).ToList())
             {
                 if (_navKey == NeedKey && p.Step == InstallStep.Done) { item.Remove(); continue; }
