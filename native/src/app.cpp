@@ -209,6 +209,9 @@ struct App {
     Preview preview;
     std::map<size_t, InstallStep> steps;   // the install under way: a choice's index -> where it is
     std::map<wstring, int> tried;   // TriedKey -> exit code, kept over the search after an install
+    std::set<wstring> seen;     // TriedKey of every driver recommended when an install started: not ticked again by itself
+    int doneSoFar = 0, failedSoFar = 0, rcSoFar = 0;   // the install the user started and the ones that followed it by themselves, together
+    wstring failedNames;
     wstring previewed;          // the source the list shows
     bool busy = false;
     bool autoPending = false;   // /auto or AutoInstall: install right after the first preview
@@ -447,7 +450,7 @@ static bool NothingLeft()
         LPARAM k = RowParam(i);
         if (k < 0) continue;
         const DriverChoice& c = g.preview.choices[(size_t)k];
-        if (ListView_GetCheckState(g.list, i) || (c.install && !g.tried.count(TriedKey(c)))) return false;
+        if (ListView_GetCheckState(g.list, i) || (c.install && !g.seen.count(TriedKey(c)))) return false;
     }
     return true;
 }
@@ -483,7 +486,7 @@ static void FillList()
         }
         int i = AddRow(row++, c.name, (LPARAM)k,
                        { StatusText(*c.device), Verdict(c), c.inf->Str() });
-        ListView_SetCheckState(g.list, i, c.install && !g.tried.count(TriedKey(c)));
+        ListView_SetCheckState(g.list, i, c.install && !g.seen.count(TriedKey(c)));
     }
     SyncClassTicks();
     g.filling = false;
@@ -551,7 +554,8 @@ static DWORD WINAPI InstallThread(LPVOID arg)
     return 0;
 }
 
-static void StartInstall(bool ask)
+// followUp: the window goes on by itself with what the last install brought up
+static void StartInstall(bool followUp)
 {
     if (g.previewed.empty() || !IEq(g.previewed, SourceText())) { StartPreview(); return; }
     InstallJob* job = new InstallJob();
@@ -589,10 +593,8 @@ static void StartInstall(bool ask)
         g.autoPending = false;
         return;
     }
-    if (ask && Ask(Fmt(T(L"체크한 장치 %zu개에 드라이버를 설치합니다. 계속할까요?"), ticked), MB_YESNO | MB_ICONQUESTION, T(L"설치"), T(L"취소")) != IDYES) {
-        delete job;
-        return;
-    }
+    if (!followUp) { g.doneSoFar = g.failedSoFar = g.rcSoFar = 0; g.failedNames.clear(); }
+    for (auto& c : g.preview.choices) if (c.install) g.seen.insert(TriedKey(c));
     SetBusy(true, T(L"설치 중... (큰 드라이버 팩은 몇 분 걸릴 수 있습니다)"));
     AppendLog(Fmt(T(L"[설치] %s (체크한 장치 %zu개)"), job->source.c_str(), ticked));
     g.steps.clear();
@@ -608,8 +610,8 @@ static void StartInstall(bool ask)
 // How many devices the install went well for, and which ones it did not.
 static wstring Outcome()
 {
-    int done = 0, failed = 0;
-    wstring names;
+    int &done = g.doneSoFar, &failed = g.failedSoFar;
+    wstring& names = g.failedNames;
     for (auto& k : g.steps) {
         if (k.second == StepDone) done++;
         if (k.second == StepFailed && ++failed <= 10) names += (names.empty() ? L"" : L", ") + g.preview.choices[k.first].name;
@@ -621,6 +623,7 @@ static wstring Outcome()
 
 static void Installed(InstallJob* job)
 {
+    job->rc = g.rcSoFar = Worse(g.rcSoFar, job->rc);
     bool ok = job->rc == 0 || job->rc == 3010;
     wstring result = job->rc == 0 ? T(L"완료") : job->rc == 3010 ? T(L"완료 (재부팅 필요)") : Fmt(T(L"실패 또는 일부 실패 (코드 %d)"), job->rc);
     const wstring outcome = Outcome();
@@ -783,7 +786,7 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         case IDC_FILE: BrowseFile(); return 0;
         case IDC_PREVIEW: StartPreview(); return 0;
         case IDOK: if (GetFocus() == g.source) StartPreview(); return 0;   // Enter (IsDialogMessage); not from the list, which would drop the ticks
-        case IDC_INSTALL: if (NothingLeft()) DestroyWindow(wnd); else StartInstall(true); return 0;
+        case IDC_INSTALL: if (NothingLeft()) DestroyWindow(wnd); else StartInstall(false); return 0;
         case IDC_SOURCE: if (HIWORD(wp) == EN_CHANGE) UpdateInstallButton(); return 0;
         }
         break;
@@ -856,10 +859,16 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (none) summary += Fmt(T(L", 드라이버 없음 %zu개"), none);
         AppendLog(L"  → " + summary);
-        if (devs && NothingLeft()) summary = T(L"더 설치할 드라이버가 없습니다. 다시 설치하려면 장치를 체크하세요.");
+        if (devs && NothingLeft()) summary = T(L"더 설치할 드라이버가 없습니다. 장치를 체크하면 설치합니다.");
         SetBusy(false, (g.installResult.empty() ? L"" : T(L"설치 결과: ") + g.installResult + L" · ") + summary);
+        // a driver just installed brought up devices or drivers that weren't there before; g.seen grows each time, so this ends
+        size_t more = g.installResult.empty() ? 0 : std::count_if(g.preview.choices.begin(), g.preview.choices.end(), [](const DriverChoice& c) { return c.install && !g.seen.count(TriedKey(c)); });
         g.installResult.clear();
-        if (g.autoPending) StartInstall(false);
+        if (more) {
+            AppendLog(Fmt(T(L"새로 찾은 장치 %zu개를 이어서 설치합니다."), more));
+            StartInstall(true);
+        }
+        else if (g.autoPending) StartInstall(false);
         return 0;
     }
     case WM_APP_STEP: {

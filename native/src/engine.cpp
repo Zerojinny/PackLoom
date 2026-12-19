@@ -1515,7 +1515,7 @@ static int InstallInfFor(const wstring& inf, const vector<wstring>& ids, DWORD t
     return rc;
 }
 
-static int Worse(int worst, int rc)
+int Worse(int worst, int rc)
 {
     if (rc == 3010) return worst == 0 ? rc : worst;
     return rc != 0 && (worst == 0 || worst == 3010) ? rc : worst;

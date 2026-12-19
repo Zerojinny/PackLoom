@@ -201,6 +201,12 @@ namespace DrvInstaller
             look.Fill = fill;
             list.Resize += delegate { fill(); };
             list.HandleCreated += delegate { fill(); };
+            if (list.CheckBoxes) list.MouseDown += (s, e) =>
+            {   // the part of the drawn box the list itself doesn't take for its check box
+                var hit = list.HitTest(e.Location);
+                if (e.Button == MouseButtons.Left && hit.Location != ListViewHitTestLocations.StateImage && OnCheck(list, hit.Item, e.X))
+                    hit.Item.Checked = !hit.Item.Checked;
+            };
             int hotCol = -1;
             list.MouseMove += (s, e) =>
             {
@@ -323,6 +329,15 @@ namespace DrvInstaller
         {
             if (index < 0 || index >= (list.VirtualMode ? list.VirtualListSize : list.Items.Count)) return;
             try { list.Invalidate(list.GetItemRect(index)); } catch (ArgumentException) { }
+        }
+
+        // Table draws the check box 8 px right of where the ListView puts its own, so HitTest's StateImage misses its right half.
+        public static bool OnCheck(ListView list, ListViewItem item, int x)
+        {
+            if (item == null) return false;
+            float k = K(list);
+            int left = item.Bounds.Left + (list.SmallImageList == null ? 0 : item.IndentCount * list.SmallImageList.ImageSize.Width);
+            return x >= left && x < left + (int)(28 * k);   // 8 before the box, the box's 16, 4 after
         }
 
         static int RowAt(ListView list, int y)

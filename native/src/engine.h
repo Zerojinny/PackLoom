@@ -152,6 +152,7 @@ struct InstallSettings {
 int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, const InstallSettings& s,
                     void (*log)(void*, const wstring&), void* ctx, int& installed);
 wstring SetupLogErrors(const std::string& text, const wstring* infName);   // parsed failure lines
+int Worse(int worst, int rc);   // the exit code that says more: a failure, then 3010, then 0
 bool IsAdmin();
 wstring Q(const wstring& s);   // one quoted command-line argument
 bool IsWow64();

@@ -309,18 +309,12 @@
 >Note: on 64-bit Windows, install with the x64 build (the 32-bit build can only find drivers).
 
 # ---- Installing
-<다음 소스의 드라이버를 모두 드라이버 저장소에 넣고 설치합니다(전체 추출).\n\n{0}\n\n계속할까요?
->All drivers in this source will be added to the driver store and installed (extract all).\n\n{0}\n\nContinue?
 <먼저 드라이버를 찾아 설치할 장치를 확인합니다. 체크를 확인한 뒤 '설치'를 다시 누르세요.
 >Finding drivers first, to see which devices need one. Check the selection, then click 'Install' again.
 <체크한 장치가 없습니다. 설치할 장치를 체크하세요.
 >No devices are selected. Select the devices to install.
 <체크한 장치가 없습니다.
 >No devices are selected.
-<체크한 장치 {0}개에 드라이버(INF {1}개)를 설치합니다.\n\n{2}\n\n계속할까요?
->Drivers will be installed for the selected devices: {0} (INFs: {1}).\n\n{2}\n\nContinue?
-<체크한 장치 %zu개에 드라이버를 설치합니다. 계속할까요?
->Drivers will be installed for the selected devices: %zu. Continue?
 <설치 중... (큰 드라이버 팩은 몇 분 걸릴 수 있습니다)
 >Installing... (a large driver pack can take a few minutes)
 <[설치] {0}{1}
@@ -1178,5 +1172,9 @@
 >Applied after a restart
 <마침
 >Finish
-<더 설치할 드라이버가 없습니다. 다시 설치하려면 장치를 체크하세요.
->No more drivers to install. Tick a device to install it again.
+<더 설치할 드라이버가 없습니다. 장치를 체크하면 설치합니다.
+>No more drivers to install. Tick a device to install it.
+<새로 찾은 장치 {0}개를 이어서 설치합니다.
+>Going on with the devices found just now: {0}.
+<새로 찾은 장치 %zu개를 이어서 설치합니다.
+>Going on with the devices found just now: %zu.

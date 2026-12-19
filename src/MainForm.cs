@@ -109,6 +109,9 @@ namespace DrvInstaller
         readonly Dictionary<string, int> _tried = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);   // TriedKey -> exit code, kept over the rescan after an install
         bool _filling;             // FillDevices sets Checked itself: don't treat that as the user's click
         internal bool _autoInstall;        // drvsetup.exe: then install the ticked devices without asking
+        readonly HashSet<string> _seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // TriedKey of every driver recommended when an install started: the user ticked or unticked it, so it is not ticked again by itself
+        int _doneSoFar, _rcSoFar;          // the install the user started and the ones that followed it by themselves, together
+        readonly List<string> _failedSoFar = new List<string>();
         bool _autoRun;                     // the install now running is that automatic one
         bool _installFailed;               // ... and its dot is red
         Dot _dot;
@@ -525,15 +528,20 @@ namespace DrvInstaller
                 foreach (var c in choices)
                 {
                     _choices[c.Device] = c;
-                    if (c.Install && !_tried.ContainsKey(TriedKey(c))) _ticked.Add(c.Device);   // not again by itself what this window just tried
+                    if (c.Install && !_seen.Contains(TriedKey(c))) _ticked.Add(c.Device);
                 }
                 foreach (var d in _scan.Where(NoDriver))
                     Log(string.Format(T("  드라이버 없음: {0} (Windows에서는 정상, 소스에도 맞는 드라이버 없음) {1}"), d.Name.Trim(), d.HardwareIds[0]));
                 _previewedSource = src;
                 FillDevices();
-                if (NothingLeft() && choices.Any(c => c.Install)) summary = T("더 설치할 드라이버가 없습니다. 다시 설치하려면 장치를 체크하세요.");
+                if (NothingLeft() && choices.Any(c => c.Install)) summary = T("더 설치할 드라이버가 없습니다. 장치를 체크하면 설치합니다.");
                 else if (choices.Any(c => c.Install)) summary += T(". 체크한 장치만 설치합니다.");
                 SetBusy(false, (installed != null ? T("설치 결과: ") + installed + " · " : "") + summary, installed != null && _installFailed);
+                if (installed != null && !_all.Checked && _ticked.Count > 0)
+                {   // a driver just installed brought up devices or drivers that weren't there before; _seen grows each time, so this ends
+                    Log(string.Format(T("새로 찾은 장치 {0}개를 이어서 설치합니다."), _ticked.Count));
+                    Install(_autoRun, true);
+                }
                 if (_autoInstall)
                 {
                     _autoInstall = false;   // once, at start
@@ -561,18 +569,15 @@ namespace DrvInstaller
 
         void Install() { Install(false); }
 
-        // auto = drvsetup's automatic install: no questions.
-        async void Install(bool auto)
+        // auto = drvsetup's automatic install: failures open no box. followUp = the window goes on by itself with what the last install brought up.
+        async void Install(bool auto, bool followUp = false)
         {
             _autoRun = auto;
             string src = SourceOrComplain();
             if (src == null) return;
             bool all = _all.Checked;
             List<string> infs = null;
-            string question;
-            if (all)
-                question = string.Format(T("다음 소스의 드라이버를 모두 드라이버 저장소에 넣고 설치합니다(전체 추출).\n\n{0}\n\n계속할까요?"), src);
-            else
+            if (!all)
             {
                 if (!string.Equals(_previewedSource, src, StringComparison.OrdinalIgnoreCase))
                 {   // the ticks belong to a preview of this source: make one first
@@ -587,13 +592,11 @@ namespace DrvInstaller
                                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
-                question = string.Format(T("체크한 장치 {0}개에 드라이버(INF {1}개)를 설치합니다.\n\n{2}\n\n계속할까요?"),
-                                         _ticked.Count, infs.Count, string.Join("\n", infs.Take(15)) + (infs.Count > 15 ? "\n..." : ""));
             }
             var chosen = _ticked.Select(d => _choices[d]).ToList();
             if (!UseExtractFolder()) return;
-            if (!auto && Dark.Message(this, question, T("드라이버 설치"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, yes: T("설치"), no: T("취소")) != DialogResult.Yes)
-                return;
+            if (!followUp) { _doneSoFar = _rcSoFar = 0; _failedSoFar.Clear(); }
+            if (!all) _seen.UnionWith(_choices.Values.Where(c => c.Install).Select(TriedKey));
 
             SetBusy(true, T("설치 중... (큰 드라이버 팩은 몇 분 걸릴 수 있습니다)"));
             Log(string.Format(T("[설치] {0}{1}"), src, all ? " (/all)" : string.Format(T(" (체크한 장치 {0}개, INF {1}개)"), _ticked.Count, infs.Count)));
@@ -627,6 +630,7 @@ namespace DrvInstaller
                 return;
             }
             Log(output.TrimEnd());
+            rc = _rcSoFar = DriverService.Worse(_rcSoFar, rc);
             string result = Describe(rc) + Outcome(), kept;
             lock (DriverService.KeptDirs) kept = string.Join("\n", DriverService.KeptDirs);
             Log("  → " + result + (kept.Length > 0 ? T("\n  풀어놓은 드라이버(남겨 둠): ") + kept.Replace("\n", ", ") : ""));
@@ -652,8 +656,9 @@ namespace DrvInstaller
         // How many devices the install went well for, and which ones it did not ("" for /all, which picks no devices).
         string Outcome()
         {
-            var failed = _steps.Where(s => s.Value.Step == InstallStep.Failed).Select(s => NameOf(s.Key)).ToList();
-            int done = _steps.Values.Count(s => s.Step == InstallStep.Done);
+            var failed = _failedSoFar;
+            failed.AddRange(_steps.Where(s => s.Value.Step == InstallStep.Failed).Select(s => NameOf(s.Key)));
+            int done = _doneSoFar += _steps.Values.Count(s => s.Step == InstallStep.Done);
             if (done + failed.Count == 0) return "";
             return "\n\n" + string.Format(T("장치 {0}개 성공, {1}개 실패."), done, failed.Count)
                  + (failed.Count == 0 ? "" : "\n" + T("실패한 장치: ") + string.Join(", ", failed.Take(10)) + (failed.Count > 10 ? ", ..." : ""));
@@ -1234,7 +1239,7 @@ namespace DrvInstaller
         bool NothingLeft()
         {
             return _installOnly && _previewedSource != null && !_all.Checked && _ticked.Count == 0
-                   && !_choices.Values.Any(c => c.Install && !_tried.ContainsKey(TriedKey(c)));
+                   && !_choices.Values.Any(c => c.Install && !_seen.Contains(TriedKey(c)));
         }
 
         void UpdateInstallButton()

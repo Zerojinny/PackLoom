@@ -809,7 +809,7 @@ namespace DrvInstaller
         }
 
         // The exit code to report: 3010 (reboot needed) over 0, the first real failure over both.
-        static int Worse(int worst, int rc)
+        internal static int Worse(int worst, int rc)
         {
             if (rc == 3010) return worst == 0 ? rc : worst;
             return rc != 0 && (worst == 0 || worst == 3010) ? rc : worst;

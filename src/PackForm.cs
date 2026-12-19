@@ -375,7 +375,7 @@ namespace DrvInstaller
                 // Ctrl+Shift+click: tick every line from the last clicked one to here.
                 if (ModifierKeys == (Keys.Control | Keys.Shift) && _anchor >= 0 && _anchor < _display.Length)
                     Toggle(RowsOf(Enumerable.Range(Math.Min(_anchor, at), Math.Abs(_anchor - at) + 1)));
-                else if (hit.Location == ListViewHitTestLocations.StateImage) Toggle(RowsOf(new[] { at }));
+                else if (hit.Location == ListViewHitTestLocations.StateImage || Wb.OnCheck(_list, hit.Item, e.X)) Toggle(RowsOf(new[] { at }));
                 else if (_display[at] < 0) { Fold(at, null); return; }   // Fold sets the anchor at the header's new line
                 _anchor = at;
             };
