@@ -99,8 +99,6 @@
 >(kept after install)
 <드라이버를 풀어놓을 폴더를 만들 수 없습니다
 >Unable to create the folder to extract drivers to
-<드라이버를 풀어놓을 폴더를 만들 수 없습니다:
->Unable to create the folder to extract drivers to:
 <설정에서 쓸 수 있는 다른 폴더를 고르세요.
 >Choose another folder in Settings.
 <'풀 폴더' 단추로 쓸 수 있는 다른 폴더를 고르세요.
@@ -119,10 +117,6 @@
 >Choose a driver folder or pack file in Settings
 <드라이버 폴더나 팩 파일을 고르세요 (창에 끌어다 놓아도 됩니다)
 >Choose a driver folder or pack file (or drop one on the window)
-<드라이버 폴더나 드라이버 팩 파일(.zip/.7z/.wim)을 먼저 고르세요.\n창에 끌어다 놓아도 됩니다.\nWIM의 다른 이미지는 경로 뒤에 :2 처럼 번호를 붙입니다.
->Choose a driver folder or driver pack file (.zip/.7z/.wim) first.\nYou can also drop one on the window.\nFor another image in a WIM, add its number to the path, such as :2.
-<소스 없음
->No source
 <드라이버(.inf)가 들어 있는 폴더를 고르세요
 >Choose the folder that holds the drivers (.inf)
 <드라이버 팩 파일
@@ -313,8 +307,6 @@
 >Finding drivers first, to see which devices need one. Check the selection, then click 'Install' again.
 <체크한 장치가 없습니다. 설치할 장치를 체크하세요.
 >No devices are selected. Select the devices to install.
-<체크한 장치가 없습니다.
->No devices are selected.
 <설치 중... (큰 드라이버 팩은 몇 분 걸릴 수 있습니다)
 >Installing... (a large driver pack can take a few minutes)
 <[설치] {0}{1}
@@ -752,10 +744,6 @@
 >Choose 2 or more lists to merge (Ctrl or Shift+click).
 <드라이버 목록을 병합하지 못했습니다:
 >Unable to merge the driver lists:
-<목록들의 소스가 다릅니다:
->The lists have different sources:
-<첫 소스로 병합할까요?
->Merge with the first source?
 <드라이버 목록 병합
 >Merge driver lists
 <목록 {0}개, INF {1}개를 저장할 이름:
@@ -802,8 +790,6 @@
 >Driver folders to merge (2 or more, Ctrl or Shift+click)
 <병합할 폴더를 2개 이상 고르세요 (Ctrl 또는 Shift+클릭).
 >Choose 2 or more folders to merge (Ctrl or Shift+click).
-<드라이버팩 병합
->Merge driver packs
 <병합한 드라이버팩 저장
 >Save the merged driver pack
 <7z (권장)|*.7z|zip|*.zip|wim|*.wim
@@ -826,8 +812,6 @@
 >SDIO index location...
 <PackLoom - 색인 만들기
 >PackLoom - Create indexes
-<색인 만들기
->Create indexes
 <색인 만들기:
 >Creating indexes:
 <색인 만드는 중...
@@ -852,12 +836,8 @@
 >Save in:
 <팩 파일마다 <이름>.drvidx를 저장합니다. 이미 있는 최신 색인은 건너뛰고, SDIO 색인(indexes\\*.bin)이 있으면 그것을 바탕으로 만듭니다.
 >Saves <name>.drvidx for each pack file. Indexes that are up to date are skipped, and SDIO indexes (indexes\\*.bin) are used as a base when present.
-<색인할 폴더나 팩 파일, 저장할 폴더를 고르세요.
->Choose a folder or pack file to index, and a folder to save in.
 <PackLoom - SDIO 색인 위치
 >PackLoom - SDIO index location
-<SDIO 색인 위치
->SDIO index location
 <자동: 팩 폴더의 indexes\\, 없으면 상위 폴더의 indexes\\ (SDIO 기본 구조)
 >Automatic: indexes\\ in the pack folder, or its parent (SDIO layout)
 <팩과 같은 폴더의 indexes\\ 에서만 찾기
@@ -1178,3 +1158,13 @@
 >Going on with the devices found just now: {0}.
 <새로 찾은 장치 %zu개를 이어서 설치합니다.
 >Going on with the devices found just now: %zu.
+<드라이버 폴더나 드라이버 팩 파일(.zip/.7z/.wim)을 먼저 고르세요. 창에 끌어다 놓아도 됩니다.
+>Select a driver folder or driver pack file (.zip/.7z/.wim) first. You can also drop it on the window.
+<목록들의 소스가 달라 첫 소스로 병합했습니다: {0}
+>The lists come from different sources, so the first one was used: {0}
+<색인할 폴더나 팩 파일을 고르세요.
+>Select the folder or pack file to index.
+<저장할 폴더를 고르세요.
+>Select the folder to save to.
+<체크한 장치 %d개를 설치합니다.
+>Devices to install: %d.

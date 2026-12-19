@@ -579,7 +579,8 @@ namespace DrvInstaller
         }
 
         // One line of text in the theme; null when cancelled or left empty.
-        public static string Ask(Control owner, string caption, string prompt, string initial)
+        // problem (optional): what is wrong with the text typed, shown under the box; null = fine.
+        public static string Ask(Control owner, string caption, string prompt, string initial, Func<string, string> problem = null)
         {
             float k = owner.DeviceDpi / 96f;
             using (var f = new Form
@@ -592,6 +593,13 @@ namespace DrvInstaller
                 var grid = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill, Padding = new Padding((int)(16 * k)) };
                 grid.Controls.Add(new Label { Text = prompt, AutoSize = true, MaximumSize = new Size(box.Width, 0) }, 0, 0);
                 grid.Controls.Add(box, 0, 1);
+                var error = ErrorLabel(box.Width);
+                grid.Controls.Add(error, 0, 2);
+                Require(f, () =>
+                {
+                    string p = problem == null ? null : problem(box.Text.Trim());
+                    return p == null ? null : Tuple.Create(error, (Control)box, p);
+                });
                 var ok = new Button { Text = Lang.T("확인"), DialogResult = DialogResult.OK };
                 var cancel = new Button { Text = Lang.T("취소"), DialogResult = DialogResult.Cancel };
                 var bar = ButtonBar(k, ok, cancel);
@@ -606,6 +614,41 @@ namespace DrvInstaller
                 var text = box.Text.Trim();
                 return text.Length == 0 ? null : text;
             }
+        }
+
+        // What is wrong with a dialog's field, in red under it: hidden until Require shows it.
+        public static Label ErrorLabel(int width)
+        {
+            return new Label { AutoSize = true, MaximumSize = new Size(width, 0), Anchor = AnchorStyles.Left, ForeColor = Bad, Visible = false };
+        }
+
+        // OK closes the dialog only when check finds nothing wrong (null); else its label says what is wrong with
+        // its field, the field gets the focus and the dialog grows by that line.
+        public static void Require(Form dlg, Func<Tuple<Label, Control, string>> check)
+        {
+            Tuple<Label, Control, string> shown = null;
+            int grown = 0;
+            dlg.FormClosing += (s, e) =>
+            {
+                if (dlg.DialogResult != DialogResult.OK) return;
+                var bad = check();
+                if (shown != null)
+                {
+                    shown.Item1.Visible = false;
+                    shown.Item2.AccessibleDescription = null;
+                    dlg.Height -= grown;
+                }
+                shown = bad;
+                if (bad == null) return;
+                e.Cancel = true;
+                bad.Item1.Text = bad.Item3;
+                bad.Item1.Visible = true;
+                bad.Item2.AccessibleDescription = bad.Item3;
+                grown = bad.Item1.GetPreferredSize(bad.Item1.MaximumSize).Height + bad.Item1.Margin.Vertical;
+                dlg.Height += grown;
+                bad.Item2.Focus();
+                if (bad.Item2 is TextBoxBase) ((TextBoxBase)bad.Item2).SelectAll();
+            };
         }
 
         // The Explorer folder picker (dark with Windows' dark mode); FolderBrowserDialog in .NET

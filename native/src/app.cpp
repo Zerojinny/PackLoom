@@ -215,6 +215,7 @@ struct App {
     wstring previewed;          // the source the list shows
     bool busy = false;
     bool autoPending = false;   // /auto or AutoInstall: install right after the first preview
+    bool statusFailed = false;  // the status line tells a failure
     bool filling = false;       // ticks being set by code, not by the user
     wstring logFile;            // /auto: the log also goes here, line by line
     int exitCode = 0;
@@ -293,11 +294,18 @@ static void Finish(int code)
     DestroyWindow(g.wnd);
 }
 
-static void SetBusy(bool busy, const wstring& status)
+// failed: in red (WM_CTLCOLORSTATIC)
+static void Status(const wstring& text, bool failed = false)
+{
+    g.statusFailed = failed;
+    SetWindowTextW(g.status, text.c_str());
+}
+
+static void SetBusy(bool busy, const wstring& status, bool failed = false)
 {
     g.busy = busy;
     for (HWND h : { g.source, g.folderBtn, g.fileBtn, g.installBtn }) EnableWindow(h, !busy);
-    SetWindowTextW(g.status, status.c_str());
+    Status(status, failed);
 }
 
 static wstring SourceText()
@@ -328,8 +336,7 @@ static void StartPreview()
         const wchar_t* next = T(L"폴더... 또는 팩 파일...로 소스를 다시 고르세요.");
         AppendLog(T(L"소스를 찾을 수 없습니다: ") + src);
         if (g.settings.autoExit) { Finish(2); return; }
-        if (g.autoPending) SetWindowTextW(g.status, (T(L"소스를 찾을 수 없습니다. ") + wstring(next)).c_str());   // unattended: no box that waits
-        else MessageBoxW(g.wnd, (T(L"소스를 찾을 수 없습니다:\n") + src + L"\n\n" + next).c_str(), L"PackLoom", MB_ICONWARNING);
+        Status(T(L"소스를 찾을 수 없습니다. ") + wstring(next), true);
         g.autoPending = false;
         g.installResult.clear();
         return;
@@ -542,8 +549,8 @@ static void ShowStep(const StepNote& s)
     SyncClassTicks();
     size_t ended = std::count_if(g.steps.begin(), g.steps.end(), [](const std::pair<const size_t, InstallStep>& k) { return k.second >= StepDone; });
     size_t now = std::min(g.steps.size(), ended + 1);
-    if (s.step == StepExtracting) SetWindowTextW(g.status, Fmt(T(L"드라이버를 푸는 중 (%zu/%zu)... 큰 드라이버 팩은 몇 분 걸릴 수 있습니다."), now, g.steps.size()).c_str());
-    else if (s.step == StepInstalling) SetWindowTextW(g.status, Fmt(T(L"설치 중 (%zu/%zu): %s"), now, g.steps.size(), names.c_str()).c_str());
+    if (s.step == StepExtracting) Status(Fmt(T(L"드라이버를 푸는 중 (%zu/%zu)... 큰 드라이버 팩은 몇 분 걸릴 수 있습니다."), now, g.steps.size()));
+    else if (s.step == StepInstalling) Status(Fmt(T(L"설치 중 (%zu/%zu): %s"), now, g.steps.size(), names.c_str()));
 }
 
 static DWORD WINAPI InstallThread(LPVOID arg)
@@ -580,7 +587,7 @@ static void StartInstall(bool followUp)
             if (g.settings.autoExit) Finish(g.preview.records.empty() || !g.preview.errors.empty() ? 1 : 0);   // an empty or unreadable source is no success
             else DestroyWindow(g.wnd);
         }
-        else MessageBoxW(g.wnd, T(L"체크한 장치가 없습니다."), L"PackLoom", MB_ICONINFORMATION);
+        else Status(T(L"체크한 장치가 없습니다. 설치할 장치를 체크하세요."), true);
         return;
     }
     if (!IsAdmin()) {
@@ -588,8 +595,7 @@ static void StartInstall(bool followUp)
         const wchar_t* next = T(L"관리자 계정으로 drvsetupxp를 다시 실행하세요.");
         AppendLog(T(L"드라이버를 설치하려면 관리자 권한이 필요합니다."));
         if (g.settings.autoExit) { Finish(2); return; }
-        if (g.autoPending) SetWindowTextW(g.status, (T(L"관리자 권한이 없어 설치하지 못했습니다. ") + wstring(next)).c_str());
-        else MessageBoxW(g.wnd, (T(L"드라이버를 설치하려면 관리자 권한이 필요합니다.\n\n") + wstring(next)).c_str(), L"PackLoom", MB_ICONWARNING);
+        Status(T(L"관리자 권한이 없어 설치하지 못했습니다. ") + wstring(next), true);
         g.autoPending = false;
         return;
     }
@@ -770,9 +776,16 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         // As drvsetup.exe: no 드라이버 찾기 button; they are found at start, after an install, and when the source is picked
         // (폴더... / 팩 파일..., or Enter in the source box).
         if (!g.settings.source.empty()) PostMessageW(wnd, WM_COMMAND, IDC_PREVIEW, 0);
-        else SetWindowTextW(g.status, T(L"드라이버 폴더나 팩 파일을 고르면 설치할 드라이버를 찾습니다."));
+        else Status(T(L"드라이버 폴더나 팩 파일을 고르면 설치할 드라이버를 찾습니다."));
         return 0;
     }
+    case WM_CTLCOLORSTATIC:
+        if ((HWND)lp == g.status && g.statusFailed) {
+            LRESULT brush = DefWindowProcW(wnd, msg, wp, lp);
+            SetTextColor((HDC)wp, RGB(192, 0, 0));
+            return brush;
+        }
+        break;
     case WM_SIZE:
         Layout(LOWORD(lp), HIWORD(lp));
         return 0;
@@ -803,10 +816,15 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 for (int j = nm->iItem + 1; j < n && RowParam(j) >= 0; j++)
                     if (!on || !IsDiskRow(j)) { ListView_SetCheckState(g.list, j, on); set++; }
                 g.filling = false;
-                if (!set) SetWindowTextW(g.status, T(L"디스크는 한꺼번에 체크되지 않습니다. 필요하면 장치를 하나씩 체크하세요."));
+                if (!set) Status(T(L"디스크는 한꺼번에 체크되지 않습니다. 필요하면 장치를 하나씩 체크하세요."));
             }
             SyncClassTicks();
             UpdateInstallButton();
+            if (g.statusFailed) {   // told, and acted on
+                int ticked = 0;
+                for (int j = ListView_GetItemCount(g.list) - 1; j >= 0; j--) ticked += RowParam(j) >= 0 && ListView_GetCheckState(g.list, j);
+                Status(Fmt(T(L"체크한 장치 %d개를 설치합니다."), ticked));
+            }
             return 0;
         }
         if (h->code == LVN_GETINFOTIPW) {
@@ -860,7 +878,7 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         if (none) summary += Fmt(T(L", 드라이버 없음 %zu개"), none);
         AppendLog(L"  → " + summary);
         if (devs && NothingLeft()) summary = T(L"더 설치할 드라이버가 없습니다. 장치를 체크하면 설치합니다.");
-        SetBusy(false, (g.installResult.empty() ? L"" : T(L"설치 결과: ") + g.installResult + L" · ") + summary);
+        SetBusy(false, (g.installResult.empty() ? L"" : T(L"설치 결과: ") + g.installResult + L" · ") + summary, !g.installResult.empty() && g.rcSoFar != 0 && g.rcSoFar != 3010);
         // a driver just installed brought up devices or drivers that weren't there before; g.seen grows each time, so this ends
         size_t more = g.installResult.empty() ? 0 : std::count_if(g.preview.choices.begin(), g.preview.choices.end(), [](const DriverChoice& c) { return c.install && !g.seen.count(TriedKey(c)); });
         g.installResult.clear();

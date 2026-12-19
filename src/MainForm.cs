@@ -588,8 +588,7 @@ namespace DrvInstaller
                 infs = _ticked.Select(d => _choices[d].Inf.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 if (infs.Count == 0)
                 {
-                    Dark.Message(this, T("체크한 장치가 없습니다. 설치할 장치를 체크하세요."), T("드라이버 설치"),
-                                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    Notice(T("체크한 장치가 없습니다. 설치할 장치를 체크하세요."));
                     return;
                 }
             }
@@ -757,10 +756,8 @@ namespace DrvInstaller
             try { if (dir.Length > 0) Directory.CreateDirectory(dir); }
             catch (Exception ex)
             {
-                string next = _installOnly ? T("설정에서 쓸 수 있는 다른 폴더를 고르세요.") : T("'풀 폴더' 단추로 쓸 수 있는 다른 폴더를 고르세요.");
-                if (Unattended) Fail(T("드라이버를 풀어놓을 폴더를 만들 수 없습니다"), dir + ": " + ex.Message, next);
-                else Dark.Message(this, T("드라이버를 풀어놓을 폴더를 만들 수 없습니다:\n") + dir + "\n\n" + ex.Message + "\n\n" + next,
-                                  T("드라이버 설치"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Fail(T("드라이버를 풀어놓을 폴더를 만들 수 없습니다"), dir + ": " + ex.Message,
+                     _installOnly ? T("설정에서 쓸 수 있는 다른 폴더를 고르세요.") : T("'풀 폴더' 단추로 쓸 수 있는 다른 폴더를 고르세요."));
                 return false;
             }
             if (dir == DriverService.ExtractFolder && _deleteExtracted.Checked == DriverService.DeleteExtracted) return true;
@@ -909,6 +906,8 @@ namespace DrvInstaller
                     f.Controls.AddRange(cs);
                     return f;
                 };
+                Func<Label> error = () => Dark.ErrorLabel((int)(480 * k));
+                Label badSource = error(), badExtract = error(), badDelay = error(), badReboot = error();
                 Action<Control, int> wide = (c, indent) =>
                 {
                     c.Margin = new Padding((int)(indent * k), c.Margin.Top, c.Margin.Right, c.Margin.Bottom);
@@ -920,15 +919,21 @@ namespace DrvInstaller
                 grid.Controls.Add(source, 1, 0);
                 grid.Controls.Add(folder, 2, 0);
                 grid.Controls.Add(file, 3, 0);
-                grid.Controls.Add(label(T("풀 폴더")), 0, 1);
-                grid.Controls.Add(extract, 1, 1);
-                grid.Controls.Add(extractBtn, 2, 1);
-                grid.RowCount = 2;
+                grid.Controls.Add(badSource, 1, 1);
+                grid.SetColumnSpan(badSource, 3);
+                grid.Controls.Add(label(T("풀 폴더")), 0, 2);
+                grid.Controls.Add(extract, 1, 2);
+                grid.Controls.Add(extractBtn, 2, 2);
+                grid.Controls.Add(badExtract, 1, 3);
+                grid.SetColumnSpan(badExtract, 3);
+                grid.RowCount = 4;
                 wide(note(string.Format(T("소스를 비우면 drvsetup.exe 옆의 drivers 폴더, 풀 폴더를 비우면 {0}"), DriverService.DefaultExtractFolder)), 0);
                 wide(deleteExtracted, 0);
                 wide(autoInstall, 0);
                 wide(line(new Control[] { label(T("설치 전")), delay, label(T("초 동안 취소할 수 있게 기다림 (0 = 바로 설치)")) }), 20);
+                wide(badDelay, 20);
                 wide(line(new Control[] { reboot, rebootSec, label(T("초 뒤 재부팅")) }), 0);
+                wide(badReboot, 20);
                 wide(notice, 20);
                 wide(line(new Control[] { label(T("언어")), language }), 0);
                 wide(note(T("자동 설치와 언어는 다음에 drvsetup을 실행할 때부터 적용됩니다.")), 0);
@@ -938,19 +943,26 @@ namespace DrvInstaller
                 Dark.Apply(dlg);
                 dlg.ClientSize = new Size(dlg.ClientSize.Width, grid.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height + buttons.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height);
 
-                while (dlg.ShowDialog(this) == DialogResult.OK)
+                string src = null, dir = null;
+                int wait = 0, rebootAfter = -1;
+                Dark.Require(dlg, () =>
                 {
-                    string src = source.Text.Trim().Trim('"'), dir = extract.Text.Trim().Trim('"');
-                    int wait = 0, rebootAfter = -1;
-                    string problem = src.Length > 0 && !DriverService.SourceExists(src) ? T("소스가 없습니다: ") + src
-                                   : !int.TryParse(delay.Text.Trim(), out wait) || wait < 0 ? T("설치 전 기다릴 시간은 0 이상의 초로 적으세요.")
-                                   : reboot.Checked && (!int.TryParse(rebootSec.Text.Trim(), out rebootAfter) || rebootAfter < 0) ? T("재부팅까지의 시간은 0 이상의 초로 적으세요.")
-                                   : null;
-                    if (problem == null && dir.Length > 0)
-                        try { Directory.CreateDirectory(dir); }
-                        catch (Exception ex) { problem = T("드라이버를 풀어놓을 폴더를 만들 수 없습니다:\n") + dir + "\n\n" + ex.Message; }
-                    if (problem != null) { Dark.Message(dlg, problem, T("설정"), MessageBoxButtons.OK, MessageBoxIcon.Information); continue; }
-
+                    src = source.Text.Trim().Trim('"');
+                    dir = extract.Text.Trim().Trim('"');
+                    if (src.Length > 0 && !DriverService.SourceExists(src)) return Tuple.Create(badSource, (Control)source, T("소스가 없습니다: ") + src);
+                    if (!int.TryParse(delay.Text.Trim(), out wait) || wait < 0)
+                    {
+                        if (autoInstall.Checked) return Tuple.Create(badDelay, (Control)delay, T("설치 전 기다릴 시간은 0 이상의 초로 적으세요."));
+                        wait = DriverService.AutoInstallDelay;   // not used now, and its field is disabled: as it was
+                    }
+                    if (reboot.Checked && (!int.TryParse(rebootSec.Text.Trim(), out rebootAfter) || rebootAfter < 0))
+                        return Tuple.Create(badReboot, (Control)rebootSec, T("재부팅까지의 시간은 0 이상의 초로 적으세요."));
+                    try { if (dir.Length > 0) Directory.CreateDirectory(dir); }
+                    catch (Exception ex) { return Tuple.Create(badExtract, (Control)extract, T("드라이버를 풀어놓을 폴더를 만들 수 없습니다") + ": " + ex.Message); }
+                    return null;
+                });
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
                     if (src.Length == 0) src = DriverService.DefaultSource();
                     bool newSource = !string.Equals(src, _source.Text.Trim().Trim('"'), StringComparison.OrdinalIgnoreCase);
                     _source.Text = src;
@@ -965,12 +977,13 @@ namespace DrvInstaller
                     if (language.SelectedIndex > 0 || DriverService.Language != "auto") DriverService.Language = codes[language.SelectedIndex];
                     _rebootAfter = DriverService.RebootAfter;   // for this run's install too
                     string msg;
-                    try { DriverService.SaveSettings(DriverService.SettingsFile); msg = T("설정을 저장했습니다 → ") + DriverService.SettingsFile; }
+                    bool saved = false;
+                    try { DriverService.SaveSettings(DriverService.SettingsFile); saved = true; msg = T("설정을 저장했습니다 → ") + DriverService.SettingsFile; }
                     catch (Exception ex) { msg = T("설정을 저장하지 못했습니다(이번 실행에만 적용): ") + ex.Message; }
                     Log(msg);
                     _status.Text = msg;   // drvsetup.exe shows no log
+                    _dot.Failed = !saved;
                     if (newSource && src.Length > 0) Preview();
-                    return;
                 }
             }
         }
@@ -1252,6 +1265,7 @@ namespace DrvInstaller
             UpdateInstallButton();
             if (_previewedSource == null) return;
             int infs = _ticked.Select(d => _choices[d].Inf.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            _dot.Failed = false;
             _status.Text = string.Format(T("체크한 장치 {0}개 (INF {1}개)를 설치합니다.{2}"), _ticked.Count, infs,
                                          _navKey == AllKey ? "" : T(" 다른 장치는 왼쪽 '모든 장치'에서 고를 수 있습니다."));
         }
@@ -1270,8 +1284,7 @@ namespace DrvInstaller
             if (src.Length == 0 || !DriverService.SourceExists(src))
             {
                 if (Unattended) Fail(T("드라이버 소스를 찾을 수 없습니다"), src, T("설정에서 드라이버 소스를 고르세요."), 2);   // it went away meanwhile
-                else Dark.Message(this, T("드라이버 폴더나 드라이버 팩 파일(.zip/.7z/.wim)을 먼저 고르세요.\n창에 끌어다 놓아도 됩니다.\nWIM의 다른 이미지는 경로 뒤에 :2 처럼 번호를 붙입니다."),
-                                T("소스 없음"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                else Notice(T("드라이버 폴더나 드라이버 팩 파일(.zip/.7z/.wim)을 먼저 고르세요. 창에 끌어다 놓아도 됩니다."));
                 return null;
             }
             if (!(_installOnly && DriverService.LastSource.Length == 0 && IsDefaultSource(src))) DriverService.RememberSource(src);
@@ -1289,16 +1302,22 @@ namespace DrvInstaller
             _dot.Failed = failed;
         }
 
-        // A failure: why in the log, what failed and what to do in the status line; drvsetup.exe has no log, so a box says why.
+        // Something to do first: in the status line with a red dot, not in a box.
+        void Notice(string text)
+        {
+            Log(text);
+            _status.Text = text;
+            _dot.Failed = true;
+        }
+
+        // A failure: why in the log, what failed and what to do in the status line; drvsetup.exe has no log, so there why too.
         // /auto ends here, with that exit code.
         void Fail(string what, string why, string next, int exitCode = 1)
         {
             Log(what + ": " + why);
-            SetBusy(false, what + ". " + next, true);
-            bool unattended = Unattended;
+            SetBusy(false, what + ". " + next + (_installOnly ? " (" + why.Replace("\r\n", " ").Replace('\n', ' ') + ")" : ""), true);
             _autoInstall = false;   // given up: a source picked later by hand must not start it
             if (DriverService.AutoExit) Finish(exitCode);
-            else if (_installOnly && !unattended) Dark.Message(this, what + ":\n" + why + "\n\n" + next, T("드라이버 설치"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         internal void Log(string text)

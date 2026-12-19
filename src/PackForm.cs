@@ -94,6 +94,7 @@ namespace DrvInstaller
 
         readonly WbButton _showDevices = new WbButton(WbButton.Look.Segment), _showInfs = new WbButton(WbButton.Look.Segment);
         readonly Label _title = new Label { AutoSize = true };
+        Dot _dot;
         readonly Label _status = new Label { AutoSize = true, ForeColor = Dark.Muted };
         readonly WbButton _listBtn = new WbButton(WbButton.Look.Ghost) { Text = T("보기"), Arrow = true };   // fold and tick the shown lines (INF view)
         readonly ContextMenuStrip _listMenu = new ContextMenuStrip();
@@ -236,7 +237,7 @@ namespace DrvInstaller
                     DriverService.Language = code;
                     try { DriverService.SaveSettings(DriverService.SettingsFile); }
                     catch (Exception ex) { Log(T("설정을 저장하지 못했습니다(이번 실행에만 적용): ") + ex.Message); return; }
-                    Dark.Message(this, T("언어는 프로그램을 다시 실행하면 바뀝니다."), T("언어"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    Notice(T("언어는 프로그램을 다시 실행하면 바뀝니다."), false);
                 };
                 language.DropDownItems.Add(item);
                 language.DropDownOpening += delegate { item.Checked = code.Equals(DriverService.Language, StringComparison.OrdinalIgnoreCase); };
@@ -558,7 +559,7 @@ namespace DrvInstaller
             _make.MinimumSize = new Size(px(120), 0);
             _summary.Font = Wb.Ui(this, 13);
             _pcNote.Font = Wb.Ui(this, 12);
-            var dot = new Dot { Size = new Size(px(8), px(16)) };
+            var dot = _dot = new Dot { Size = new Size(px(8), px(16)) };
             var bottom = Dark.Row(8);
             bottom.ColumnStyles[4] = new ColumnStyle(SizeType.Percent, 100);
             var bottomItems = new Control[] { dot, _summary, _pcNote, _logBtn, null, formatCaption, _formatBtn, _make };
@@ -711,7 +712,7 @@ namespace DrvInstaller
             UpdateSource();
             if (!DriverService.SourceExists(src))
             {
-                Dark.Message(this, T("드라이버 폴더나 팩 파일(.zip/.7z/.wim)을 고르세요."), Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Notice(T("드라이버 폴더나 팩 파일(.zip/.7z/.wim)을 고르세요."));
                 return;
             }
             SetBusy(true, savedOnly ? T("저장한 목록 여는 중...") : T("INF 목록 읽는 중..."));
@@ -781,7 +782,7 @@ namespace DrvInstaller
         // files == null: ask for them.
         async void PickForPcs(string[] files)
         {
-            if (_rows.Count == 0) { Dark.Message(this, T("먼저 드라이버 목록을 읽으세요."), Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (_rows.Count == 0) { Notice(T("먼저 드라이버 목록을 읽으세요.")); return; }
             if (files == null)
                 using (var dlg = new OpenFileDialog
                 {
@@ -1295,13 +1296,14 @@ namespace DrvInstaller
                 if (ticked > shown) hidden = string.Format(T(" (안 보이는 것 {0:N0}개 포함)"), ticked - shown);
             }
             _summary.Text = string.Format(T("INF {0:N0}개 선택{1}"), ticked, hidden);
+            _dot.Failed = false;
             RefreshNav();
         }
 
         async void Make()
         {
             var picked = Ticked();
-            if (picked.Count == 0) { Dark.Message(this, T("드라이버를 하나 이상 체크하세요."), Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (picked.Count == 0) { Notice(T("드라이버를 하나 이상 체크하세요.")); return; }
             string ext = ((string)_format.SelectedItem).Split(' ')[0], src = _loadedSource;
             int mode = _split.SelectedIndex;
             string file;
@@ -1385,21 +1387,21 @@ namespace DrvInstaller
         bool NothingTicked(List<string> paths)
         {
             if (paths.Count > 0) return false;
-            Dark.Message(this, T("체크한 드라이버가 없습니다. 목록에 넣을 INF를 먼저 체크하세요."), Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Notice(T("체크한 드라이버가 없습니다. 목록에 넣을 INF를 먼저 체크하세요."));
             return true;
+        }
+
+        static string BadName(string name)
+        {
+            return name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 ? null : T("이름에 쓸 수 없는 글자가 있습니다: ") + "\\ / : * ? \" < > |";
         }
 
         void SaveSelection()
         {
             var paths = TickedPaths();
             if (NothingTicked(paths)) return;
-            var name = Dark.Ask(this, T("드라이버 목록 저장"), string.Format(T("체크한 INF {0}개를 저장할 이름:"), paths.Count), "");
+            var name = Dark.Ask(this, T("드라이버 목록 저장"), string.Format(T("체크한 INF {0}개를 저장할 이름:"), paths.Count), "", BadName);
             if (name == null) return;
-            if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-            {
-                Dark.Message(this, T("이름에 쓸 수 없는 글자가 있습니다: ") + name, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
             var file = Path.Combine(DriverService.SelectionFolder, name + DriverService.SelectionExt);
             if (File.Exists(file) && Dark.Message(this, string.Format(T("'{0}' 목록이 이미 있습니다. 바꿀까요?"), name), Text,
                                                   MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
@@ -1441,20 +1443,12 @@ namespace DrvInstaller
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 files = dlg.FileNames;
             }
-            if (files.Length < 2) { Dark.Message(this, T("병합할 목록을 2개 이상 고르세요 (Ctrl 또는 Shift+클릭)."), Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (files.Length < 2) { Notice(T("병합할 목록을 2개 이상 고르세요 (Ctrl 또는 Shift+클릭).")); return; }
             List<string> paths, sources;
             try { paths = DriverService.MergeSelections(files, out sources); }
             catch (Exception ex) { Log(T("드라이버 목록을 병합하지 못했습니다: ") + ex.Message); return; }
-            // INF paths are relative to the source: lists from other sources only fit if those hold the same packs.
-            if (sources.Count > 1 && Dark.Message(this, T("목록들의 소스가 다릅니다:\n") + string.Join("\n", sources) + T("\n\n첫 소스로 병합할까요?"), Text,
-                                                  MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
-            var name = Dark.Ask(this, T("드라이버 목록 병합"), string.Format(T("목록 {0}개, INF {1}개를 저장할 이름:"), files.Length, paths.Count), T("병합"));
+            var name = Dark.Ask(this, T("드라이버 목록 병합"), string.Format(T("목록 {0}개, INF {1}개를 저장할 이름:"), files.Length, paths.Count), T("병합"), BadName);
             if (name == null) return;
-            if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-            {
-                Dark.Message(this, T("이름에 쓸 수 없는 글자가 있습니다: ") + name, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
             var file = Path.Combine(DriverService.SelectionFolder, name + DriverService.SelectionExt);
             if (File.Exists(file) && Dark.Message(this, string.Format(T("'{0}' 목록이 이미 있습니다. 바꿀까요?"), name), Text,
                                                   MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
@@ -1462,6 +1456,8 @@ namespace DrvInstaller
             {
                 DriverService.SaveSelection(file, sources.Count > 0 ? sources[0] : "", paths);
                 Log(string.Format(T("드라이버 목록 병합: {0} -> INF {1}개, {2}"), string.Join(", ", files.Select(Path.GetFileName)), paths.Count, file));
+                // INF paths are relative to the source: lists from other sources only fit if those hold the same packs.
+                if (sources.Count > 1) Notice(string.Format(T("목록들의 소스가 달라 첫 소스로 병합했습니다: {0}"), sources[0]), false);
             }
             catch (Exception ex) { Log(T("드라이버 목록을 저장하지 못했습니다: ") + ex.Message); }
         }
@@ -1581,7 +1577,7 @@ namespace DrvInstaller
         async void Merge(string[] packs, string tooFew)
         {
             string outFile;
-            if (packs.Length < 2) { Dark.Message(this, tooFew, T("드라이버팩 병합"), MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (packs.Length < 2) { Notice(tooFew); return; }
             using (var dlg = new SaveFileDialog { Title = T("병합한 드라이버팩 저장"), FileName = "merged.7z", InitialDirectory = Path.GetDirectoryName(packs[0]),
                                                  Filter = T("7z (권장)|*.7z|zip|*.zip|wim|*.wim") })
             {
@@ -1590,7 +1586,7 @@ namespace DrvInstaller
             }
             if (packs.Any(p => string.Equals(Path.GetFullPath(p), Path.GetFullPath(outFile), StringComparison.OrdinalIgnoreCase)))
             {
-                Dark.Message(this, T("병합할 팩과 다른 파일 이름으로 저장하세요."), T("드라이버팩 병합"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Notice(T("병합할 팩과 다른 파일 이름으로 저장하세요."));
                 return;
             }
             SetBusy(true, T("드라이버팩 병합 중... (팩을 모두 풀어야 해서 오래 걸릴 수 있습니다)"));
@@ -1676,30 +1672,33 @@ namespace DrvInstaller
                 grid.Controls.Add(srcBox, 1, 0);
                 grid.Controls.Add(folder, 2, 0);
                 grid.Controls.Add(file, 3, 0);
-                grid.Controls.Add(new Label { Text = T("저장할 폴더:"), AutoSize = true, Anchor = AnchorStyles.Left }, 0, 1);
-                grid.Controls.Add(outBox, 1, 1);
-                grid.Controls.Add(outFolder, 2, 1);
+                Label badSrc = Dark.ErrorLabel((int)(480 * k)), badOut = Dark.ErrorLabel((int)(480 * k));
+                grid.Controls.Add(badSrc, 1, 1);
+                grid.SetColumnSpan(badSrc, 3);
+                grid.Controls.Add(new Label { Text = T("저장할 폴더:"), AutoSize = true, Anchor = AnchorStyles.Left }, 0, 2);
+                grid.Controls.Add(outBox, 1, 2);
+                grid.Controls.Add(outFolder, 2, 2);
+                grid.Controls.Add(badOut, 1, 3);
+                grid.SetColumnSpan(badOut, 3);
                 grid.Controls.Add(new Label
                 {
                     Text = T("팩 파일마다 <이름>.drvidx를 저장합니다. 이미 있는 최신 색인은 건너뛰고, SDIO 색인(indexes\\*.bin)이 있으면 그것을 바탕으로 만듭니다."),
                     AutoSize = true, MaximumSize = new Size((int)(600 * k), 0)
-                }, 0, 2);
-                grid.SetColumnSpan(grid.GetControlFromPosition(0, 2), 4);
+                }, 0, 4);
+                grid.SetColumnSpan(grid.GetControlFromPosition(0, 4), 4);
                 var buttons = Dark.ButtonBar(k, ok, cancel);
                 dlg.Controls.Add(grid);
                 dlg.Controls.Add(buttons);
                 Dark.Apply(dlg);
                 dlg.ClientSize = new Size(dlg.ClientSize.Width, grid.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height + buttons.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height);
 
-                src = outDir = null;
-                while (dlg.ShowDialog(this) == DialogResult.OK)
-                {
-                    src = srcBox.Text.Trim().Trim('"');
-                    outDir = outBox.Text.Trim().Trim('"');
-                    if (src.Length > 0 && DriverService.SourceExists(src) && outDir.Length > 0) return true;
-                    Dark.Message(dlg, T("색인할 폴더나 팩 파일, 저장할 폴더를 고르세요."), T("색인 만들기"), MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                return false;
+                Func<TextBox, string> path = b => b.Text.Trim().Trim('"');
+                Dark.Require(dlg, () => path(srcBox).Length == 0 || !DriverService.SourceExists(path(srcBox)) ? Tuple.Create(badSrc, (Control)srcBox, T("색인할 폴더나 팩 파일을 고르세요."))
+                                      : path(outBox).Length == 0 ? Tuple.Create(badOut, (Control)outBox, T("저장할 폴더를 고르세요.")) : null);
+                bool made = dlg.ShowDialog(this) == DialogResult.OK;
+                src = path(srcBox);
+                outDir = path(outBox);
+                return made;
             }
         }
 
@@ -1725,6 +1724,7 @@ namespace DrvInstaller
                 };
                 var radios = choices.Select(c => new RadioButton { Text = c.Item2, AutoSize = true, Checked = DriverService.SdioPlace == c.Item1 }).ToArray();
                 var folderBox = new TextBox { Text = DriverService.SdioIndexFolder, Anchor = AnchorStyles.Left | AnchorStyles.Right };
+                var badFolder = Dark.ErrorLabel((int)(480 * k));
                 Button browse = new Button(), ok = new Button(), cancel = new Button();
                 Setup(browse, T("폴더..."), () =>
                 {
@@ -1749,6 +1749,10 @@ namespace DrvInstaller
                         grid.Controls.Add(folderBox, 0, grid.RowCount);
                         grid.Controls.Add(browse, 1, grid.RowCount);
                         grid.RowCount++;
+                        badFolder.Margin = folderBox.Margin;
+                        grid.Controls.Add(badFolder, 0, grid.RowCount);
+                        grid.SetColumnSpan(badFolder, 2);
+                        grid.RowCount++;
                     }
                 }
                 var buttons = Dark.ButtonBar(k, ok, cancel);
@@ -1757,15 +1761,17 @@ namespace DrvInstaller
                 Dark.Apply(dlg);
                 dlg.ClientSize = new Size(dlg.ClientSize.Width, grid.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height + buttons.GetPreferredSize(new Size(dlg.ClientSize.Width, 0)).Height);
 
-                while (dlg.ShowDialog(this) == DialogResult.OK)
+                var place = DriverService.SdioIndexPlace.Auto;
+                string folder = null;
+                Dark.Require(dlg, () =>
                 {
-                    var place = choices[Array.FindIndex(radios, r => r.Checked)].Item1;
-                    string folder = folderBox.Text.Trim().Trim('"');
-                    if (place == DriverService.SdioIndexPlace.Folder && !Directory.Exists(folder))
-                    {
-                        Dark.Message(dlg, T("SDIO 색인 폴더가 없습니다: ") + folder, T("SDIO 색인 위치"), MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        continue;
-                    }
+                    place = choices[Array.FindIndex(radios, r => r.Checked)].Item1;
+                    folder = folderBox.Text.Trim().Trim('"');
+                    return place == DriverService.SdioIndexPlace.Folder && !Directory.Exists(folder)
+                        ? Tuple.Create(badFolder, (Control)folderBox, T("SDIO 색인 폴더가 없습니다: ") + folder) : null;
+                });
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
                     DriverService.SdioPlace = place;
                     DriverService.SdioIndexFolder = folder;
                     try
@@ -1778,7 +1784,6 @@ namespace DrvInstaller
                     {
                         Log(T("설정을 저장하지 못했습니다(이번 실행에만 적용): ") + ex.Message);
                     }
-                    return;
                 }
             }
         }
@@ -1790,6 +1795,14 @@ namespace DrvInstaller
             _showDevices.Enabled = !busy && _picks.Count > 0;
             UseWaitCursor = busy;
             if (busy) _status.Text = status; else UpdateStatus();
+        }
+
+        // Something to do first (a red dot) or to know: in the status line until the next change, not in a box.
+        void Notice(string text, bool problem = true)
+        {
+            Log(text);
+            _summary.Text = text;
+            _dot.Failed = problem;
         }
 
         void Log(string text)

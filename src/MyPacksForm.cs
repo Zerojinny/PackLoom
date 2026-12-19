@@ -246,7 +246,7 @@ namespace DrvInstaller
             _checkedAt.AutoSize = true;
             _checkedAt.ForeColor = Dark.Muted;
             _checkedAt.Font = Wb.Ui(this, 12);
-            var dot = new Dot { Size = new Size(px(8), px(16)) };
+            var dot = _dot = new Dot { Size = new Size(px(8), px(16)) };
             var bottom = Dark.Row(6);
             bottom.ColumnStyles[4] = new ColumnStyle(SizeType.Percent, 100);
             var bottomItems = new Control[] { dot, _summary, _checkedAt, _logBtn, null, _rebuild };
@@ -297,6 +297,7 @@ namespace DrvInstaller
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
         static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr w, string l);
 
+        Dot _dot;
         void Log(string text) { _log.AppendText(string.Format("[{0:HH:mm:ss}] {1}\r\n", DateTime.Now, text)); }
 
         // Opens or closes the log row (open: true/false; null: the other way).
@@ -331,6 +332,7 @@ namespace DrvInstaller
             _busy = busy;
             foreach (var c in new Control[] { _folderBtn, _refresh, _addRecord, _sourceBtn, _check, _rebuild }) c.Enabled = !busy;
             UseWaitCursor = busy;
+            _dot.Failed = false;
             if (busy) _summary.Text = what;
             else ShowPack();
         }
@@ -495,6 +497,7 @@ namespace DrvInstaller
             _stats[2].Value = r == null ? "–" : nGone.ToString();
             foreach (var s in _stats) s.Invalidate();
             if (_busy) return;
+            _dot.Failed = false;
             _check.Enabled = _rebuild.Enabled = _sourceBtn.Enabled = m != null;
             _summary.Text = m == null ? "" : r == null ? T("'새 버전 확인'을 누르면 비교할 소스에서 더 새 드라이버를 찾습니다.")
                           : string.Format(T("{0} 기준 · 새 버전 {1} · 같음 {2} · 없음 {3}"), r.Source, nNew, nSame, nGone);
@@ -528,7 +531,7 @@ namespace DrvInstaller
             var m = Selected();
             if (m == null) return;
             var r = ResultOf(m);
-            if (r == null) { Dark.Message(this, T("먼저 '새 버전 확인'으로 소스와 비교하세요."), Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (r == null) { _summary.Text = T("먼저 '새 버전 확인'으로 소스와 비교하세요."); _dot.Failed = true; return; }
             var set = DriverService.SetOf(m, _all);
             string how = m.Split == 1 ? T("장치 종류별") : T("원본 팩별");
             if (m.Split > 0 && Dark.Message(this, string.Format(T("이 팩은 '{0}'으로 {1}로 나눠 만든 팩 {2}개 중 하나입니다.\n한 벌을 통째로 다시 고른 뒤 같은 방식으로 나눠 만듭니다.\n\n{3}{4}"),
