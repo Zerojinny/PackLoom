@@ -1719,11 +1719,11 @@ static bool EnableShutdownPrivilege()
 }
 
 // Windows' own restart countdown (warns the signed-in user; "shutdown /a" or CancelReboot stops it).
-bool Reboot(int seconds, const wstring& message, wstring& error)
+bool Reboot(int seconds, const wstring& message, wstring& error, bool force)
 {
     EnableShutdownPrivilege();
     wstring m = message;
-    if (!InitiateSystemShutdownExW(nullptr, &m[0], (DWORD)std::max(0, seconds), TRUE, TRUE,
+    if (!InitiateSystemShutdownExW(nullptr, &m[0], (DWORD)std::max(0, seconds), force, TRUE,
                                    SHTDN_REASON_MAJOR_SOFTWARE | SHTDN_REASON_MINOR_INSTALLATION | SHTDN_REASON_FLAG_PLANNED)) {
         error = ErrText(GetLastError());
         return false;

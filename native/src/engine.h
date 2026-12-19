@@ -156,6 +156,6 @@ int Worse(int worst, int rc);   // the exit code that says more: a failure, then
 bool IsAdmin();
 wstring Q(const wstring& s);   // one quoted command-line argument
 bool IsWow64();
-bool Reboot(int seconds, const wstring& message, wstring& error);
+bool Reboot(int seconds, const wstring& message, wstring& error, bool force = true);   // force: programs with unsaved work are closed too
 bool CancelReboot();
 bool SelfTest(wstring& msg);

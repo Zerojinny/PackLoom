@@ -788,6 +788,7 @@ namespace DrvInstaller
                 sb.AppendLine(string.Format("== {0} (exit {1})", rel, rc)).AppendLine(o.TrimEnd());
                 if (rc != 0 && rc != 3010) sb.Append(SetupLogErrors(logFrom, Path.GetFileName(inf)));
                 if (rc == 0 || rc == 3010) System.Threading.Interlocked.Increment(ref InstalledInfs);
+                if (rc == 3010) RebootNeeded = true;
                 Report(progress, prefix + rel, rc == 0 || rc == 3010 ? InstallStep.Done : InstallStep.Failed, rc);
                 worst = Worse(worst, rc);
             }
@@ -1012,7 +1013,8 @@ namespace DrvInstaller
                 string.Format("/add-driver \"{0}\\*.inf\" /subdirs /install", folder.TrimEnd('\\')),
                 out output);
             if (rc == 0 || rc == 3010) System.Threading.Interlocked.Increment(ref InstalledInfs);
-            else output += Environment.NewLine + SetupLogErrors(logFrom, null);
+            if (rc == 3010) RebootNeeded = true;
+            if (rc != 0 && rc != 3010) output += Environment.NewLine + SetupLogErrors(logFrom, null);
             return rc;
         }
 
@@ -1400,6 +1402,7 @@ namespace DrvInstaller
         public static int RebootAfter = -1;
         public static bool RebootSilent;   // drvsetup.exe: when a restart is scheduled, close without the OK/Cancel box
         public static int InstalledInfs;   // pnputil adds that worked (exit 0 or 3010); callers reset it
+        public static bool RebootNeeded;   // one of them said 3010 (an exit code over many INFs tells a failure instead); off again once a restart is under way
 
         // drvsetup.exe /auto: the automatic install always ends (done, failed or cancelled) by closing the window, with a log
         // file and an exit code. Not set by the ini's AutoInstall=1: someone started that by hand, so its window stays open.

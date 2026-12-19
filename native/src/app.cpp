@@ -216,6 +216,7 @@ struct App {
     wstring previewed;          // the source the list shows
     bool busy = false;
     bool autoPending = false;   // /auto or AutoInstall: install right after the first preview
+    bool rebootNeeded = false;  // an installed driver said so; off again once a restart is under way
     bool statusFailed = false;  // the status line tells a failure
     bool filling = false;       // ticks being set by code, not by the user
     wstring logFile;            // /auto: the log also goes here, line by line
@@ -552,6 +553,7 @@ static void ShowStep(const StepNote& s)
     size_t now = std::min(g.steps.size(), ended + 1), unpacked = 0;
     // Packs are extracted while others install: the status line goes by the install, and by the extracting only when that is all there is.
     if (s.step == StepExtracting) g.unpacked.insert(s.inf);
+    if (s.step == StepDone && s.rc == 3010) g.rebootNeeded = true;
     bool extracting = false, installing = false;
     for (auto& k : g.steps) {
         extracting |= k.second == StepExtracting;
@@ -654,6 +656,7 @@ static void Installed(InstallJob* job)
         wstring err;
         if (Reboot(g.settings.rebootAfter, T(L"drvinst: 드라이버 설치 후 재부팅"), err)) {
             AppendLog(Fmt(T(L"  → %d초 뒤 재부팅합니다."), g.settings.rebootAfter));
+            g.rebootNeeded = false;   // the box below asks; 마침 need not again
             if (g.settings.autoExit) { Finish(rc); return; }
             if (g.settings.rebootSilent) { DestroyWindow(g.wnd); return; }
             if (Ask(Fmt(T(L"설치 결과: %s\n\n%d초 뒤 재부팅합니다. 재부팅하지 않으려면 '재부팅 취소'를 누르세요."), (result + outcome).c_str(), g.settings.rebootAfter),
@@ -663,6 +666,7 @@ static void Installed(InstallJob* job)
                     AppendLog(T(L"  → 재부팅 취소 실패 (이미 시작됨?)"));
                     MessageBoxW(g.wnd, T(L"재부팅을 취소하지 못했습니다. 이미 시작됐을 수 있으니 열려 있는 작업을 바로 저장하세요."), L"PackLoom", MB_ICONWARNING);
                 }
+                StartPreview();   // as drvsetup.exe: show what changed, and 마침 when nothing is left
             }
             return;
         }
@@ -672,6 +676,21 @@ static void Installed(InstallJob* job)
     if (g.settings.autoExit) { Finish(rc); return; }
     g.installResult = line;   // the preview rewrites the status line
     StartPreview();   // show what changed
+}
+
+// 마침: when an installed driver needs a restart, the user picks: restart now, or just close.
+static void CloseOrReboot()
+{
+    wstring err;
+    if (g.rebootNeeded
+        && Ask(T(L"설치한 드라이버를 적용하려면 재부팅해야 합니다. 지금 재부팅할까요?\n\n재부팅하려면 열려 있는 작업을 먼저 저장하세요."),
+               MB_YESNO | MB_ICONQUESTION, T(L"지금 재부팅"), T(L"그냥 종료")) == IDYES
+        && !Reboot(0, T(L"drvinst: 드라이버 설치 후 재부팅"), err, false)) {
+        AppendLog(err);
+        Status(T(L"재부팅하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요."), true);
+        return;
+    }
+    DestroyWindow(g.wnd);
 }
 
 static void BrowseFolder()
@@ -809,7 +828,7 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         case IDC_FILE: BrowseFile(); return 0;
         case IDC_PREVIEW: StartPreview(); return 0;
         case IDOK: if (GetFocus() == g.source) StartPreview(); return 0;   // Enter (IsDialogMessage); not from the list, which would drop the ticks
-        case IDC_INSTALL: if (NothingLeft()) DestroyWindow(wnd); else StartInstall(false); return 0;
+        case IDC_INSTALL: if (NothingLeft()) CloseOrReboot(); else StartInstall(false); return 0;
         case IDC_SOURCE: if (HIWORD(wp) == EN_CHANGE) UpdateInstallButton(); return 0;
         }
         break;

@@ -359,7 +359,7 @@ namespace DrvInstaller
             _all.AutoSize = true;
             _all.Font = Wb.Ui(this, 12);
             Setup(_preview, T("드라이버 찾기"), Preview);   // drvsetup.exe has no such button: it finds them after every scan
-            Setup(_install, T("설치"), () => { if (NothingLeft()) Close(); else Install(); });
+            Setup(_install, T("설치"), () => { if (NothingLeft()) CloseOrReboot(); else Install(); });
             _all.CheckedChanged += delegate { UpdateInstallButton(); };
             _install.MinimumSize = new Size(px(110), 0);
             Setup(_elevate, T("관리자로 다시 실행"), Elevate);
@@ -742,6 +742,7 @@ namespace DrvInstaller
             int rc = DriverService.Reboot(_rebootAfter, out o);
             if (rc != 0) { Log(T("재부팅을 예약하지 못했습니다: ") + o.Trim()); return false; }   // the caller's result says so
             Log(string.Format(T("  → {0}초 뒤 재부팅합니다."), _rebootAfter));
+            DriverService.RebootNeeded = false;   // the box below asks; 마침 need not again
             if (DriverService.AutoExit) return true;   // the caller closes the window
             if (DriverService.RebootSilent) { Close(); return true; }   // ini RebootSilent=1: no box, Windows' countdown goes on
             if (Dark.Message(this, string.Format(T("설치 결과: {0}\n\n{1}초 뒤 재부팅합니다. 재부팅하지 않으려면 '재부팅 취소'를 누르세요."), result, _rebootAfter),
@@ -1263,6 +1264,24 @@ namespace DrvInstaller
         {
             return _installOnly && _previewedSource != null && !_all.Checked && _ticked.Count == 0
                    && !_choices.Values.Any(c => c.Install && !_seen.Contains(TriedKey(c)));
+        }
+
+        // 마침: when an installed driver needs a restart, the user picks: restart now, or just close.
+        void CloseOrReboot()
+        {
+            if (DriverService.RebootNeeded
+                && Dark.Message(this, T("설치한 드라이버를 적용하려면 재부팅해야 합니다. 지금 재부팅할까요?\n\n재부팅하려면 열려 있는 작업을 먼저 저장하세요."),
+                                T("드라이버 설치"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, yes: T("지금 재부팅"), no: T("그냥 종료")) == DialogResult.Yes)
+            {
+                string o;
+                if (DriverService.Reboot(0, out o) != 0)
+                {
+                    Log(o.Trim());
+                    Notice(T("재부팅하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요."));
+                    return;
+                }
+            }
+            Close();
         }
 
         void UpdateInstallButton()

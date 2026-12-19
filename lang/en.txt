@@ -341,6 +341,14 @@
 # ---- Restart
 <재부팅을 예약하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요.
 >Unable to schedule the restart. Restart Windows yourself to finish applying the drivers.
+<설치한 드라이버를 적용하려면 재부팅해야 합니다. 지금 재부팅할까요?\n\n재부팅하려면 열려 있는 작업을 먼저 저장하세요.
+>A restart is needed to apply the installed drivers. Restart now?\n\nSave your open work before you restart.
+<지금 재부팅
+>Restart now
+<그냥 종료
+>Just close
+<재부팅하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요.
+>Couldn't restart. Restart Windows yourself to finish applying the drivers.
 <재부팅을 예약하지 못했습니다:
 >Unable to schedule the restart:
 <→ {0}초 뒤 재부팅합니다.
