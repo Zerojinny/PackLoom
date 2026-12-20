@@ -291,3 +291,16 @@ bin\                   산출물 (git 제외)
 ## 주의
 - `install`은 시스템을 변경하며 관리자 권한이 필요하다. 비관리자로 실행하면 거부하고 안내한다.
 - 드라이버팩(데이터)은 본 도구에 포함하지 않는다 — 사용자가 지참. (팩 배포는 별도 라이선스 사안)
+
+## 라이선스
+Copyright (C) 2026 Zerojinny
+
+PackLoom은 자유 소프트웨어다. GNU GPL 버전 3 또는 (원하면) 그 이후 버전의 조건으로 쓰고, 고치고, 다시 배포할 수 있다. 전문은 [LICENSE](LICENSE).
+고친 프로그램을 배포할 때는 그 소스도 같은 조건으로 공개해야 한다. 아무 보증도 하지 않는다.
+
+함께 쓴 다른 프로젝트:
+- **[Snappy Driver Installer Origin](https://www.glenn.delahoy.com/snappy-driver-installer-origin/)** (GPL 3 또는 이후 버전): 드라이버 점수·정렬·설치 판단과 색인(`indexes\*.bin`) 형식을 그 소스를 보고 같은 동작으로 만들었다.
+- **[7-Zip](https://www.7-zip.org/)** (Copyright (C) Igor Pavlov, GNU LGPL, 일부 코드는 unRAR 제한과 BSD): 고치지 않은 7z.exe·7z.dll을 exe에 넣고 별도 프로그램으로 실행한다. 조건은 [third_party/7zip/License.txt](third_party/7zip/License.txt)(x86은 [third_party/7zip-x86/License.txt](third_party/7zip-x86/License.txt)).
+- **[zlib](https://zlib.net/)의 puff** (Copyright (C) Mark Adler, zlib 라이선스): drvsetupxp의 gzip 풀기가 이것을 고친 것이다. 조건은 `native/src/engine.cpp`에 있다.
+
+드라이버 파일은 이 라이선스의 대상이 아니다. 저작권은 각 제조사에 있으니, 만든 팩을 남에게 배포하기 전에 제조사의 조건을 확인한다.
