@@ -86,6 +86,9 @@ namespace DrvInstaller
         static T With<T>(string file, int flags, Func<IntPtr, T> work)
         {
             IntPtr wim;
+            if (File.Exists(file) && (flags & OpenWriteAccess) != 0)
+                try { File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite).Dispose(); }
+                catch (IOException) { throw new IOException(file + Lang.T(": 다른 프로그램이 이 WIM을 읽고 있어 쓸 수 없습니다. 목록 읽기 같은 작업이 끝난 뒤 다시 하세요.")); }   // 7-Zip reading it blocks writers; wimlib would only say "Failed to open a file"
             if (File.Exists(file)) Check(wimlib_open_wim(file, flags, out wim), file);
             else
             {
