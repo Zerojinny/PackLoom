@@ -14,9 +14,10 @@ rem The license the windows show (Dark.About), with 7-Zip's License.txt above.
 set WINICON=%WINICON% /resource:LICENSE,LICENSE
 rem English texts of the windows (src\Lang.cs); Korean is in the code itself.
 set LANGRES=/resource:lang\en.txt,en.txt
-if not exist bin mkdir bin
+if not exist bin\dev mkdir bin\dev
 
-"%CSC%" /nologo /codepage:65001 /target:exe /platform:x64 /out:bin\drvinst.exe %ICON% %REFS% %SEVENZIP% %LANGRES% ^
+rem For development (selftest, list): in bin\dev, apart from the programs to hand out.
+"%CSC%" /nologo /codepage:65001 /target:exe /platform:x64 /out:bin\dev\drvinst.exe %ICON% %REFS% %SEVENZIP% %LANGRES% ^
   src\Lang.cs src\DriverService.cs src\DriverPack.cs src\MyPacks.cs src\Program.cs
 if errorlevel 1 (echo BUILD FAILED: drvinst.exe & exit /b 1)
 
@@ -36,6 +37,6 @@ if errorlevel 1 (echo BUILD FAILED: drvsetup.exe & exit /b 1)
 if errorlevel 1 (echo BUILD FAILED: drvcollect.exe & exit /b 1)
 
 rem Server GC for the three that read packs (see src\app.config); drvcollect only scans this PC.
-for %%e in (drvinst driverpack_creator drvsetup) do copy /y src\app.config bin\%%e.exe.config >nul
+for %%e in (dev\drvinst driverpack_creator drvsetup) do copy /y src\app.config bin\%%e.exe.config >nul
 
-echo BUILD OK: bin\drvinst.exe, bin\driverpack_creator.exe, bin\drvsetup.exe, bin\drvcollect.exe (+ .exe.config)
+echo BUILD OK: bin\driverpack_creator.exe, bin\drvsetup.exe, bin\drvcollect.exe, bin\dev\drvinst.exe (+ .exe.config)

@@ -22,7 +22,7 @@ Pack building, merging, device lists and indexing stay in the C# tools.
 - Install: on Vista+, `DiInstallDriver`, the same as `pnputil /add-driver /install`. On XP, `SetupCopyOEMInf` and then
   `UpdateDriverForPlugAndPlayDevices` for each hardware ID the INF was chosen for.
 - Failure details come from `setupapi.dev.log` on Vista+ only. XP's `setupapi.log` is not read.
-- SDIO `indexes\*.bin` are not read. Index those packs with `drvinst index`, or let 7-Zip read them.
+- SDIO `indexes\*.bin` are not read. Index those packs with driverpack_creator (도구 ▾ → 색인 만들기...) or `drvinst index`, or let 7-Zip read them.
 - 7-Zip is built in, as in the C# tools: x86 7-Zip 26.06 (`third_party\7zip-x86`) in the x86 build, and the C# tools'
   x64 7-Zip (`third_party\7zip`) in the x64 build. Both run on XP. 7-Zip is searched in this order: `7z.exe` beside the exe,
   an installed 7-Zip, PATH, then the built-in one. The built-in one is written to a new `%TEMP%\drvinst_7z_*` folder

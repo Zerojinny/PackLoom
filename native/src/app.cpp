@@ -101,7 +101,7 @@ static void Usage()
     Out(L"  drvsetupxp install [/reboot:N] <source>   install them (administrator)");
     Out(L"  drvsetupxp selftest");
     Out(L"  <source> = a folder (loose INFs and every .zip/.7z/.wim in it) or one pack (.wim:N = image N)");
-    Out(L"  packs are read from indexes\\<pack>.drvidx when fresh (drvinst index), else with 7-Zip:");
+    Out(L"  packs are read from indexes\\<pack>.drvidx when fresh (driverpack_creator makes them), else with 7-Zip:");
     Out(L"  7z.exe beside this exe, installed, on PATH, or else the one built in (written to %TEMP% while running)");
     Out(L"  /index:<dir> also looks for indexes there. Window options: /auto /reboot:N /rebootsilent");
     Out(L"  /auto: install without questions, then always close (done or failed); log in logs\\ beside the exe, else %TEMP%");

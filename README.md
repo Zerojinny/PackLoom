@@ -19,14 +19,14 @@ PackLoom은 이 프로젝트의 이름이다. 실행 파일 이름(drvinst.exe, 
 ```
 build.cmd
 ```
-→ `bin\drvinst.exe`(CLI), `bin\driverpack_creator.exe`(GUI), `bin\drvsetup.exe`(설치 전용 GUI), `bin\drvcollect.exe`(장치 목록 수집) 생성. PowerShell에서는 `cmd /c .\build.cmd`.
+→ 배포할 프로그램 `bin\driverpack_creator.exe`(GUI), `bin\drvsetup.exe`(설치 전용 GUI), `bin\drvcollect.exe`(장치 목록 수집)와 개발용 `bin\dev\drvinst.exe`(CLI) 생성. XP용 `drvsetupxp.exe`는 `native\build.cmd`. PowerShell에서는 `cmd /c .\build.cmd`.
 (Git Bash의 `cmd //c build.cmd`는 동작하지 않는다.)
 
 ## GUI (`driverpack_creator.exe`)
 - 첫 창은 **드라이버팩 만들기**이고, 위에 **PC ▾**(이 PC 장치 목록 저장, PC 목록으로 고르기, 장치 목록 관리), **고른 INF ▾**(.drvsel), **도구 ▾**(내 팩 관리, 드라이버팩·폴더 합치기, 색인 만들기, SDIO 색인 위치)와 **드라이버 설치...** 단추가 있다. **드라이버 설치...**는 아래의 설치 창을 따로 연다(`/install` 인수면 시작하자마자 연다; 설치 창의 관리자로 다시 실행이 이것을 쓴다).
-- 설정은 exe 옆 `driverpack_creator.ini`에 따로 둔다(키는 drvinst.ini와 같음; drvinst.exe·drvsetup.exe와 공유하지 않음). 아래에서 drvinst.ini라고 한 곳은 이 GUI에서는 driverpack_creator.ini다.
+- 설정은 exe 옆 `driverpack_creator.ini`에 따로 둔다(키는 drvinst.ini와 같음; drvinst.exe·drvsetup.exe와 공유하지 않음). 아래에서 drvinst.ini라고 한 곳은 이 GUI에서는 driverpack_creator.ini, drvsetup.exe에서는 drvsetup.ini(없고 drvinst.ini가 있으면 그것)다.
 - **설치 전용 `drvsetup.exe`**: 작은 창에 소스, **설치할 장치** 목록, 상태, 전체 추출·설치만 있다(**드라이버 찾기** 단추 없음). 왼쪽 장치 종류 목록, 오른쪽 상세·로그, 찾기, **도구 ▾**(색인, SDIO 색인 위치, 드라이버팩, 장치 목록)는 없다.
-  설치만 할 PC에 이것만 가져가면 된다(7-Zip 내장이라 따로 설치할 것 없음, 설정은 옆의 drvinst.ini를 같이 읽음). 실행 인수로 소스를 줘도 된다.
+  설치만 할 PC에 이것만 가져가면 된다(7-Zip 내장이라 따로 설치할 것 없음, 설정은 옆의 drvsetup.ini, 없으면 drvinst.ini). 실행 인수로 소스를 줘도 된다.
   장치를 검색할 때마다(시작할 때, 설치 뒤) 소스(실행 인수, 없으면 마지막 소스, 그것도 없으면 exe 옆 `drivers` 폴더)로 **드라이버를 자동으로 찾아** 설치할 드라이버를 체크해 보여 준다(설치는 직접 누름). 소스가 없으면 상태 줄에 설정에서 고르라고 안내한다.
   `/auto`는 묻지 않고 설치한 뒤 성공·실패와 관계없이 로그 파일(`logs\`)과 종료 코드를 남기고 닫힌다. ini의 `AutoInstall=1`은 자동으로 설치하지만 창은 남긴다(drvsetupxp.exe도 같음, manual.ko.md 5장).
   시작할 때 관리자 권한을 요청한다(UAC, `src\drvsetup.manifest`). 관리자 창에는 일반 탐색기에서 끌어다 놓기가 안 되고(Windows 제한),
@@ -45,24 +45,30 @@ build.cmd
   드라이버를 고르지 못한 장치는 체크할 수 없다. 체크한 장치는 **설치할 장치**에 늘 남는다(보이지 않는 설치 방지).
 - **풀 폴더**(소스 아래 줄): 팩(.zip/.7z/.wim)의 드라이버를 설치하려고 풀어놓을 폴더. 비우면 `C:\drivers`. 그 안에 풀 때마다 `<장치 이름들>_<날짜_시각>` 폴더를 만든다(이름은 40자까지, 나머지는 `+N`; 전체 추출은 팩 이름).
   기본은 설치 후에도 **남겨 둔다**(다시 쓰거나 확인용). **설치 후 삭제**를 체크하면 지운다. 설치가 끝나면 결과를 상태 줄에 보여 준다(알림창 없음). 남긴 폴더는 driverpack_creator의 로그에 적힌다.
-  없는 폴더는 만들고, 값은 drvinst.ini의 `ExtractFolder`, `DeleteExtracted`(0/1)에 저장된다(CLI `drvinst install`도 같은 값을 쓴다).
+  없는 폴더는 만들고, 값은 ini의 `ExtractFolder`, `DeleteExtracted`(0/1)에 저장된다(CLI `drvinst install`도 같은 값을 쓴다).
 - **설치**: 마지막으로 드라이버를 찾은 소스의 체크한 장치만 설치한다(소스를 바꿨으면 먼저 드라이버를 다시 찾는다). 끝나면 장치를 다시 검색한다.
   "전체 추출"을 체크하면 체크와 상관없이 CLI의 `/all`처럼 전체를 넣는다.
 - 관리자가 아니면 장치 검색·드라이버 찾기만 되고 설치 버튼은 꺼진다. "관리자로 다시 실행"이 소스 경로를 넘겨 다시 띄운다.
 - 화면 자동 점검: `powershell -ExecutionPolicy Bypass -File tools\gui-smoke.ps1 -Source <팩> -Shot out.png`
   (버튼 하나를 눌러 화면을 캡처한다. `-Button "장치 다시 검색"`, .7z 미리보기는 `-Wait 15`. 파일은 BOM 있는 UTF-8로 유지할 것)
 
-## 사용법 (CLI)
+## 사용법 (CLI, 개발용)
+`bin\dev\drvinst.exe`는 자체 시험과 결과 비교에 쓰는 개발용 도구다. 사용자에게는 배포하지 않고 설명서(manual.ko.md)에도 싣지 않는다.
+무인 설치는 `drvsetup.exe /auto`, 장치 목록 수집은 `drvcollect.exe`를 쓴다. 설정은 옆의 drvinst.ini, 없으면 drvsetup.ini를 읽는다.
 ```
 drvinst scan [/problem]                        현재 PnP 장치와 하드웨어 ID 열거 (/problem = 드라이버 없음/오류만). 읽기 전용.
 drvinst list <folder|.zip|.7z|.wim[:N]>                 장치별로 고른 INF와 설치(+)/유지(-) 이유 표시(설치 안 함). 관리자 불필요.
 drvinst install [/all] <folder|.zip|.7z|.wim[:N]>       장치마다 최적 INF 하나를, 지금보다 나을 때만 설치. 관리자 권한 필요.
 drvinst index <folder|.zip|.7z|.wim> [<outdir>]         팩마다 INF 색인(.drvidx) 저장, 낡은 것만 다시 만듦. 기본 <소스>\indexes.
+drvinst inventory <소스> [/csv <파일>]          소스의 모든 드라이버를 장치 종류별로 나열.
+drvinst mergepacks <결과 파일> <팩|폴더> ...    드라이버팩·폴더 병합 (.7z/.zip/.wim).
+drvinst collect [<파일|폴더>]                  이 PC 장치 목록 저장.
 drvinst selftest                               INF 매처(섹션 장식 포함) + 장치당 선택 + 미리보기 + zip/wim 선별 추출 자체 점검(관리자·하드웨어 불필요). 0=통과.
 ```
 종료 코드: 0 성공(맞는 드라이버가 없어 할 일이 없을 때 포함), 2 오류, 그 외는 pnputil 종료 코드(3010 = 재부팅 필요).
 `install`(기본)은 **장치마다 최적 INF 하나**를 골라, 지금 드라이버보다 나은 것만
 `pnputil /add-driver "<x.inf>" /install`로 하나씩 설치한다. 압축이면 고른 INF의 폴더만 임시 폴더에 풀고 끝나면 지운다.
+`/reboot:N`(`install`)은 설치 후 N초 뒤 재부팅, `/index:<폴더>`(`list`, `install`)는 다른 곳에 둔 색인도 찾는다. 인자 없이 실행하면 ini의 `AutoInstall=1`일 때 `Source`를 설치한다.
 `/all`은 고르지 않고 전체를 풀어 `pnputil /add-driver "<folder>\*.inf" /subdirs /install`(Windows가 매칭)을 호출한다.
 
 **장치당 최적 INF** (SDIO 기본 동작을 그대로 따름, `matcher.cpp`/`enum.cpp`/`manager.cpp` 기준):
@@ -267,7 +273,7 @@ src\MyPacks.cs         내 팩 기록(drvpack.txt) 쓰기·읽기, 소스와 비
 src\MyPacksForm.cs     GUI 내 팩 관리 창
 tools\gui-smoke.ps1    GUI 화면 자동 점검 스크립트
 build.cmd              csc 빌드 스크립트 (CLI + GUI)
-src\app.config         서버 GC 설정. build.cmd가 drvinst·driverpack_creator·drvsetup 옆에 <exe>.exe.config로 복사
+src\app.config         서버 GC 설정. build.cmd가 dev\drvinst·driverpack_creator·drvsetup 옆에 <exe>.exe.config로 복사
 bin\                   산출물 (git 제외)
 ```
 

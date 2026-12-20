@@ -1,10 +1,10 @@
 # PackLoom 사용 설명서
 
-PackLoom은 이 프로그램 묶음의 이름입니다. 실행 파일 이름(drvinst.exe, driverpack_creator.exe, drvsetup.exe, drvcollect.exe)은 그대로입니다.
+PackLoom은 이 프로그램 묶음의 이름입니다. 실행 파일 이름은 driverpack_creator.exe, drvsetup.exe, drvsetupxp.exe, drvcollect.exe입니다.
 
-drvinst는 드라이버 폴더나 드라이버 팩(.zip/.7z/.wim)에서 **이 PC 하드웨어에 맞는 드라이버만** 골라 설치하는 도구입니다.
+드라이버 폴더나 드라이버 팩(.zip/.7z/.wim)에서 **이 PC 하드웨어에 맞는 드라이버만** 골라 설치하고, 필요한 드라이버만 모아 나만의 드라이버팩을 만드는 도구입니다.
 장치마다 가장 알맞은 드라이버 하나를 고르고, 지금 드라이버보다 나을 때만 설치합니다(SDIO와 같은 기준).
-단, **디스크 드라이버는 자동으로 고르지 않습니다.** 디스크는 Windows 기본 드라이버로 동작하고, 팩에 든 것은 쓰기 차단 같은 필터 드라이버라서 잘못 설치하면 Windows가 시작되지 않을 수 있습니다. 필요하면 설치 창에서 직접 체크하세요. **전체 추출**(`/all`)은 이 기준 없이 소스의 INF를 모두 넣으니 주의하세요.
+단, **디스크 드라이버는 자동으로 고르지 않습니다.** 디스크는 Windows 기본 드라이버로 동작하고, 팩에 든 것은 쓰기 차단 같은 필터 드라이버라서 잘못 설치하면 Windows가 시작되지 않을 수 있습니다. 필요하면 설치 창에서 직접 체크하세요. **전체 추출**은 이 기준 없이 소스의 INF를 모두 넣으니 주의하세요.
 
 ## 1. 프로그램 구성
 
@@ -12,19 +12,18 @@ drvinst는 드라이버 폴더나 드라이버 팩(.zip/.7z/.wim)에서 **이 PC
 |---|---|---|
 | `drvsetup.exe` | 설치 전용 작은 창. 설치할 PC에 이것만 가져가면 됩니다. | 시작할 때 요청 |
 | `driverpack_creator.exe` | 전체 기능 창: 드라이버팩 만들기(첫 창), 설치(**드라이버 설치...** 단추), 색인, 장치 목록 관리 | 설치할 때만 필요 |
-| `drvinst.exe` | 명령줄 도구. 스크립트, 원격 배포, 무인 설치용 | 설치할 때만 필요 |
 | `drvcollect.exe` | 각 PC의 장치 목록을 모아 FTP나 공유 폴더에 올림 | 필요 없음 |
-| `drvsetupxp.exe` | Windows XP·7용 C++ 설치 프로그램. 설치 기능만 있음 (12장) | 시작할 때 요청 (Vista 이상) |
+| `drvsetupxp.exe` | Windows XP·7용 C++ 설치 프로그램. 설치 기능만 있음 (11장) | 시작할 때 요청 (Vista 이상) |
 
 각 exe는 혼자 동작합니다. 서로를 부르지 않으므로 필요한 것만 복사하면 됩니다.
-drvsetup.exe, driverpack_creator.exe, drvinst.exe는 옆에 있는 `<exe 이름>.exe.config`도 함께 복사하세요.
+drvsetup.exe, driverpack_creator.exe는 옆에 있는 `<exe 이름>.exe.config`도 함께 복사하세요.
 없어도 동작하지만, 큰 소스(SDIO 전체)의 목록을 읽는 속도가 약 2배 느려집니다.
 
 ## 2. 준비
 
 - Windows 10 또는 11. 필요한 .NET Framework 4.8은 Windows에 이미 들어 있습니다.
-  XP나 Windows 7에서는 `drvsetupxp.exe`를 쓰세요(12장).
-- 7-Zip은 설치하지 않아도 됩니다. `drvinst.exe`, `driverpack_creator.exe`, `drvsetup.exe` 안에 7-Zip(7z.exe, 7z.dll)이 들어 있어, `.7z`와 `.wim` 팩도 바로 읽습니다. 설치된 7-Zip이 있으면 그것을 먼저 씁니다.
+  XP나 Windows 7에서는 `drvsetupxp.exe`를 쓰세요(11장).
+- 7-Zip은 설치하지 않아도 됩니다. `driverpack_creator.exe`, `drvsetup.exe`, `drvsetupxp.exe` 안에 7-Zip(7z.exe, 7z.dll)이 들어 있어, `.7z`와 `.wim` 팩도 바로 읽습니다. 설치된 7-Zip이 있으면 그것을 먼저 씁니다.
 - 드라이버(SDIO 팩, 제조사 드라이버 폴더 등)는 직접 준비합니다. 이 도구에는 드라이버가 들어 있지 않습니다.
 
 ## 3. 빠른 시작: 이 PC에 드라이버 설치
@@ -85,10 +84,10 @@ driverpack_creator.exe는 드라이버팩 만들기 창으로 시작하고, 위 
 
 ## 5. 무인 설치와 자동 재부팅
 
-drvsetup.exe와 drvinst.exe는 묻지 않고 설치한 뒤 정한 시간 뒤에 재부팅할 수 있습니다.
+drvsetup.exe는 묻지 않고 설치한 뒤 정한 시간 뒤에 재부팅할 수 있습니다.
 **재부팅은 드라이버가 하나라도 설치됐을 때만** 하고, 설치할 게 없었거나 모두 실패하면 하지 않습니다.
 
-exe 옆 `drvsetup.ini` 또는 `drvinst.ini`에 적습니다.
+exe 옆 `drvsetup.ini`에 적습니다(9장).
 
 ```ini
 Source=SDIO\drivers
@@ -101,8 +100,6 @@ RebootAfter=60
 | `drvsetup.exe` (위 ini) | 장치 검색 → 드라이버 찾기 → 10초 대기(**취소** 가능) → 체크된 장치 설치 → 60초 뒤 재부팅. 결과 창의 **취소**로 재부팅을 멈춥니다. |
 | `drvsetup.exe /auto D:\SDIO\drivers` | 무인 배포용. 묻지 않고 설치하고, **성공하든 실패하든** 로그 파일과 종료 코드를 남긴 뒤 창을 닫습니다(아래). |
 | `drvsetup.exe /auto /reboot:30 D:\SDIO\drivers` | 위와 같고, 드라이버를 설치했으면 30초 뒤 재부팅을 예약하고 닫습니다. 명령줄이 ini보다 우선합니다. |
-| `drvinst.exe` (인자 없이, 위 ini) | `drvinst install <Source>`와 같고, 끝나면 60초 뒤 재부팅합니다. |
-| `drvinst install /reboot:60 D:\SDIO\drivers` | 설치 후 60초 뒤 재부팅합니다. |
 
 - drvsetup.exe의 자동 설치는 설치 전에 "N초 뒤 설치합니다" 창을 띄웁니다. **취소**를 누르면 설치하지 않고 창에 남아(`/auto`면 닫힘),
   체크를 고친 뒤 직접 **설치**할 수 있습니다. **지금 설치**는 기다리지 않습니다.
@@ -150,7 +147,7 @@ PowerShell에서는 `$p = Start-Process drvsetup.exe -ArgumentList '/auto','D:\S
 ```
 drvcollect \\서버\공유\drvlists
 drvcollect ftp://서버/drvlists/ /user:<계정> /password:<암호>
-drvinst collect D:\drvlists
+drvcollect D:\drvlists
 ```
 
 `drvcollect.ini`를 exe 옆에 두면 인자 없이 실행할 수 있습니다: `Target=`, `User=`, `Password=`.
@@ -175,7 +172,7 @@ drvinst collect D:\drvlists
 `.7z`는 SDIO와 같은 방식으로 압축해서 가장 작습니다. `.zip`은 빠르지만 몇 배 커질 수 있습니다.
 
 - **목록 병합**: 장치 목록이 많으면 **PC ▾ → 장치 목록 관리...**의 **합쳐 저장**으로 합치세요. 같은 모델·같은 Windows끼리 한 파일로 합쳐 `merged` 폴더에 씁니다.
-- **팩 합치기**: **도구 ▾ → 드라이버팩 합치기...**에서 팩 2개 이상과 저장할 파일을 고릅니다(명령줄: `drvinst mergepacks <결과.7z> <팩> <팩>...`).
+- **팩 합치기**: **도구 ▾ → 드라이버팩 합치기...**에서 팩 2개 이상과 저장할 파일을 고릅니다.
   드라이버 폴더(INF가 있는 폴더) 단위로 합쳐, 내용이 같은 폴더는 한 번만 담고 경로는 같은데 내용이 다르면 `<폴더>~2`로 둘 다 남깁니다.
   **도구 ▾ → 드라이버 폴더 합치기...**는 드라이버 폴더 여러 개를 골라(Ctrl 또는 Shift+클릭) 같은 방식으로 팩 하나로 만듭니다.
   명령줄에서는 팩과 폴더를 섞어 줄 수 있습니다. 폴더 안의 팩 파일(.7z/.zip/.wim)은 넣지 않으니, 팩은 팩으로 따로 고르세요.
@@ -258,52 +255,26 @@ drvinst collect D:\drvlists
 큰 팩은 읽는 데 시간이 걸립니다. 색인이 있으면 팩을 열지 않고 목록을 읽습니다.
 
 - **SDIO 색인**: SDIO의 `indexes\*.bin`을 자동으로 씁니다. 다른 곳에 있으면 **도구 ▾ → SDIO 색인 위치...**에서 정합니다.
-- **자체 색인**: **도구 ▾ → 색인 만들기...** 또는 `drvinst index <소스>`. 팩마다 `.drvidx`를 만들며 기본 위치는 `<소스>\indexes`입니다.
+- **자체 색인**: **도구 ▾ → 색인 만들기...**. 팩마다 `.drvidx`를 만들며 기본 위치는 `<소스>\indexes`입니다.
   팩 크기가 바뀐 것만 다시 만듭니다. 수정 시각은 보지 않으므로, 팩과 `indexes` 폴더를 다른 PC나 USB로 복사해도 색인을 그대로 씁니다.
 - 색인이 없는 팩도 한 번 읽으면 `%LOCALAPPDATA%\drvinst\indexes`에 자동으로 저장돼 다음부터 빨라집니다.
 - 드라이버팩 창의 **불러오기**로 읽은 소스는 같은 폴더에 `source_<해시>.txt`(소스 파일들의 이름·크기 해시)가 남아,
   다음 실행 때 소스가 그대로면 이 색인들로 목록을 엽니다.
 
-## 9. 명령줄 (drvinst.exe)
+## 9. 설정 파일
 
-```
-drvinst scan [/problem]                         장치와 하드웨어 ID 보기 (/problem = 문제 장치만)
-drvinst list <소스>                             장치마다 고를 드라이버와 이유 (설치 안 함)
-drvinst install [/all] [/reboot:N] <소스>       맞는 드라이버 설치 (관리자)
-drvinst inventory <소스> [/csv <파일>]          소스의 모든 드라이버를 장치 종류별로 나열
-drvinst index <소스> [<저장 폴더>]              팩마다 색인 만들기
-drvinst mergepacks <결과 파일> <팩|폴더> ...    드라이버팩·폴더 병합 (.7z/.zip/.wim)
-drvinst collect [<파일|폴더>]                   이 PC 장치 목록 저장
-drvinst selftest                                자체 점검 (0 = 통과)
-```
-
-- `<소스>`: 폴더, `.zip`, `.7z`, `.wim`, `.wim:N`
-- `/all`: 고르지 않고 소스 전체를 넣습니다.
-- `/index:<폴더>`: 다른 곳에 둔 색인도 찾습니다(`list`, `install`).
-
-**종료 코드**
-
-| 코드 | 뜻 |
-|---|---|
-| 0 | 성공. 설치할 드라이버가 없었던 경우도 포함 |
-| 3010 | 성공, 재부팅 필요 |
-| 2 | 오류(관리자 아님, 소스 없음 등) |
-| 그 밖 | pnputil 종료 코드(일부 실패) |
-
-## 10. 설정 파일
-
-exe 옆의 `drvinst.ini` 또는 `drvsetup.ini`를 읽습니다. drvsetup.exe는 `drvsetup.ini`를 먼저 찾고, drvinst.exe는 `drvinst.ini`를 먼저 찾습니다.
-둘 다 없으면 처음 설정을 저장할 때 `drvinst.ini`가 생깁니다.
-driverpack_creator.exe는 따로 `driverpack_creator.ini`만 씁니다(키는 같음). 그래서 이 창에서 바꾼 SDIO 색인 위치 등은 drvinst.exe·drvsetup.exe에 옮겨지지 않습니다.
+drvsetup.exe와 drvsetupxp.exe는 exe 옆의 `drvsetup.ini`를 읽습니다. 없으면 drvsetup.exe가 처음 설정을 저장할 때 만듭니다.
+예전에 쓰던 `drvinst.ini`만 있으면 그것을 계속 읽고 저장합니다.
+driverpack_creator.exe는 따로 `driverpack_creator.ini`만 씁니다(키는 같음). 그래서 이 창에서 바꾼 SDIO 색인 위치 등은 drvsetup.exe에 옮겨지지 않습니다.
 
 | 키 | 값 | 설명 |
 |---|---|---|
 | `Source` (`LastSource`) | 폴더 또는 팩 | 시작할 때 쓸 소스. GUI에서 다른 소스를 쓰면 바뀝니다. 비어 있으면 drvsetup.exe와 drvsetupxp.exe는 exe 옆의 `drivers` 폴더를 씁니다(ini에는 저장하지 않음). |
 | `ExtractFolder` | 폴더 | 풀 폴더. 비우면 `C:\drivers` |
 | `DeleteExtracted` | 0 / 1 | 설치 후 풀어 둔 드라이버 삭제 |
-| `AutoInstall` | 0 / 1 | 무인 설치 (drvsetup.exe, drvinst.exe) |
+| `AutoInstall` | 0 / 1 | 무인 설치 (drvsetup.exe) |
 | `AutoInstallDelay` | 초 (기본 10) | 자동 설치 전에 취소할 수 있게 기다리는 시간. 0 = 바로 설치 (drvsetup.exe) |
-| `RebootAfter` | 초 (-1 = 안 함) | 설치 후 재부팅까지 시간 (drvsetup.exe, drvinst.exe) |
+| `RebootAfter` | 초 (-1 = 안 함) | 설치 후 재부팅까지 시간 (drvsetup.exe) |
 | `RebootSilent` | 0 / 1 | 1이면 재부팅을 예약한 뒤 결과 창 없이 닫힘 (drvsetup.exe) |
 | `Theme` | dark / light | 창 색 (기본 dark). 드라이버팩 창 오른쪽 위 해/달 단추로 바꾸면 저장됩니다. |
 | `Language` | auto / ko / en / 언어 코드 | 화면 언어. `auto`(기본)는 Windows 표시 언어를 따르고, 그 언어가 없으면 영어입니다. 아래 "화면 언어"를 보세요. |
@@ -332,9 +303,9 @@ drvsetup.exe, driverpack_creator.exe의 모든 창, drvsetupxp.exe는 한국어�
 
 저작권, 라이선스(GNU GPL 3 이상) 전문, 소스 코드 주소, 함께 쓴 프로젝트를 보는 창입니다.
 drvsetup.exe는 **설정 › 정보 및 라이선스...**, driverpack_creator.exe는 **도구 ▾ › 정보 및 라이선스...**, drvsetupxp.exe는 아래 **정보** 단추로 엽니다.
-명령줄 프로그램(drvinst.exe, drvcollect.exe)은 도움말에 저작권과 라이선스가 한 줄로 나옵니다.
+drvcollect.exe는 도움말(`drvcollect /?`)에 저작권과 라이선스가 한 줄로 나옵니다.
 
-## 11. 문제 해결
+## 10. 문제 해결
 
 - **.7z/.wim 팩을 읽지 못함 ("needs 7-Zip")**: 내장 7-Zip을 임시 폴더(%TEMP%)에 풀지 못한 경우입니다. 임시 폴더에 쓸 수 있는지 확인하거나, 7-Zip을 설치하세요.
 - **장치에 맞는 드라이버가 없다고 나옴**: 장치를 고르고 Ctrl+C로 하드웨어 ID를 복사해 소스에 그 ID가 있는지 확인하세요.
@@ -348,10 +319,10 @@ drvsetup.exe는 **설정 › 정보 및 라이선스...**, driverpack_creator.ex
 - **임시 폴더(%TEMP%)에 `drvinst_*` 폴더가 남아 있음**: 다음에 팩을 읽을 때 저절로 지웁니다. 실행 중인 프로그램의 폴더는 건드리지 않습니다.
   예전 버전이 남긴 `drvinst_inf_*`, `drvinst_pack_*` 등은 만든 지 하루가 지나야 지웁니다.
 - **drvsetup.exe 자동 설치가 "설치할 드라이버 없음"으로 바로 닫힘**: 설치할 게 없으면 창을 닫으므로 이유가 보이지 않습니다.
-  `drvinst.exe`를 같은 폴더에 복사하고 `drvinst list .\drivers > list.txt 2>&1`을 실행해 보세요(설치는 하지 않음).
+  `drvsetupxp.exe`를 같은 폴더에 복사하고 `drvsetupxp list .\drivers > list.txt 2>&1`을 실행해 보세요(설치는 하지 않음).
   장치마다 고른 드라이버와 건너뛴 이유가 나오고, 읽지 못한 팩은 `skipped:` 줄로 나옵니다.
 
-## 12. XP·Windows 7용 C++ 판 (drvsetupxp.exe)
+## 11. XP·Windows 7용 C++ 판 (drvsetupxp.exe)
 
 .NET 없이 Windows XP부터 11까지 실행되는 설치 프로그램입니다. 설치 기능만 있고, 드라이버팩 만들기·병합·장치 목록·색인 만들기는
 C# 도구에서 합니다. 드라이버를 고르는 기준(SDIO 규칙)은 C# 판과 같아서 같은 소스면 같은 드라이버를 고릅니다.
@@ -374,13 +345,13 @@ C# 도구에서 합니다. 드라이버를 고르는 기준(SDIO 규칙)은 C# �
 - 명령줄:
 
   ```
-  drvsetupxp list <소스>                     설치하지 않고 장치마다 고른 드라이버를 보여줌 (drvinst list와 같은 출력)
+  drvsetupxp list <소스>                     설치하지 않고 장치마다 고른 드라이버를 보여줌
   drvsetupxp install [/reboot:N] <소스>      고른 드라이버를 설치
   drvsetupxp scan                            이 PC 장치 목록
   drvsetupxp selftest                        자체 시험
   ```
 - 창 옵션: `/auto`(자동 설치 후 항상 닫힘), `/reboot:N`, `/rebootsilent`. 5장과 같습니다(설치 전 기다리는 시간은 없음).
-- 설정: exe 옆의 `drvsetup.ini` 또는 `drvinst.ini`(10장). 쓰는 키는 `Source`, `ExtractFolder`, `DeleteExtracted`, `AutoInstall`,
+- 설정: exe 옆의 `drvsetup.ini`, 없으면 `drvinst.ini`(9장). 쓰는 키는 `Source`, `ExtractFolder`, `DeleteExtracted`, `AutoInstall`,
   `RebootAfter`, `RebootSilent`, `Language`입니다. ini를 읽기만 하고 저장하지는 않습니다.
 
 **C# 판과 다른 점**
@@ -388,7 +359,7 @@ C# 도구에서 합니다. 드라이버를 고르는 기준(SDIO 규칙)은 C# �
 - **7-Zip이 들어 있습니다**(C# 판과 같음). x86 판에는 32비트 7-Zip 26.06, x64 판에는 64비트 7-Zip이 들어 있고 둘 다 XP에서 돕니다.
   exe 옆의 `7z.exe`, 설치된 7-Zip, PATH의 7-Zip 순서로 먼저 찾고, 없으면 내장 7-Zip을 처음 필요할 때 임시 폴더(%TEMP%)에 풀어 쓰고
   끝날 때 지웁니다(강제 종료로 남은 폴더는 다음 실행 때 지움). 임시 폴더에 쓸 수 없으면 색인이 없는 팩은 `skipped: ... needs 7-Zip`으로 건너뜁니다.
-- SDIO의 `indexes\*.bin` 색인은 읽지 않습니다. `drvinst index`로 색인을 만들거나 7-Zip이 팩을 직접 읽게 하세요.
+- SDIO의 `indexes\*.bin` 색인은 읽지 않습니다. driverpack_creator의 **도구 ▾ → 색인 만들기...**로 색인을 만들거나 7-Zip이 팩을 직접 읽게 하세요.
 - 설치 방법: Vista 이후는 `pnputil /add-driver /install`과 같은 방식이고, XP는 INF를 드라이버 저장소에 복사한 뒤 고른 장치마다 드라이버를 업데이트합니다.
 - 설치 실패 원인(`setupapi:` 줄)은 Vista 이후에만 나옵니다. XP의 `setupapi.log`는 읽지 않습니다.
 
@@ -403,14 +374,16 @@ vs_BuildTools.exe --add Microsoft.VisualStudio.Component.VC.v141.x86.x64 --add M
 
 빌드할 때 `Toolset: v141_xp ...`가 나오면 XP용입니다. `WARNING: XP toolset not installed`가 나오면 Windows 7 이상에서만 도는 exe입니다.
 
-## 13. 바뀐 내용
+## 12. 바뀐 내용
 
 ### 2026-12-20
 
 - 드라이버 목록을 내보낸 파일로 다른 사람과 나눌 수 있고, 소스가 달라도 비슷한 드라이버를 체크합니다(7장).
 - 체크한 INF 중 내 PC나 PC 목록에 필요한 것만 남길 수 있습니다(7장).
 - PC 장치 목록을 개인 정보 없이 공유용으로 저장할 수 있습니다(7장).
-- 프로그램에서 라이선스를 볼 수 있습니다(10장 "정보 및 라이선스").
+- 프로그램에서 라이선스를 볼 수 있습니다(9장 "정보 및 라이선스").
+- 명령줄 도구 `drvinst.exe`는 개발용으로 돌리고 배포하는 프로그램에서 뺐습니다. 무인 설치는 `drvsetup.exe /auto`를 쓰세요(5장).
+- drvsetup.exe가 새로 만드는 설정 파일 이름이 `drvsetup.ini`로 바뀌었습니다. 쓰던 `drvinst.ini`가 있으면 그대로 씁니다(9장).
 
 ### 2026-12-17
 
@@ -422,7 +395,7 @@ vs_BuildTools.exe --add Microsoft.VisualStudio.Component.VC.v141.x86.x64 --add M
 
 ### 2026-12-16
 
-- `drvinst-gui.exe`의 이름을 **`driverpack_creator.exe`**로 바꿨습니다. 설정도 따로 `driverpack_creator.ini`에 둡니다(10장).
+- `drvinst-gui.exe`의 이름을 **`driverpack_creator.exe`**로 바꿨습니다. 설정도 따로 `driverpack_creator.ini`에 둡니다(9장).
 - driverpack_creator.exe는 드라이버팩 만들기 창으로 시작하고, **드라이버 설치...** 단추로 설치 창을 따로 엽니다(4장).
 - **도구 ▾** 메뉴를 설치 창에서 드라이버팩 만들기 창으로 옮겼습니다.
 - **내 팩 관리**: 만든 팩에 기록(`drvpack.txt`)을 넣고, 소스의 새 버전과 비교해 다시 만들 수 있습니다(6장).
@@ -443,9 +416,9 @@ vs_BuildTools.exe --add Microsoft.VisualStudio.Component.VC.v141.x86.x64 --add M
 - **색인은 팩 크기만 봄**: 팩과 `indexes` 폴더를 다른 PC나 USB로 복사해 수정 시각이 바뀌어도 색인을 그대로 씁니다(8장).
   팩 크기가 바뀐 경우에만 색인을 다시 만듭니다.
 - **재부팅 예약 후 창 없이 닫기**: `RebootSilent=1` 또는 `drvsetup.exe /rebootsilent`. 결과 창(취소 버튼) 없이 닫히고 재부팅은 그대로 진행됩니다(5장).
-- **설치 실패 원인 표시**: 설치가 실패하면 `setupapi.dev.log`의 실패 코드와 오류 줄을 로그에 붙입니다(11장).
+- **설치 실패 원인 표시**: 설치가 실패하면 `setupapi.dev.log`의 실패 코드와 오류 줄을 로그에 붙입니다(10장).
 
-**XP·Windows 7용 C++ 판 (drvsetupxp.exe, 12장)**
+**XP·Windows 7용 C++ 판 (drvsetupxp.exe, 11장)**
 
 - .NET 없이 Windows XP부터 11까지 도는 설치 프로그램을 새로 만들었습니다. 설치 기능만 있고, 드라이버를 고르는 기준은 C# 판과 같습니다.
 - 7-Zip도 들어 있습니다(x86 판은 32비트 7-Zip 26.06, x64 판은 64비트 7-Zip). 둘 다 XP에서 돕니다.
