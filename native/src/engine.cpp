@@ -1280,8 +1280,8 @@ static ULONGLONG PackSize(const wstring& pack)
     return sum & 0x7FFFFFFFFFFFFFFFULL;
 }
 
-// Our index (.drvidx: gzip'd UTF-8 tab-separated lines), fresh when the pack size matches.
-static bool LoadIndex(const wstring& file, ULONGLONG packSize, vector<InfRecord>& records)
+// Our index (.drvidx: gzip'd UTF-8 tab-separated lines), fresh when the pack size matches (null: not looked at).
+static bool LoadIndex(const wstring& file, const ULONGLONG* packSize, vector<InfRecord>& records)
 {
     std::string gz, raw;
     if (!ReadWholeFile(file, gz) || !Inflate(gz, raw)) return false;
@@ -1304,7 +1304,7 @@ static bool LoadIndex(const wstring& file, ULONGLONG packSize, vector<InfRecord>
             b = t + 1;
         }
         if (first) {
-            if (f.size() != 4 || f[0] != L"drvidx" || f[1] != L"4" || f[2] != Fmt(L"%llu", packSize)) return false;
+            if (f.size() != 4 || f[0] != L"drvidx" || f[1] != L"4" || (packSize && f[2] != Fmt(L"%llu", *packSize))) return false;
             first = false;
             continue;
         }
@@ -1357,6 +1357,37 @@ static vector<wstring> IndexCandidates(const wstring& pack)
     return out;
 }
 
+// The index an SDIO base holds in itself, indexes\<pack folder>.drvidx for each folder at its top (src\WimBase.cs makes
+// it). False when a folder has none. "[DELETED]": 7-Zip's name for what updates left behind.
+static bool IndexInWim(const wstring& wim, vector<InfRecord>& records)
+{
+    records.clear();
+    std::string out;
+    wstring exe = Find7z();
+    if (exe.empty() || RunCapture(Q(exe) + L" l -ba -slt " + Q(wim) + L" \"-x!*\\*\"", &out) != 0) return false;
+    vector<wstring> top;
+    bool own = false;
+    wstring path, text = DecodeText(out);
+    for (size_t a = 0; a < text.size(); ) {
+        size_t nl = text.find(L'\n', a);
+        wstring line = Trim(text.substr(a, nl == wstring::npos ? wstring::npos : nl - a));
+        a = nl == wstring::npos ? text.size() : nl + 1;
+        if (!line.compare(0, 7, L"Path = ")) path = line.substr(7);
+        else if (line == L"Folder = +" && Upper(path) == L"INDEXES") own = true;
+        else if (line == L"Folder = +" && path != L"[DELETED]") top.push_back(path);
+    }
+    if (!own || top.empty()) return false;
+    wstring tmp = NewTempDir(L"drvinst_inf_"), error;
+    bool ok = Run7z(L"x " + Q(wim) + L" -o" + Q(tmp) + L" -y \"indexes\\*.drvidx\"", error);
+    for (size_t i = 0; ok && i < top.size(); i++) {
+        vector<InfRecord> part;
+        ok = LoadIndex(Join(Join(tmp, L"indexes"), top[i] + L".drvidx"), nullptr, part);
+        for (auto& r : part) { r.path = top[i] + L"/" + r.path; records.push_back(r); }
+    }
+    DeleteTree(tmp);
+    return ok;
+}
+
 // A pack's INFs: a fresh index, else its .inf/.cat files, from a pack file through 7-Zip.
 // shortcut: SDIO's indexes\*.bin are not read here (the C# version uses them); index the packs with drvinst index.
 static bool PackRecords(const wstring& path, vector<InfRecord>& records, wstring& error)
@@ -1366,9 +1397,12 @@ static bool PackRecords(const wstring& path, vector<InfRecord>& records, wstring
     bool folder = IsDir(file);
     if (!folder && !IsFile(file)) { error = L"path not found: " + path; return false; }
     if (!folder && !IsPackExt(ExtOf(file))) { error = L"unsupported source type: " + ExtOf(file); return false; }
-    if (image == 1)
+    if (image == 1) {
+        ULONGLONG size = PackSize(file);
         for (auto& idx : IndexCandidates(file))
-            if (LoadIndex(idx, PackSize(file), records)) return true;
+            if (LoadIndex(idx, &size, records)) return true;
+        if (ExtOf(file) == L".WIM" && IndexInWim(file, records)) return true;
+    }
     if (folder) { records = RecordsFromFolder(file); return true; }
     wstring tmp = NewTempDir(L"drvinst_inf_");
     bool ok = Run7z(L"x " + Q(file) + L" -o" + Q(tmp) + L" -r \"*.inf\" \"*.cat\" -y", error);

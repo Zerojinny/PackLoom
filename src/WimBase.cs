@@ -19,7 +19,7 @@ namespace DrvInstaller
     static class Wimlib
     {
         const string Dll = "libwim-15.dll";
-        const int OpenWriteAccess = 4, AddNoAcls = 0x20, DeleteRecursive = 2, IterateChildren = 2, WriteRebuild = 0x40, AllImages = -1, Xpress = 1;
+        const int OpenWriteAccess = 4, AddNoAcls = 0x20, DeleteForceRecursive = 3, IterateChildren = 2, WriteRebuild = 0x40, AllImages = -1, Xpress = 1;
         const int MsgWriteStreams = 12;
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int ProgressFunc(int msg, IntPtr info, IntPtr ctx);
@@ -103,33 +103,33 @@ namespace DrvInstaller
             finally { wimlib_free(wim); }
         }
 
-        // The folders at the top of the image.
-        internal static List<string> Folders(string file)
+        // The names of the folders (or files) right in a folder of the image.
+        internal static List<string> Entries(string file, string dir, bool folders)
         {
             return With(file, 0, wim =>
             {
                 var names = new List<string>();
                 DirFunc f = (entry, ctx) =>
                 {
-                    if ((Marshal.ReadInt32(entry, 48) & 0x10) != 0) names.Add(Marshal.PtrToStringUni(Marshal.ReadIntPtr(entry, 16)).Trim('\\'));
+                    if (((Marshal.ReadInt32(entry, 48) & 0x10) != 0) == folders) names.Add(Path.GetFileName(Marshal.PtrToStringUni(Marshal.ReadIntPtr(entry, 16))));
                     return 0;
                 };
-                Check(wimlib_iterate_dir_tree(wim, 1, "\\", IterateChildren, f, IntPtr.Zero), file);
+                Check(wimlib_iterate_dir_tree(wim, 1, dir, IterateChildren, f, IntPtr.Zero), file);
                 GC.KeepAlive(f);
                 return names;
             });
         }
 
-        // Deletes folders at the top and adds folders from the disk under their own names, in one write: new data goes
+        // Deletes paths of the image (those that are there) and adds folders or files from the disk (from, to), in one write: new data goes
         // to the end and the header is changed last, so an interrupted write leaves the WIM as it was.
-        internal static void Update(string file, IList<string> delete, IList<string> add, Action<int> percent)
+        internal static void Update(string file, IEnumerable<string> delete, IDictionary<string, string> add, Action<int> percent)
         {
             var strings = new List<IntPtr>();
             Func<string, IntPtr> str = s => { var p = Marshal.StringToHGlobalUni(s); strings.Add(p); return p; };
             try
             {
-                var cmds = delete.Select(d => new Command { Op = 1, Path = str("\\" + d), Target = (IntPtr)DeleteRecursive })
-                    .Concat(add.Select(a => new Command { Op = 0, Path = str(a), Target = str("\\" + Path.GetFileName(a)), AddFlags = AddNoAcls })).ToArray();
+                var cmds = delete.Select(d => new Command { Op = 1, Path = str(d), Target = (IntPtr)DeleteForceRecursive })
+                    .Concat(add.Select(a => new Command { Op = 0, Path = str(a.Key), Target = str(a.Value), AddFlags = AddNoAcls })).ToArray();
                 With(file, OpenWriteAccess, wim =>
                 {
                     Check(wimlib_update_image(wim, 1, cmds, (UIntPtr)cmds.Length, 0), file);
@@ -213,7 +213,7 @@ namespace DrvInstaller
             var packs = SdioPacks(sdio);
             if (packs.Count == 0) throw new IOException(Lang.T("이 폴더에 SDIO 팩(이름_26111.7z 같은 파일이나 이름_26111 같은 폴더)이 없습니다."));
             bool exists = File.Exists(plan.Wim);
-            var all = exists ? Wimlib.Folders(plan.Wim) : new List<string>();
+            var all = exists ? Wimlib.Entries(plan.Wim, "\\", true) : new List<string>();
             var folders = all.Where(f => BasePack.IsMatch(f)).ToList();
             if (all.Count > 0 && folders.Count == 0) throw new IOException(Lang.T("이 WIM의 맨 위에 SDIO 팩 폴더(DP_..._26111)가 없습니다. 다른 파일 이름을 고르세요."));
             var byFamily = folders.GroupBy(FamilyOf, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
@@ -228,12 +228,9 @@ namespace DrvInstaller
                 plan.Old.AddRange(have);
             }
             plan.Gone.AddRange(byFamily.Values.SelectMany(v => v).OrderBy(f => f, StringComparer.OrdinalIgnoreCase));
-            plan.IndexStale = exists && !IndexFits(BaseIndexFile(plan.Wim), new FileInfo(plan.Wim));
+            plan.IndexStale = exists && UnindexedFolders(plan.Wim).Count > 0;
             return plan;
         }
-
-        static string BaseIndexFile(string wim) { return Path.Combine(Path.GetDirectoryName(wim), "indexes", Path.GetFileNameWithoutExtension(wim) + IndexExt); }
-        static string BasePartFile(string wim, string folder) { return Path.Combine(Path.GetDirectoryName(wim), "indexes", Path.GetFileNameWithoutExtension(wim) + ".parts", folder + IndexExt); }
 
         // Unpacked packs are put in together once they come to this much: each write stores the list of all files
         // (about half a million for SDIO) again.
@@ -253,10 +250,17 @@ namespace DrvInstaller
             string temp = Path.Combine(RunTempDir(), "b"), beside = Path.Combine(Path.GetDirectoryName(plan.Wim), "~packloom");
             DeleteTree(beside);   // of a run that was killed
             var ready = new List<string>();
-            var indexes = new List<Action>();   // saved once their packs are in: the .parts must match the WIM
+            var parts = new Dictionary<string, string>();   // the ready packs' indexes, put in with them
             long readyBytes = 0;
             bool writing = false;
             int failed = 0, done = 0;
+            Action<string, string, List<InfRecord>> index = (name, pack, records) =>
+            {
+                string file = Path.Combine(temp, "indexes", name + IndexExt);
+                Directory.CreateDirectory(Path.GetDirectoryName(file));
+                SaveIndex(file, new FileInfo(pack), records);
+                parts.Add(file, PartInWim(name));
+            };
             Action write = () =>
             {
                 if (ready.Count == 0) return;
@@ -264,10 +268,11 @@ namespace DrvInstaller
                 string what = string.Format(Lang.T("WIM에 넣는 중: 팩 {0}개"), ready.Count);
                 at(what, 0);
                 writing = true;
-                Wimlib.Update(plan.Wim, plan.Old.Where(f => families.Contains(FamilyOf(f))).ToList(), ready, p => at(what, p));
+                Wimlib.Update(plan.Wim, WithParts(plan.Old.Where(f => families.Contains(FamilyOf(f)))),
+                              ready.ToDictionary(d => d, d => "\\" + Path.GetFileName(d)).Concat(parts).ToDictionary(x => x.Key, x => x.Value), p => at(what, p));
                 foreach (var d in ready) { log(string.Format(Lang.T("넣음: {0}"), Path.GetFileName(d))); if (!jobs.Contains(d)) DeleteTree(d); }   // the user's own unpacked folders stay
-                foreach (var save in indexes) save();
-                indexes.Clear();
+                foreach (var f in parts.Keys) File.Delete(f);
+                parts.Clear();
                 writing = false;
                 ready.Clear();
                 readyBytes = 0;
@@ -290,7 +295,7 @@ namespace DrvInstaller
                         {
                             var infs = RecordsFromFolder(pack);
                             if (infs.Count == 0) throw new IOException(Lang.T("폴더에 INF가 없습니다."));   // e.g. unpacking was cut off
-                            indexes.Add(() => SaveBasePart(plan.Wim, name, new FileInfo(plan.Wim), infs));
+                            index(name, pack, infs);
                             ready.Add(pack);
                             readyBytes += size;
                             continue;
@@ -300,8 +305,7 @@ namespace DrvInstaller
                         dir = Path.Combine(root, name);
                         Directory.CreateDirectory(dir);
                         RunOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -y", pack, dir));
-                        var records = RecordsFromFolder(dir);
-                        indexes.Add(() => SaveBasePart(plan.Wim, name, new FileInfo(pack), records));
+                        index(name, pack, RecordsFromFolder(dir));
                         ready.Add(dir);
                         readyBytes += size;
                     }
@@ -318,7 +322,7 @@ namespace DrvInstaller
                 {
                     string what = string.Format(Lang.T("소스에 없는 팩 {0}개를 빼는 중"), plan.Gone.Count);
                     at(what, -1);
-                    Wimlib.Update(plan.Wim, plan.Gone, new string[0], p => at(what, p));
+                    Wimlib.Update(plan.Wim, WithParts(plan.Gone), new Dictionary<string, string>(), p => at(what, p));
                     foreach (var g in plan.Gone) log(string.Format(Lang.T("뺌: {0}"), g));
                 }
             }
@@ -327,9 +331,12 @@ namespace DrvInstaller
                 DeleteTree(temp);
                 DeleteTree(beside);
             }
-            if (File.Exists(plan.Wim)) WriteBaseIndex(plan.Wim, at);
+            if (File.Exists(plan.Wim)) FillBaseIndex(plan.Wim, at);
             return failed;
         }
+
+        // Pack folders' paths in the WIM, and their indexes'.
+        static IEnumerable<string> WithParts(IEnumerable<string> folders) { return folders.SelectMany(f => new[] { "\\" + f, PartInWim(f) }); }
 
         // The WIM written again without what replaced packs left in it.
         public static void CompactBase(string wim, Action<string, int> at)
@@ -342,7 +349,7 @@ namespace DrvInstaller
             string what = Lang.T("WIM을 정리하는 중");
             at(what, 0);
             Wimlib.Rebuild(wim, p => at(what, p));
-            WriteBaseIndex(wim, at);
+            FillBaseIndex(wim, at);
         }
 
         static long FreeBytes(string path) { return new DriveInfo(Path.GetPathRoot(Path.GetFullPath(path))).AvailableFreeSpace; }
@@ -356,46 +363,51 @@ namespace DrvInstaller
             return long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
         }
 
-        static void SaveBasePart(string wim, string folder, FileInfo pack, List<InfRecord> records)
+        // The pack folders of the WIM that have no index in it (a WIM made elsewhere, or by an older PackLoom).
+        static List<string> UnindexedFolders(string wim)
         {
-            string file = BasePartFile(wim, folder);
-            Directory.CreateDirectory(Path.GetDirectoryName(file));
-            SaveIndex(file, pack, records);
+            var folders = Wimlib.Entries(wim, "\\", true);
+            var have = folders.Contains(WimIndexDir, StringComparer.OrdinalIgnoreCase) ? Wimlib.Entries(wim, "\\" + WimIndexDir, false) : new List<string>();
+            return folders.Where(f => !f.Equals(WimIndexDir, StringComparison.OrdinalIgnoreCase))
+                .Except(have.Select(Path.GetFileNameWithoutExtension), StringComparer.OrdinalIgnoreCase).ToList();
         }
 
-        // The WIM's index from its folders' own ones; those of folders without one (a WIM made elsewhere) are read from it.
-        static void WriteBaseIndex(string wim, Action<string, int> at)
+        static string PartInWim(string folder) { return "\\" + WimIndexDir + "\\" + folder + IndexExt; }
+
+        // Puts the missing indexes into the WIM: those an older PackLoom left beside it, else made from the WIM's own INFs.
+        static void FillBaseIndex(string wim, Action<string, int> at)
         {
-            string what = Lang.T("색인 만드는 중...");
-            at(what, -1);
-            var fi = new FileInfo(wim);
-            var folders = Wimlib.Folders(wim).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
-            var parts = new List<InfRecord>[folders.Count];
-            System.Threading.Tasks.Parallel.For(0, folders.Count, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Workers },
-                i => { if (File.Exists(BasePartFile(wim, folders[i]))) parts[i] = LoadIndex(BasePartFile(wim, folders[i]), null); });
-            if (parts.Contains(null))
+            string beside = Path.Combine(Path.GetDirectoryName(wim), "indexes", Path.GetFileNameWithoutExtension(wim));
+            var missing = UnindexedFolders(wim);
+            if (missing.Count > 0)
             {
-                string sevenZip = Find7z(), tmp = NewTempDir("i");
+                string what = Lang.T("색인 만드는 중..."), tmp = NewTempDir("i"), parts = Path.Combine(tmp, "p"), infs = Path.Combine(tmp, "x");
+                at(what, -1);
                 try
                 {
-                    RunOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -y {2}", wim, tmp, string.Join(" ",
-                        folders.Where((f, i) => parts[i] == null).Select(f => string.Format("-ir!\"{0}\\*.inf\" -ir!\"{0}\\*.cat\"", f)))));
-                    for (int i = 0; i < folders.Count; i++)
+                    Directory.CreateDirectory(parts);
+                    var fi = new FileInfo(wim);
+                    Func<string, string> part = f => Path.Combine(parts, f + IndexExt);
+                    var toRead = new List<string>();
+                    foreach (var f in missing)
                     {
-                        if (parts[i] != null) continue;
-                        string dir = Path.Combine(tmp, folders[i]);
-                        parts[i] = Directory.Exists(dir) ? RecordsFromFolder(dir) : new List<InfRecord>();
-                        SaveBasePart(wim, folders[i], fi, parts[i]);
+                        string old = Path.Combine(beside + ".parts", f + IndexExt);
+                        if (File.Exists(old) && LoadIndex(old, null) != null) File.Copy(old, part(f)); else toRead.Add(f);
                     }
+                    if (toRead.Count > 0)
+                        RunOrThrow(Find7z(), string.Format("x \"{0}\" -o\"{1}\" -y {2}", wim, infs, string.Join(" ",
+                            toRead.Select(f => string.Format("-ir!\"{0}\\*.inf\" -ir!\"{0}\\*.cat\"", f)))));
+                    foreach (var f in toRead)
+                        SaveIndex(part(f), fi, Directory.Exists(Path.Combine(infs, f)) ? RecordsFromFolder(Path.Combine(infs, f)) : new List<InfRecord>());
+                    Wimlib.Update(wim, new string[0], missing.ToDictionary(part, PartInWim), p => at(what, p));
                 }
                 finally { DeleteTree(tmp); }
             }
-            for (int i = 0; i < folders.Count; i++) foreach (var r in parts[i]) r.Path = folders[i] + "/" + r.Path;
-            SaveIndex(BaseIndexFile(wim), fi, parts.SelectMany(p => p).ToList());
-            string partDir = Path.GetDirectoryName(BasePartFile(wim, "x"));
-            if (Directory.Exists(partDir))
-                foreach (var f in Directory.GetFiles(partDir, "*" + IndexExt))
-                    if (!folders.Contains(Path.GetFileNameWithoutExtension(f), StringComparer.OrdinalIgnoreCase)) File.Delete(f);
+            // The WIM has it all now.
+            if (File.Exists(beside + IndexExt)) File.Delete(beside + IndexExt);
+            if (Directory.Exists(beside + ".parts")) DeleteTree(beside + ".parts");
+            string dir = Path.GetDirectoryName(beside);
+            if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
         }
 
         // Self-check (drvinst selftest): makes a base from small packs, updates and tidies it. Null = fine.
@@ -446,8 +458,17 @@ namespace DrvInstaller
                 long before = new FileInfo(wim).Length;
                 CompactBase(wim, (s, p) => { });
                 if (new FileInfo(wim).Length >= before || list() != "DP_A_26101/a b/x.inf=A1,DP_B_26112/a b/x.inf=B2,DP_D_26112/a b/x.inf=D1") return "tidied: " + list();
-                // A WIM whose index is lost gets it back from its own INFs.
-                Directory.Delete(Path.Combine(root, "out", "indexes"), true);
+                // The index is in the WIM, and goes with its pack. A WIM without one (with other things in its indexes folder,
+                // as a copied SDIO folder has) gets it from its own INFs, or from what an older version left beside it.
+                if (Directory.Exists(Path.Combine(root, "out", "indexes")) || string.Join(",", Wimlib.Entries(wim, "\\indexes", false)) != "DP_A_26101.drvidx,DP_B_26112.drvidx,DP_D_26112.drvidx") return "the index in the WIM";
+                string parts = Path.Combine(root, "out", "indexes", "b.parts");
+                Directory.CreateDirectory(parts);
+                SaveIndex(Path.Combine(parts, "DP_A_26101.drvidx"), new FileInfo(wim), new List<InfRecord> { InfRecord.Parse("old/x.inf", TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, PCI\\A0")) });
+                Wimlib.Update(wim, new[] { "\\indexes" }, new Dictionary<string, string> { { Path.Combine(root, "src", "DP_A_26101", "a b", "x.inf"), "\\indexes\\DP_Z_26101.drvidx" } }, p => { });
+                if (!list().EndsWith(" (pack)")) return "a WIM without its index: " + list();
+                if (!PlanBase(Path.Combine(root, "sdio"), wim).IndexStale || update(false, () => false) != 0 || list() != "DP_A_26101/old/x.inf=A0,DP_B_26112/a b/x.inf=B2,DP_D_26112/a b/x.inf=D1") return "index from beside the WIM: " + list();
+                if (Directory.Exists(Path.Combine(root, "out", "indexes"))) return "the index beside the WIM was left";
+                Wimlib.Update(wim, new[] { "\\indexes" }, new Dictionary<string, string>(), p => { });
                 if (!PlanBase(Path.Combine(root, "sdio"), wim).IndexStale || update(false, () => false) != 0 || list() != "DP_A_26101/a b/x.inf=A1,DP_B_26112/a b/x.inf=B2,DP_D_26112/a b/x.inf=D1") return "index from the WIM: " + list();
                 // Packs already unpacked into folders, beside .7z ones: a newer .7z wins, else the folder, and the
                 // folders are left alone; one without an INF is not put in.

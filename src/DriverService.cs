@@ -1169,9 +1169,14 @@ namespace DrvInstaller
             if (useIndex && image == 1)
                 foreach (var own in IndexCandidates(file))
                 {
-                    var records = IndexFits(own, fi) ? LoadIndexParts(own) ?? LoadIndex(own, fi) : null;
+                    var records = IndexFits(own, fi) ? LoadIndexParts(own.Substring(0, own.Length - IndexExt.Length) + ".parts", null) ?? LoadIndex(own, fi) : null;
                     if (records != null) { how = "index " + own; return records; }
                 }
+            if (useIndex && image == 1 && ext == ".wim")
+            {
+                var inside = IndexInWim(file);
+                if (inside != null) { how = "index in " + file; return inside; }
+            }
             how = "folder";
             var read = folder ? RecordsFromFolder(file) : ReadPack(file, ext, image, out how);
             if (useIndex && image == 1 && IndexCacheDir.Length > 0)
@@ -1757,13 +1762,32 @@ namespace DrvInstaller
             catch (Exception) { return false; }   // missing or broken
         }
 
-        // The SDIO base's index also lies beside itself as one file per pack folder (<name>.parts\<folder>.drvidx), read
-        // side by side: 52,741 INFs in 10 s from the one file. Null when there are none or one is broken.
-        static List<InfRecord> LoadIndexParts(string index)
+        // The SDIO base (WimBase.cs) holds its index in itself: indexes\<pack folder>.drvidx for each folder at its top.
+        const string WimIndexDir = "indexes";
+
+        // Null when a folder has none (another WIM, or one changed by another tool). As IndexInWim in native\src\engine.cpp.
+        static List<InfRecord> IndexInWim(string wim)
         {
-            string dir = index.Substring(0, index.Length - IndexExt.Length) + ".parts";
+            string sevenZip = Find7z(), o;
+            if (sevenZip == null || Run(sevenZip, string.Format("l -ba -slt \"{0}\" \"-x!*\\*\"", wim), out o) != 0) return null;
+            var top = Regex.Matches(o, @"^Path = (.+?)\r?\nFolder = \+", RegexOptions.Multiline).Cast<Match>().Select(m => m.Groups[1].Value)
+                .Where(f => f != "[DELETED]").ToList();   // 7-Zip's name for what updates left behind
+            if (top.RemoveAll(f => f.Equals(WimIndexDir, StringComparison.OrdinalIgnoreCase)) == 0 || top.Count == 0) return null;
+            string tmp = NewTempDir("drvinst_inf_"), dir = Path.Combine(tmp, WimIndexDir);
+            try
+            {
+                if (Run(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -y \"{2}\\*{3}\"", wim, tmp, WimIndexDir, IndexExt), out o) != 0) return null;
+                return top.All(f => File.Exists(Path.Combine(dir, f + IndexExt))) ? LoadIndexParts(dir, top) : null;
+            }
+            finally { DeleteTree(tmp); }
+        }
+
+        // Indexes of pack folders, <folder>.drvidx each (folders null: all there), read side by side: 52,741 INFs took
+        // 10 s from one file. Null when there are none or one is broken.
+        static List<InfRecord> LoadIndexParts(string dir, List<string> folders)
+        {
             if (!Directory.Exists(dir)) return null;
-            var parts = Directory.GetFiles(dir, "*" + IndexExt).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).AsParallel().AsOrdered().Select(f =>
+            var parts = (folders == null ? Directory.GetFiles(dir, "*" + IndexExt) : folders.Select(f => Path.Combine(dir, f + IndexExt))).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).AsParallel().AsOrdered().Select(f =>
             {
                 var records = LoadIndex(f, null);
                 if (records != null) foreach (var r in records) r.Path = Path.GetFileNameWithoutExtension(f) + "/" + r.Path;
