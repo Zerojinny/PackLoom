@@ -226,7 +226,7 @@ namespace DrvInstaller
             {
                 string head = sr.ReadLine();
                 var h = head == null ? new string[0] : head.Split('\t');
-                if (h.Length < 8 || h[0] != "drvlist" || h[1] != "1") throw new InvalidDataException(file + Lang.T(": drvinst 장치 목록이 아닙니다"));
+                if (h.Length < 8 || h[0] != "drvlist" || h[1] != "1") throw new InvalidDataException(file + Lang.T(": PackLoom 장치 목록이 아닙니다"));
                 Func<string, int> N = s => int.Parse(s, CultureInfo.InvariantCulture);
                 var pc = new PcDevices { Computer = h[2], Os = new TargetOs(h[3], N(h[4]), N(h[5]), N(h[6]), N(h[7])),
                                          Profile = h.Length > 8 && h[8].Length > 0 ? h[8] : null };

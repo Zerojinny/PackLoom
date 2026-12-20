@@ -367,8 +367,8 @@
 >→ Unable to cancel the restart (already started?)
 <재부팅을 취소하지 못했습니다. 이미 시작됐을 수 있으니 열려 있는 작업을 바로 저장하세요.
 >Unable to cancel the restart. It may have started already, so save your open work now.
-<drvinst: 드라이버 설치 후 재부팅
->drvinst: restart after installing drivers
+<PackLoom: 드라이버 설치 후 재부팅
+>PackLoom: restart after installing drivers
 
 # ---- Automatic install
 <자동 설치: 설치할 드라이버가 없어 끝냅니다.
@@ -1106,8 +1106,8 @@
 >Error
 <(종류 정보 없는 목록은 ID로 추정)
 >(lists without class data: guessed from IDs)
-<: drvinst 장치 목록이 아닙니다
->: not a drvinst device list
+<: PackLoom 장치 목록이 아닙니다
+>: not a PackLoom device list
 <건너뜀
 >Skipped
 <{0}: PC {1}대, 장치 {2}개

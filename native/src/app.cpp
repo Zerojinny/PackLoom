@@ -191,7 +191,7 @@ static int CmdInstall(const vector<wstring>& a, const Settings& s)
     Out(Fmt(L"--- exit code %d ---", rc));
     if (s.rebootAfter >= 0 && installed > 0) {
         wstring err;
-        Out(Reboot(s.rebootAfter, L"drvinst: restart after installing drivers", err)
+        Out(Reboot(s.rebootAfter, L"PackLoom: restart after installing drivers", err)
             ? Fmt(L"--- restarting in %d s (shutdown /a cancels) ---", s.rebootAfter) : L"reboot failed: " + err);
     }
     return rc;
@@ -647,7 +647,7 @@ static void Installed(InstallJob* job)
     delete job;
     if (g.settings.rebootAfter >= 0 && installed > 0) {
         wstring err;
-        if (Reboot(g.settings.rebootAfter, T(L"drvinst: 드라이버 설치 후 재부팅"), err)) {
+        if (Reboot(g.settings.rebootAfter, T(L"PackLoom: 드라이버 설치 후 재부팅"), err)) {
             AppendLog(Fmt(T(L"  → %d초 뒤 재부팅합니다."), g.settings.rebootAfter));
             g.rebootNeeded = false;   // the box below asks; 마침 need not again
             if (g.settings.autoExit) { Finish(rc); return; }
@@ -678,7 +678,7 @@ static void CloseOrReboot()
     if (g.rebootNeeded
         && Ask(T(L"설치한 드라이버를 적용하려면 재부팅해야 합니다. 지금 재부팅할까요?\n\n재부팅하려면 열려 있는 작업을 먼저 저장하세요."),
                MB_YESNO | MB_ICONQUESTION, T(L"지금 재부팅"), T(L"그냥 종료")) == IDYES
-        && !Reboot(0, T(L"drvinst: 드라이버 설치 후 재부팅"), err, false)) {
+        && !Reboot(0, T(L"PackLoom: 드라이버 설치 후 재부팅"), err, false)) {
         AppendLog(err);
         Status(T(L"재부팅하지 못했습니다. 드라이버를 마저 적용하려면 Windows를 직접 다시 시작하세요."), true);
         return;

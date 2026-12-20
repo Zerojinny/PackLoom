@@ -1426,7 +1426,7 @@ namespace DrvInstaller
         // Windows' own restart countdown: it warns the signed-in user, and "shutdown /a" cancels it.
         public static int Reboot(int seconds, out string output)
         {
-            return Run("shutdown.exe", string.Format("/r /t {0} /d p:2:3 /c \"{1}\"", Math.Max(0, seconds), Lang.T("drvinst: 드라이버 설치 후 재부팅").Replace('"', '\'')), out output);
+            return Run("shutdown.exe", string.Format("/r /t {0} /d p:2:3 /c \"{1}\"", Math.Max(0, seconds), Lang.T("PackLoom: 드라이버 설치 후 재부팅").Replace('"', '\'')), out output);
         }
 
         public static int CancelReboot() { string o; return Run("shutdown.exe", "/a", out o); }
