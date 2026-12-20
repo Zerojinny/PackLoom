@@ -208,6 +208,9 @@ namespace DrvInstaller
             Dark.AddMenu(_selMenu, T("파일로 내보내기..."), ExportSelection);
             Dark.AddMenu(_selMenu, T("파일에서 가져오기..."), ImportSelection);
             Dark.AddMenu(_selMenu, T("여러 개 합치기..."), MergeSelections);
+            _selMenu.Items.Add(new ToolStripSeparator());
+            Dark.AddMenu(_selMenu, T("이 PC에 필요한 것만 남기기"), () => PickForPcs(new string[0], true));
+            Dark.AddMenu(_selMenu, T("PC 목록에 필요한 것만 남기기..."), () => PickForPcs(null, true));
             _selMenu.Opening += delegate { FillSavedMenu(); };
             Dark.MenuButton(_selBtn, _selMenu);
             _search.AccessibleName = T("찾기");
@@ -781,9 +784,13 @@ namespace DrvInstaller
         // Tick the drivers for the devices in some PCs' device lists (drvinst collect / 이 PC 장치
         // 목록 저장), each PC matched against its own Windows; adds to the ticks already there.
         // files == null: ask for them.
-        async void PickForPcs(string[] files)
+        // keep: pick among the ticked INFs only and untick the rest, as to take from someone's driver list what these
+        // PCs need (no files: this PC).
+        async void PickForPcs(string[] files, bool keep = false)
         {
             if (_rows.Count == 0) { Notice(T("먼저 드라이버 목록을 읽으세요.")); return; }
+            int had = _ticked.Count(t => t);
+            if (keep && had == 0) { Notice(T("체크한 드라이버가 없습니다. 드라이버 목록을 열거나 INF를 먼저 체크하세요.")); return; }
             if (files == null)
                 using (var dlg = new OpenFileDialog
                 {
@@ -795,19 +802,34 @@ namespace DrvInstaller
                     files = dlg.FileNames;
                     DriverService.RememberListFolder(files[0]);
                 }
-            if (files.Length == 0) { Log(string.Format(T("장치 목록 파일(*{0})이 없습니다."), DriverService.DeviceListExt)); return; }
+            if (files.Length == 0 && !keep) { Log(string.Format(T("장치 목록 파일(*{0})이 없습니다."), DriverService.DeviceListExt)); return; }
             var mode = _mode;
-            var records = _rows.Select(r => r.Record).ToList();
+            // Unticked ones as empty records: they match no device, and the others keep their row numbers.
+            var none = new InfRecord { Path = "" };
+            var records = _rows.Select((r, i) => keep && !_ticked[i] ? none : r.Record).ToList();
+            string result = null;
+            bool failed = false;
             SetBusy(true, T("PC 장치에 맞는 드라이버 찾는 중..."));
             try
             {
                 var lines = new List<string>();
                 var report = new List<DevicePick>();
-                var pcs = await Task.Run(() => DriverService.LoadDeviceLists(files, lines.Add));
+                var pcs = await Task.Run(() => files.Length == 0 ? new List<PcDevices> { DriverService.CollectDevices() } : DriverService.LoadDeviceLists(files, lines.Add));
                 var picked = await Task.Run(() => DriverService.PickForPcs(records, pcs, mode, lines.Add, report));
                 foreach (var l in lines) Log(l);
+                if (keep)
+                {
+                    failed = picked.Count == 0;
+                    if (failed) { result = T("체크한 INF 중에 이 장치들에 맞는 것이 없어 체크를 그대로 두었습니다."); return; }
+                    if (_pcs.Count > 0) ClearPcDevices();   // their picks are no longer ticked
+                    Array.Clear(_ticked, 0, _ticked.Length);
+                    result = string.Format(T("체크한 INF {0}개 중 필요한 {1}개만 남겼습니다 (장치 {2}개 중 {3}개 찾음)."), had, picked.Count,
+                                           report.Select(PickKey).Distinct().Count(), report.Where(p => p.Chosen >= 0).Select(PickKey).Distinct().Count());
+                }
                 int added = picked.Count(i => !_ticked[i]);
-                foreach (int i in picked) { _ticked[i] = true; _pcPaths.Add(_rows[i].Record.Path); }
+                // Kept ones stay "ticked by hand" in the pack's record: a rebuild looks for newer versions of them, not
+                // for anything else in the source that fits these PCs.
+                foreach (int i in picked) { _ticked[i] = true; if (!keep) _pcPaths.Add(_rows[i].Record.Path); }
                 _pcMode = mode;
                 _pcs.AddRange(pcs);
                 foreach (var r in report) { var key = PickKey(r); _picks.RemoveAll(x => PickKey(x) == key); _picks.Add(r); }
@@ -819,13 +841,18 @@ namespace DrvInstaller
                 _hideAbsent.Enabled = _clearPcs.Enabled = true;
                 UpdatePcSummary();
                 SetView(true);
-                Log(string.Format(T("목록 {0}개 ({1}): INF {2}개 선택, 그중 새로 {3}개"), pcs.Count, ModeNames[(int)mode], picked.Count, added));
+                if (!keep) Log(string.Format(T("목록 {0}개 ({1}): INF {2}개 선택, 그중 새로 {3}개"), pcs.Count, ModeNames[(int)mode], picked.Count, added));
             }
             catch (Exception ex)
             {
-                Log(T("PC 목록으로 고르지 못했습니다: ") + ex.Message);
+                result = T("PC 목록으로 고르지 못했습니다: ") + ex.Message;
+                failed = true;
             }
-            SetBusy(false, "");
+            finally
+            {
+                SetBusy(false, "");
+                if (result != null) Notice(result, failed);
+            }
         }
 
         // One row per device as the log counts them (Windows + hardware IDs): the same device with
@@ -1326,7 +1353,7 @@ namespace DrvInstaller
             var info = new Dictionary<string, InfSummary>(StringComparer.OrdinalIgnoreCase);
             foreach (var s in picked) info[s.Record.Path] = s;
             // The PC lists go in the pack too, so 다시 만들기 picks for them again.
-            var pcs = _pcs.Count == 0 ? null : new PackPcs { Pcs = _pcs.ToList(), Mode = _pcMode, Paths = new HashSet<string>(_pcPaths, StringComparer.OrdinalIgnoreCase) };
+            var pcs = _pcPaths.Count == 0 ? null : new PackPcs { Pcs = _pcs.ToList(), Mode = _pcMode, Paths = new HashSet<string>(_pcPaths, StringComparer.OrdinalIgnoreCase) };
             // Output file -> INF paths.
             var jobs = mode == 0 ? new Dictionary<string, List<string>> { { file, picked.Select(s => s.Record.Path).ToList() } }
                 : picked.GroupBy(s => mode == 1 ? s.Class : SourcePack(s.Record.Path), StringComparer.OrdinalIgnoreCase)

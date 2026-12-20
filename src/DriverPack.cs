@@ -947,6 +947,7 @@ namespace DrvInstaller
             Func<PickMode, string> pick = m => string.Join(",", PickForPcs(recs, new[] { back }, m, x => { }).OrderBy(i => i));
             if (pick(PickMode.Best) != "1" || pick(PickMode.Installed) != "0" || pick(PickMode.All) != "0,1")
                 return string.Format("pick for PC: best {0}, installed {1}, all {2}", pick(PickMode.Best), pick(PickMode.Installed), pick(PickMode.All));
+            if (!PickForPcs(new[] { recs[0], new InfRecord { Path = "" } }, new[] { back }, PickMode.Best, x => { }).SetEquals(new[] { 0 })) return "pick among the ticked";
             // The report ranks the same matches best first and points at what each mode took.
             var report = new List<DevicePick>();
             PickForPcs(recs, new[] { back }, PickMode.Installed, x => { }, report);

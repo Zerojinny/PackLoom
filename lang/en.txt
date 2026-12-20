@@ -1216,3 +1216,13 @@
 >Lists saved without PC names, serial numbers and Bluetooth addresses: {0}, in {1}
 <공유용으로 저장하지 못했습니다: 
 >Could not save for sharing: 
+<이 PC에 필요한 것만 남기기
+>Keep only what this PC needs
+<PC 목록에 필요한 것만 남기기...
+>Keep only what PC lists need...
+<체크한 드라이버가 없습니다. 드라이버 목록을 열거나 INF를 먼저 체크하세요.
+>No drivers are selected. Open a driver list or select INFs first.
+<체크한 INF 중에 이 장치들에 맞는 것이 없어 체크를 그대로 두었습니다.
+>None of the selected INFs fits these devices, so the selection was left as it is.
+<체크한 INF {0}개 중 필요한 {1}개만 남겼습니다 (장치 {2}개 중 {3}개 찾음).
+>Selected INFs: {0}, kept as needed: {1} (devices: {2}, found: {3}).
