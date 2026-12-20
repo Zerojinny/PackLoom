@@ -10,6 +10,8 @@ set SEVENZIP=/resource:third_party\7zip\7z.exe,7z.exe /resource:third_party\7zip
 rem PackLoom icon (tools\make-icon.ps1 draws it): the exe's icon, and a resource the windows load for their title bars.
 set ICON=/win32icon:src\packloom.ico
 set WINICON=%ICON% /resource:src\packloom.ico,packloom.ico
+rem The license the windows show (Dark.About), with 7-Zip's License.txt above.
+set WINICON=%WINICON% /resource:LICENSE,LICENSE
 rem English texts of the windows (src\Lang.cs); Korean is in the code itself.
 set LANGRES=/resource:lang\en.txt,en.txt
 if not exist bin mkdir bin

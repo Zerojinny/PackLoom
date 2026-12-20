@@ -199,11 +199,11 @@ static int CmdInstall(const vector<wstring>& a, const Settings& s)
 
 // ------------------------------------------------------------------- window ---
 
-enum { IDC_SOURCE = 100, IDC_FOLDER, IDC_FILE, IDC_PREVIEW, IDC_LIST, IDC_LOG, IDC_INSTALL, IDC_STATUS };
+enum { IDC_SOURCE = 100, IDC_FOLDER, IDC_FILE, IDC_PREVIEW, IDC_LIST, IDC_LOG, IDC_INSTALL, IDC_STATUS, IDC_ABOUT };
 enum { WM_APP_LOG = WM_APP + 1, WM_APP_PREVIEWED, WM_APP_INSTALLED, WM_APP_STEP };
 
 struct App {
-    HWND wnd = nullptr, source, folderBtn, fileBtn, list, log, installBtn, status;
+    HWND wnd = nullptr, source, folderBtn, fileBtn, list, log, installBtn, status, aboutBtn;
     HFONT font = nullptr, bold = nullptr;   // bold: the class rows
     Settings settings;
     Preview preview;
@@ -722,7 +722,8 @@ static void Layout(int w, int h)
     int listTop = m + rowH + m, bottomTop = h - m - rowH;
     MoveWindow(g.list, m, listTop, w - 2 * m, bottomTop - logH - 2 * m - listTop, TRUE);
     MoveWindow(g.log, m, bottomTop - logH - m, w - 2 * m, logH, TRUE);
-    MoveWindow(g.status, m, bottomTop + 4, w - btnW - 3 * m, rowH - 4, TRUE);
+    MoveWindow(g.status, m, bottomTop + 4, w - 2 * btnW - 4 * m, rowH - 4, TRUE);
+    MoveWindow(g.aboutBtn, w - 2 * btnW - 2 * m, bottomTop, btnW, rowH, TRUE);
     MoveWindow(g.installBtn, w - btnW - m, bottomTop, btnW, rowH, TRUE);
 }
 
@@ -749,6 +750,39 @@ static LRESULT CALLBACK ListProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, D
         hotRow = row; hotCol = col;
     }
     return DefSubclassProc(h, m, w, l);
+}
+
+static LRESULT CALLBACK AboutProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR)
+{
+    if (m == WM_KEYDOWN && w == VK_ESCAPE) { DestroyWindow(h); return 0; }
+    return DefSubclassProc(h, m, w, l);
+}
+
+// The program's license and 7-Zip's: a read-only edit box as a window of its own, beside the main one.
+static void ShowAbout()
+{
+    static HWND open = nullptr;
+    if (open && IsWindow(open)) { SetForegroundWindow(open); return; }
+    wstring raw = wstring(L"PackLoom (drvsetupxp " APP_VERSION L")\nCopyright (C) 2026 Zerojinny\n\n")
+        + T(L"자유 소프트웨어입니다. GNU GPL 버전 3 또는 그 이후 버전의 조건으로 쓰고, 고치고, 다시 배포할 수 있습니다. 아무 보증도 하지 않습니다.") + L"\n\n"
+        + T(L"소스 코드: ") + L"https://github.com/Zerojinny/PackLoom\n\n"
+        + T(L"함께 쓴 프로젝트: Snappy Driver Installer Origin (GPL 3 이상), 7-Zip (LGPL, 일부는 unRAR 제한과 BSD), zlib의 puff (drvsetupxp만, zlib 라이선스)") + L"\n\n\n"
+        + ResourceText(705) + L"\n\n" + ResourceText(703);
+    wstring text;
+    for (wchar_t c : raw) { if (c == L'\n') text += L"\r\n"; else if (c != L'\r') text += c; }
+    RECT r = {};
+    GetWindowRect(g.wnd, &r);
+    open = CreateWindowExW(0, L"EDIT", (wstring(L"PackLoom - ") + T(L"정보 및 라이선스")).c_str(),
+                           WS_POPUPWINDOW | WS_CAPTION | WS_THICKFRAME | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
+                           r.left + 40, r.top + 40, 680, 560, g.wnd, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!open) return;
+    SetWindowSubclass(open, AboutProc, 1, 0);
+    SendMessageW(open, WM_SETFONT, (WPARAM)g.font, FALSE);
+    SendMessageW(open, EM_SETLIMITTEXT, 0, 0);
+    SendMessageW(open, EM_REPLACESEL, FALSE, (LPARAM)text.c_str());   // not WM_SETTEXT: that is also its title
+    SendMessageW(open, EM_SETSEL, 0, 0);
+    SendMessageW(open, EM_SCROLLCARET, 0, 0);
+    ShowWindow(open, SW_SHOW);
 }
 
 static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -787,6 +821,7 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         g.log = make(L"EDIT", L"", WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, WS_EX_CLIENTEDGE, IDC_LOG);
         g.status = make(L"STATIC", L"", SS_LEFTNOWORDWRAP | SS_ENDELLIPSIS, 0, IDC_STATUS);
+        g.aboutBtn = make(L"BUTTON", T(L"정보"), WS_TABSTOP, 0, IDC_ABOUT);
         g.installBtn = make(L"BUTTON", T(L"설치"), WS_TABSTOP, 0, IDC_INSTALL);
         if (g.settings.autoExit) {
             g.exitCode = ERROR_CANCELLED;   // unless Finish says otherwise: the window was closed by hand
@@ -815,6 +850,7 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         ((MINMAXINFO*)lp)->ptMinTrackSize = { 640, 420 };
         return 0;
     case WM_COMMAND:
+        if (LOWORD(wp) == IDC_ABOUT) { ShowAbout(); return 0; }
         if (g.busy) return 0;
         switch (LOWORD(wp)) {
         case IDC_FOLDER: BrowseFolder(); return 0;

@@ -42,6 +42,7 @@ namespace DrvInstaller
         static void Usage()
         {
             Console.WriteLine("drvinst (PackLoom) - basic driver installer");
+            Console.WriteLine("Copyright (C) 2026 Zerojinny. Free software under the GNU GPL 3 or later, without any warranty.");
             Console.WriteLine("  drvinst scan [/problem]     list PnP devices + hardware IDs");
             Console.WriteLine("  drvinst collect [<file|folder>]   save this PC's devices with an oem*.inf driver or none");
             Console.WriteLine("      (default <COMPUTERNAME>.drvlist here); the driver pack window (driverpack_creator.exe, PC menu) picks their drivers");

@@ -281,9 +281,9 @@ static void ReadTexts(const wstring& text, std::map<wstring, wstring>& into, int
     }
 }
 
-static wstring BuiltInTexts()
+wstring ResourceText(int id)
 {
-    HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(704), MAKEINTRESOURCEW(10));
+    HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10));
     HGLOBAL h = r ? LoadResource(nullptr, r) : nullptr;
     const char* p = h ? (const char*)LockResource(h) : nullptr;
     return p ? DecodeText(std::string(p, SizeofResource(nullptr, r))) : wstring();
@@ -318,7 +318,7 @@ void LoadLanguage(const wstring& setting)
     }
     g_texts.clear();
     bool ko = IEq(code, L"ko");
-    if (!ko) ReadTexts(BuiltInTexts(), g_texts);   // English underneath, for what another language lacks
+    if (!ko) ReadTexts(ResourceText(704), g_texts);   // English underneath, for what another language lacks
     std::string bytes;
     if (!ko && ReadWholeFile(file(L"en"), bytes)) ReadTexts(DecodeText(bytes), g_texts);
     if (!IEq(code, L"en") && ReadWholeFile(file(code), bytes)) ReadTexts(DecodeText(bytes), g_texts);
@@ -1937,7 +1937,7 @@ bool SelfTest(wstring& msg)
     if (IsLanguageCode(L"auto") || IsLanguageCode(L"..\\x") || !IsLanguageCode(L"zh-TW")) { msg = L"selftest FAIL: language code"; return false; }
     int keys = 0;
     texts.clear();
-    ReadTexts(BuiltInTexts(), texts, &keys);
+    ReadTexts(ResourceText(704), texts, &keys);
     if (!keys || (int)texts.size() != keys) { msg = Fmt(L"selftest FAIL: en.txt, %d of %d texts usable", (int)texts.size(), keys); return false; }
 
     const wstring Id = L"PCI\\VEN_1234&DEV_5678";

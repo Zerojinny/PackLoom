@@ -247,6 +247,7 @@ namespace DrvInstaller
                 language.DropDownOpening += delegate { item.Checked = code.Equals(DriverService.Language, StringComparison.OrdinalIgnoreCase); };
             }
             _toolsMenu.Items.Add(language);
+            Dark.AddMenu(_toolsMenu, T("정보 및 라이선스..."), () => Dark.About(this));
             Dark.MenuButton(_toolsBtn, _toolsMenu);
             var appTitle = new Label { Text = "PackLoom", AutoSize = true, Font = Wb.Ui(this, 15, FontStyle.Bold) };
             var top = Dark.Row(11);

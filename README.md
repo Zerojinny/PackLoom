@@ -298,6 +298,8 @@ Copyright (C) 2026 Zerojinny
 PackLoom은 자유 소프트웨어다. GNU GPL 버전 3 또는 (원하면) 그 이후 버전의 조건으로 쓰고, 고치고, 다시 배포할 수 있다. 전문은 [LICENSE](LICENSE).
 고친 프로그램을 배포할 때는 그 소스도 같은 조건으로 공개해야 한다. 아무 보증도 하지 않는다.
 
+프로그램에서는 **정보 및 라이선스** 창에 나온다(driverpack_creator는 **도구 ▾**, drvsetup은 **설정**, drvsetupxp는 **정보** 단추). 전문은 이 exe들에 들어 있다. drvinst와 drvcollect는 도움말에 한 줄로 나온다.
+
 함께 쓴 다른 프로젝트:
 - **[Snappy Driver Installer Origin](https://www.glenn.delahoy.com/snappy-driver-installer-origin/)** (GPL 3 또는 이후 버전): 드라이버 점수·정렬·설치 판단과 색인(`indexes\*.bin`) 형식을 그 소스를 보고 같은 동작으로 만들었다.
 - **[7-Zip](https://www.7-zip.org/)** (Copyright (C) Igor Pavlov, GNU LGPL, 일부 코드는 unRAR 제한과 BSD): 고치지 않은 7z.exe·7z.dll을 exe에 넣고 별도 프로그램으로 실행한다. 조건은 [third_party/7zip/License.txt](third_party/7zip/License.txt)(x86은 [third_party/7zip-x86/License.txt](third_party/7zip-x86/License.txt)).

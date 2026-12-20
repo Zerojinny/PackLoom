@@ -1232,3 +1232,17 @@
 >INFs left out, not signed for the PC's Windows: {0} ({1})
 <장치에 맞는 INF {0}개는 서명이 PC의 Windows에 맞지 않습니다. 체크를 그대로 두었습니다.
 >None of the INFs that fit ({0}) is signed for the PC's Windows, so the selection was left as it is.
+<정보 및 라이선스
+>About and licenses
+<정보 및 라이선스...
+>About and licenses...
+<정보
+>About
+<소스 코드: 
+>Source code: 
+<닫기
+>Close
+<자유 소프트웨어입니다. GNU GPL 버전 3 또는 그 이후 버전의 조건으로 쓰고, 고치고, 다시 배포할 수 있습니다. 아무 보증도 하지 않습니다.
+>Free software: you may use, change and redistribute it under the terms of the GNU GPL, version 3 or later. It comes without any warranty.
+<함께 쓴 프로젝트: Snappy Driver Installer Origin (GPL 3 이상), 7-Zip (LGPL, 일부는 unRAR 제한과 BSD), zlib의 puff (drvsetupxp만, zlib 라이선스)
+>Built with: Snappy Driver Installer Origin (GPL 3 or later), 7-Zip (LGPL, parts under the unRAR restriction and BSD), zlib's puff (drvsetupxp only, zlib license)

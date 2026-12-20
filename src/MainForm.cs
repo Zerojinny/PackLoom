@@ -949,6 +949,9 @@ namespace DrvInstaller
                 wide(notice, 20);
                 wide(line(new Control[] { label(T("언어")), language }), 0);
                 wide(note(T("자동 설치와 언어는 다음에 drvsetup을 실행할 때부터 적용됩니다.")), 0);
+                var about = new Button { AutoSize = true };
+                Setup(about, T("정보 및 라이선스..."), () => Dark.About(dlg));
+                wide(about, 0);
                 var buttons = Dark.ButtonBar(k, ok, cancel);
                 dlg.Controls.Add(grid);
                 dlg.Controls.Add(buttons);

@@ -58,10 +58,13 @@ set "Z7=%Z7:\=/%"
 rem ICON 1: the PackLoom icon the C# tools use (src\packloom.ico), for Explorer and the window.
 for %%d in ("%~dp0..\src\packloom.ico") do set "ICO=%%~fd"
 set "ICO=%ICO:\=/%"
+rem 705: the license the about window shows.
+for %%d in ("%~dp0..\LICENSE") do set "LIC=%%~fd"
+set "LIC=%LIC:\=/%"
 rem 704: the English texts, the same file the C# tools carry.
 for %%d in ("%~dp0..\lang\en.txt") do set "EN=%%~fd"
 set "EN=%EN:\=/%"
-(echo 1 ICON "%ICO%"& echo 701 RCDATA "%Z7%/7z.exe"& echo 702 RCDATA "%Z7%/7z.dll"& echo 703 RCDATA "%Z7%/License.txt"& echo 704 RCDATA "%EN%") > "%OUT%\app.rc"
+(echo 1 ICON "%ICO%"& echo 701 RCDATA "%Z7%/7z.exe"& echo 702 RCDATA "%Z7%/7z.dll"& echo 703 RCDATA "%Z7%/License.txt"& echo 704 RCDATA "%EN%"& echo 705 RCDATA "%LIC%") > "%OUT%\app.rc"
 rc /fo "%OUT%\app.res" "%OUT%\app.rc" >nul || exit /b 1
 rem _WIN32_WINNT=0x0501: a Vista-only API is a compile error (they are loaded at run time instead).
 cl /nologo /O2 /MT /EHsc /W4 /utf-8 /std:c++14 /D_CRT_SECURE_NO_WARNINGS /D_WIN32_WINNT=0x0501 /DWINVER=0x0501 %XPDEF% ^

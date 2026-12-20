@@ -572,6 +572,48 @@ namespace DrvInstaller
             }
         }
 
+        // The program's license and those of what it carries, opened from a menu or the settings.
+        public static void About(Control owner)
+        {
+            float k = owner.DeviceDpi / 96f;
+            using (var f = new Form
+            {
+                Text = Titled(Lang.T("정보 및 라이선스")), MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent,
+                Font = SystemFonts.MessageBoxFont, ClientSize = new Size((int)(680 * k), (int)(560 * k)), MinimumSize = new Size((int)(480 * k), (int)(400 * k)),
+            })
+            {
+                var grid = new TableLayoutPanel { ColumnCount = 1, Dock = DockStyle.Fill, Padding = new Padding((int)(16 * k)) };
+                grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+                foreach (var line in new[] { "Copyright (C) 2026 Zerojinny", Lang.T("자유 소프트웨어입니다. GNU GPL 버전 3 또는 그 이후 버전의 조건으로 쓰고, 고치고, 다시 배포할 수 있습니다. 아무 보증도 하지 않습니다."),
+                                             Lang.T("소스 코드: ") + "https://github.com/Zerojinny/PackLoom",
+                                             Lang.T("함께 쓴 프로젝트: Snappy Driver Installer Origin (GPL 3 이상), 7-Zip (LGPL, 일부는 unRAR 제한과 BSD), zlib의 puff (drvsetupxp만, zlib 라이선스)") })
+                {
+                    grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                    grid.Controls.Add(new Label { Text = line, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, (int)(8 * k)) });
+                }
+                grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+                var text = new TextBox
+                {
+                    Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Margin = new Padding(0), AccessibleName = Lang.T("정보 및 라이선스"),
+                    Text = ResourceText("LICENSE") + "\r\n\r\n" + ResourceText("License.txt"),
+                };
+                grid.Controls.Add(text);
+                var close = new Button { Text = Lang.T("닫기"), DialogResult = DialogResult.OK };
+                f.Controls.Add(grid);
+                f.Controls.Add(ButtonBar(k, close));
+                f.AcceptButton = f.CancelButton = close;
+                f.Shown += delegate { text.Select(0, 0); close.Focus(); };
+                Apply(f);
+                f.ShowDialog(owner);
+            }
+        }
+
+        static string ResourceText(string name)
+        {
+            using (var s = typeof(Dark).Assembly.GetManifestResourceStream(name))
+            using (var r = new System.IO.StreamReader(s)) return r.ReadToEnd().Replace("\r\n", "\n").Replace("\n", "\r\n");
+        }
+
         // Every dialog's title bar carries the program name; callers that pass a window's Text already have it.
         static string Titled(string caption)
         {

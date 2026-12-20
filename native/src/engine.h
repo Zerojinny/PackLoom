@@ -123,6 +123,7 @@ wstring ErrText(DWORD code);
 wstring Fmt(const wchar_t* fmt, ...);
 void LoadLanguage(const wstring& setting);      // the ini's Language: "auto"/"" = as Windows; once, before any other thread
 const wchar_t* T(const wchar_t* ko);            // the text in that language, or the Korean itself
+wstring ResourceText(int id);   // a text build.cmd embeds (RCDATA)
 std::string ToUtf8(const wstring& s);
 wstring FromUtf8(const std::string& s);
 bool Inflate(const std::string& gz, std::string& out);   // gzip member -> bytes

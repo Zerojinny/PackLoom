@@ -46,6 +46,7 @@ namespace DrvInstaller
         static void Usage()
         {
             Console.WriteLine("drvcollect - save this PC's device list (devices with an oem*.inf driver or none) for drvinst's driver pack builder");
+            Console.WriteLine("Copyright (C) 2026 Zerojinny. Free software under the GNU GPL 3 or later, without any warranty.");
             Console.WriteLine("  drvcollect <ftp://host/dir/ | folder | \\\\server\\share\\dir> [/user:<u>] [/password:<p>]");
             Console.WriteLine("  or drvcollect.ini beside the exe: Target=..., User=..., Password=...");
             Console.WriteLine("  file: <COMPUTERNAME>.drvlist (replaced every run), with the PC's model key inside;");
