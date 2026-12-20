@@ -663,8 +663,15 @@ namespace DrvInstaller
                 // On SDIO's Synaptics touchpad set (8.4 GB): 7z defaults 3.4 GB, these 239 MB, zip 4.3 GB.
                 // .zip is multithreaded too; .wim is stored uncompressed.
                 string options = ext == ".7z" ? "-mx=7 -md=128m -mqs=on -mf=BCJ2 -mmt=on" : ext == ".zip" ? "-mmt=on" : "";
+                string add = string.Format("a -t{0} {1} \"{2}\" ", ext.Substring(1), options, full), rest = "";
+                if (ext == ".7z")
+                {   // INF and CAT in a block of their own, as in SDIO's packs: reading them then doesn't unpack
+                    // the whole pack into memory (32-bit SDIO can't do that for a big one).
+                    RunOrThrow(sevenZip, add + string.Format("-r \"{0}\\*.inf\" \"{0}\\*.cat\"", stage));
+                    rest = " -xr!*.inf -xr!*.cat";
+                }
                 if (sevenZip != null)
-                    RunOrThrow(sevenZip, string.Format("a -t{0} {1} \"{2}\" \"{3}\\*\"", ext.Substring(1), options, full, stage));
+                    RunOrThrow(sevenZip, add + string.Format("\"{0}\\*\"", stage) + rest);
                 else   // not CreateFromDirectory: .NET Framework writes '\' into entry names
                     using (var za = ZipFile.Open(full, ZipArchiveMode.Create))
                         foreach (var f in Directory.EnumerateFiles(stage, "*", SearchOption.AllDirectories))
@@ -1007,6 +1014,17 @@ namespace DrvInstaller
             MergePacks(new[] { pa, pb, fc }, pm, log.Add);
             if (names(pm) != "b/sub/b.inf,c/c.inf,drv/a.inf,drv/a.sys,drv~2/a.inf,drv~2/a.sys,readme.txt,same/s.inf") return "merged packs hold " + names(pm);
             if (!File.Exists(Path.Combine(fc, "c", "c.inf"))) return "merging moved a folder source's files";
+            if (Find7z() != null)
+            {   // .7z: every file once, and the block with the INF and CAT files holds nothing else
+                string p7 = Path.Combine(root, "made", "merged.7z"), list;
+                MergePacks(new[] { pa, zip }, p7, log.Add);
+                if (Run(Find7z(), "l -slt \"" + p7 + "\"", out list) != 0) return ".7z list: " + list;
+                var files = System.Text.RegularExpressions.Regex.Matches(list, @"^Path = ([^\r\n]+\.(\w+))\r?\nSize = [\s\S]*?^Block = (\d+)", System.Text.RegularExpressions.RegexOptions.Multiline)
+                    .Cast<System.Text.RegularExpressions.Match>().ToList();
+                Func<bool, List<string>> blocks = info => files.Where(m => (m.Groups[2].Value == "inf" || m.Groups[2].Value == "cat") == info).Select(m => m.Groups[3].Value).Distinct().ToList();
+                if (files.Count != files.Select(m => m.Groups[1].Value).Distinct().Count() || !files.Any(m => m.Groups[1].Value.EndsWith("a.sys"))
+                    || blocks(true).Count != 1 || blocks(false).Intersect(blocks(true)).Any()) return ".7z blocks: " + list;
+            }
             return null;
         }
     }
