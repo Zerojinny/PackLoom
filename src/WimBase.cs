@@ -89,6 +89,7 @@ namespace DrvInstaller
             if (File.Exists(file) && (flags & OpenWriteAccess) != 0)
                 try { File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite).Dispose(); }
                 catch (IOException) { throw new IOException(file + Lang.T(": 다른 프로그램이 이 WIM을 읽고 있어 쓸 수 없습니다. 목록 읽기 같은 작업이 끝난 뒤 다시 하세요.")); }   // 7-Zip reading it blocks writers; wimlib would only say "Failed to open a file"
+                catch (UnauthorizedAccessException) { throw new IOException(file + Lang.T(": 이 WIM에 쓸 권한이 없습니다. PackLoom을 관리자 권한으로 실행하거나 파일의 쓰기 권한을 확인하세요.")); }
             if (File.Exists(file)) Check(wimlib_open_wim(file, flags, out wim), file);
             else
             {
