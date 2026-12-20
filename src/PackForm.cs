@@ -785,7 +785,7 @@ namespace DrvInstaller
         // 목록 저장), each PC matched against its own Windows; adds to the ticks already there.
         // files == null: ask for them.
         // keep: pick among the ticked INFs only and untick the rest, as to take from someone's driver list what these
-        // PCs need (no files: this PC).
+        // PCs need (no files: this PC). Those not signed for the PC's Windows are left out, as shared lists hold old ones.
         async void PickForPcs(string[] files, bool keep = false)
         {
             if (_rows.Count == 0) { Notice(T("먼저 드라이버 목록을 읽으세요.")); return; }
@@ -815,16 +815,27 @@ namespace DrvInstaller
                 var lines = new List<string>();
                 var report = new List<DevicePick>();
                 var pcs = await Task.Run(() => files.Length == 0 ? new List<PcDevices> { DriverService.CollectDevices() } : DriverService.LoadDeviceLists(files, lines.Add));
-                var picked = await Task.Run(() => DriverService.PickForPcs(records, pcs, mode, lines.Add, report));
+                var picked = await Task.Run(() => DriverService.PickForPcs(records, pcs, mode, lines.Add, report, keep));
                 foreach (var l in lines) Log(l);
                 if (keep)
                 {
+                    // What the signature alone kept out.
+                    var unsigned = await Task.Run(() => DriverService.PickForPcs(records, pcs, mode, x => { }).Where(i => !picked.Contains(i)).ToList());
+                    if (unsigned.Count > 0)
+                        Log(string.Format(T("서명이 PC의 Windows에 맞지 않아 뺀 INF {0}개: {1}"), unsigned.Count,
+                                          string.Join(", ", unsigned.Take(10).Select(i => FileName(_rows[i].Record.Path))) + (unsigned.Count > 10 ? " …" : "")));
                     failed = picked.Count == 0;
-                    if (failed) { result = T("체크한 INF 중에 이 장치들에 맞는 것이 없어 체크를 그대로 두었습니다."); return; }
+                    if (failed)
+                    {
+                        result = unsigned.Count == 0 ? T("체크한 INF 중에 이 장치들에 맞는 것이 없어 체크를 그대로 두었습니다.")
+                               : string.Format(T("장치에 맞는 INF {0}개는 서명이 PC의 Windows에 맞지 않습니다. 체크를 그대로 두었습니다."), unsigned.Count);
+                        return;
+                    }
                     if (_pcs.Count > 0) ClearPcDevices();   // their picks are no longer ticked
                     Array.Clear(_ticked, 0, _ticked.Length);
                     result = string.Format(T("체크한 INF {0}개 중 필요한 {1}개만 남겼습니다 (장치 {2}개 중 {3}개 찾음)."), had, picked.Count,
-                                           report.Select(PickKey).Distinct().Count(), report.Where(p => p.Chosen >= 0).Select(PickKey).Distinct().Count());
+                                           report.Select(PickKey).Distinct().Count(), report.Where(p => p.Chosen >= 0).Select(PickKey).Distinct().Count())
+                           + (unsigned.Count == 0 ? "" : string.Format(T(" 서명이 맞지 않는 {0}개는 뺐습니다."), unsigned.Count));
                 }
                 int added = picked.Count(i => !_ticked[i]);
                 // Kept ones stay "ticked by hand" in the pack's record: a rebuild looks for newer versions of them, not

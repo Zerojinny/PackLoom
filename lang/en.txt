@@ -1226,3 +1226,9 @@
 >None of the selected INFs fits these devices, so the selection was left as it is.
 <체크한 INF {0}개 중 필요한 {1}개만 남겼습니다 (장치 {2}개 중 {3}개 찾음).
 >Selected INFs: {0}, kept as needed: {1} (devices: {2}, found: {3}).
+< 서명이 맞지 않는 {0}개는 뺐습니다.
+> Left out, not signed for this Windows: {0}.
+<서명이 PC의 Windows에 맞지 않아 뺀 INF {0}개: {1}
+>INFs left out, not signed for the PC's Windows: {0} ({1})
+<장치에 맞는 INF {0}개는 서명이 PC의 Windows에 맞지 않습니다. 체크를 그대로 두었습니다.
+>None of the INFs that fit ({0}) is signed for the PC's Windows, so the selection was left as it is.

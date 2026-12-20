@@ -334,7 +334,8 @@ namespace DrvInstaller
         // PCs on the same Windows are matched together, each distinct device (IDs + the driver
         // version it has) once: the union of what any PC of a model needs. log gets the PC count,
         // models (HardwareProfile) and, per Windows, devices found / without a driver in the source.
-        public static HashSet<int> PickForPcs(IList<InfRecord> records, IEnumerable<PcDevices> pcs, PickMode mode, Action<string> log, List<DevicePick> report = null)
+        // signedOnly: a driver whose catalog is not signed for the PC's Windows is reported as a candidate, never picked.
+        public static HashSet<int> PickForPcs(IList<InfRecord> records, IEnumerable<PcDevices> pcs, PickMode mode, Action<string> log, List<DevicePick> report = null, bool signedOnly = false)
         {
             var picked = new HashSet<int>();
             var list = pcs.ToList();
@@ -368,6 +369,7 @@ namespace DrvInstaller
                             pick.Candidates.Add(new PickCandidate { Row = x.i, Inf = x.c, MatchedId = x.m, ByHardwareId = IdIndex(d.HardwareIds, x.m) >= 0 });
                         report.Add(pick);
                     }
+                    if (signedOnly) matches = matches.Where(x => x.c.CatalogOk).ToList();
                     if (matches.Count == 0) { missing.Add(d.Name); continue; }
                     found.Add(ids);
                     if (IsDisk(d)) continue;   // a filter at best: its candidates are reported, none is chosen
@@ -948,6 +950,19 @@ namespace DrvInstaller
             if (pick(PickMode.Best) != "1" || pick(PickMode.Installed) != "0" || pick(PickMode.All) != "0,1")
                 return string.Format("pick for PC: best {0}, installed {1}, all {2}", pick(PickMode.Best), pick(PickMode.Installed), pick(PickMode.All));
             if (!PickForPcs(new[] { recs[0], new InfRecord { Path = "" } }, new[] { back }, PickMode.Best, x => { }).SetEquals(new[] { 0 })) return "pick among the ticked";
+            // Signed only: an older signed driver is taken over the PC's own unsigned version; none signed = none picked, still reported.
+            Func<string, InfRecord> cat = os =>
+            {
+                var signed = InfRecord.Parse(os + ".inf", "[Version]\r\nCatalogFile=a.cat\r\nDriverVer=01/01/2019,0.5\r\n[Manufacturer]\r\n%M%=Dev,NTamd64\r\n[Dev.NTamd64]\r\n%D%=I, PCI\\VEN_1234&DEV_5678\r\n");
+                signed.Cats["a.cat"] = "2:" + os;
+                return signed;
+            };
+            var signedRecs = new List<InfRecord> { recs[0], cat("10.0"), cat("6.1") };
+            var unsignedReport = new List<DevicePick>();
+            foreach (PickMode m in Enum.GetValues(typeof(PickMode)))
+                if (!PickForPcs(signedRecs, new[] { back }, m, x => { }, null, true).SetEquals(new[] { 1 })) return "signed only: " + m;
+            if (PickForPcs(new[] { recs[0], signedRecs[2] }, new[] { back }, PickMode.Best, x => { }, unsignedReport, true).Count != 0
+                || unsignedReport[0].Chosen != -1 || unsignedReport[0].Candidates.Count != 2) return "signed only: none signed";
             // The report ranks the same matches best first and points at what each mode took.
             var report = new List<DevicePick>();
             PickForPcs(recs, new[] { back }, PickMode.Installed, x => { }, report);
