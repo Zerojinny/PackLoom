@@ -225,6 +225,7 @@ namespace DrvInstaller
             UpdateThemeButton();
             Dark.AddMenu(_toolsMenu, T("내 팩 관리..."), () => new MyPacksForm(this).Show(this));
             _toolsMenu.Items.Add(new ToolStripSeparator());
+            Dark.AddMenu(_toolsMenu, T("SDIO base 만들기/업데이트..."), () => { using (var f = new BaseForm(wim => { _source = wim; LoadList(); })) f.ShowDialog(this); });
             Dark.AddMenu(_toolsMenu, T("드라이버팩 합치기..."), MergePacks);
             Dark.AddMenu(_toolsMenu, T("드라이버 폴더 합치기..."), MergeFolders);
             _toolsMenu.Items.Add(new ToolStripSeparator());
@@ -1412,10 +1413,12 @@ namespace DrvInstaller
                 catch (Exception ex) { Log(T("지우지 못함: ") + f + ": " + ex.Message); }
         }
 
-        // "sub/DP_LAN.7z|x/a.inf" -> "DP_LAN"; a loose INF -> the source folder's name.
+        // "sub/DP_LAN.7z|x/a.inf" -> "DP_LAN", in the SDIO base "DP_LAN_26111/x/a.inf" -> "DP_LAN_26111"; a loose INF -> the source's name.
         string SourcePack(string path)
         {
             int sep = path.IndexOf(DriverService.PackSep);
+            int top = path.IndexOf('/');
+            if (sep < 0 && top > 0 && DriverService.IsBasePack(path.Substring(0, top))) return path.Substring(0, top);
             string pack = sep >= 0 ? path.Substring(0, sep) : Directory.Exists(_loadedSource) ? _loadedSource.TrimEnd('\\') : _loadedSource;
             return Path.GetFileNameWithoutExtension(pack.Replace('/', '\\'));
         }

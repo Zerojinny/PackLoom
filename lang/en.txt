@@ -1246,3 +1246,85 @@
 >Free software: you may use, change and redistribute it under the terms of the GNU GPL, version 3 or later. It comes without any warranty.
 <함께 쓴 프로젝트: Snappy Driver Installer Origin (GPL 3 이상), 7-Zip (LGPL, 일부는 unRAR 제한과 BSD), zlib의 puff (drvsetupxp만, zlib 라이선스)
 >Built with: Snappy Driver Installer Origin (GPL 3 or later), 7-Zip (LGPL, parts under the unRAR restriction and BSD), zlib's puff (drvsetupxp only, zlib license)
+<, wimlib (LGPL 2.1 이상 또는 GPL 3 이상)
+>, wimlib (LGPL 2.1 or later, or GPL 3 or later)
+
+# ---- SDIO base
+<SDIO 팩을 모두 풀어 WIM 하나에 담아 둡니다. 이 WIM을 소스로 쓰면 드라이버팩을 만들 때 팩을 푸는 시간이 거의 들지 않습니다. SDIO를 업데이트한 뒤에는 새 팩과 바뀐 팩만 다시 넣습니다.
+>Keeps every SDIO pack unpacked in one WIM. With this WIM as the source, making a driver pack spends almost no time unpacking. After an SDIO update, only the new and changed packs are put in again.
+<SDIO 폴더
+>SDIO folder
+<base WIM 파일
+>Base WIM file
+<SDIO 폴더 (drivers 폴더가 있는 곳)
+>SDIO folder (the one with the drivers folder)
+<base WIM 파일 (있는 것을 고르면 이어서 씁니다)
+>Base WIM file (an existing one is updated)
+<WIM 정리
+>Tidy WIM
+<바뀐 팩의 옛 파일이 남은 WIM을 새로 써서 줄입니다. WIM만큼의 빈 공간이 필요합니다.
+>Writes the WIM again without the old files of replaced packs, so it gets smaller. Needs as much free space as the WIM takes.
+<소스로 열기
+>Open as source
+<멈추는 중...
+>Stopping...
+<업데이트
+>Update
+<SDIO 폴더에 없는 팩도 WIM에서 빼기 ({0}개)
+>Also remove packs that the SDIO folder no longer has ({0})
+<SDIO 폴더와 만들 WIM 파일을 고르세요.
+>Choose the SDIO folder and the WIM file to make.
+<SDIO 폴더가 없습니다: 
+>SDIO folder not found: 
+<WIM 파일은 .wim으로 끝나는 전체 경로로 적으세요.
+>Give the WIM file as a full path ending in .wim.
+<SDIO 팩과 WIM을 비교하는 중...
+>Comparing the SDIO packs with the WIM...
+<최신입니다: 팩 {0}개
+>Up to date: {0} packs
+<팩은 최신이고 색인만 만들면 됩니다.
+>The packs are up to date; only the index has to be made.
+<새 팩 {0}개, 바뀐 팩 {1}개, 그대로 {2}개
+>{0} new, {1} changed, {2} unchanged packs
+<중단
+>Stop
+<지금 풀고 있는 팩까지 넣고 멈춥니다. 다음에 이어서 할 수 있습니다.
+>Puts in the pack being unpacked, then stops. You can go on next time.
+<팩 {0}개를 넣지 못했습니다(로그 참고). 
+>{0} packs could not be put in (see the log). 
+<멈췄습니다. 
+>Stopped. 
+<끝났습니다. 
+>Done. 
+<정리했습니다: {0:0.0} GB 줄었습니다. 
+>Tidied: {0:0.0} GB smaller. 
+<하지 못했습니다: 
+>Failed: 
+<(걸린 시간 {0})
+>(took {0})
+<SDIO base 만들기/업데이트...
+>Make/update SDIO base...
+<: 이미지가 하나인 WIM만 쓸 수 있습니다.
+>: only a WIM with a single image can be used.
+<이 폴더에 SDIO 팩(이름_26111.7z 같은 파일)이 없습니다.
+>This folder has no SDIO packs (files like name_26111.7z).
+<이 WIM의 맨 위에 SDIO 팩 폴더(DP_..._26111)가 없습니다. 다른 파일 이름을 고르세요.
+>This WIM has no SDIO pack folders (DP_..._26111) at its top. Choose another file name.
+<WIM에 넣는 중: 팩 {0}개
+>Putting {0} packs into the WIM
+<넣음: {0}
+>Added: {0}
+<압축 푸는 중 ({0}/{1}): {2}
+>Unpacking ({0}/{1}): {2}
+<압축을 풀 빈 공간이 모자랍니다({0:0.0} GB 필요).
+>Not enough free space to unpack ({0:0.0} GB needed).
+<넣지 못함: {0}: {1}
+>Not added: {0}: {1}
+<소스에 없는 팩 {0}개를 빼는 중
+>Removing {0} packs the source no longer has
+<뺌: {0}
+>Removed: {0}
+<WIM을 새로 쓸 빈 공간이 모자랍니다({0:0.0} GB 필요).
+>Not enough free space to write the WIM again ({0:0.0} GB needed).
+<WIM을 정리하는 중
+>Tidying the WIM

@@ -1139,7 +1139,7 @@ namespace DrvInstaller
             if (useIndex && image == 1)
                 foreach (var own in IndexCandidates(file))
                 {
-                    var records = LoadIndex(own, fi);
+                    var records = IndexFits(own, fi) ? LoadIndexParts(own) ?? LoadIndex(own, fi) : null;
                     if (records != null) { how = "index " + own; return records; }
                 }
             var read = ReadPack(file, ext, image, out how);
@@ -1312,6 +1312,8 @@ namespace DrvInstaller
 
         public static string Language = "auto";   // see Lang: auto = as Windows, or ko, en, any lang\<code>.txt beside the exe
 
+        public static string SdioFolder = "", BaseWim = "";   // the SDIO base window's fields
+
         public static void LoadSettings(string file)
         {
             if (!File.Exists(file)) return;
@@ -1332,6 +1334,8 @@ namespace DrvInstaller
                 if (key.Equals("RebootSilent", StringComparison.OrdinalIgnoreCase)) RebootSilent = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
                 if (key.Equals("LastListFolder", StringComparison.OrdinalIgnoreCase)) LastListFolder = FromIni("LastListFolder", value, dir);
                 if (key.Equals("MyPackFolder", StringComparison.OrdinalIgnoreCase)) MyPackFolder = FromIni("MyPackFolder", value, dir);
+                if (key.Equals("SdioFolder", StringComparison.OrdinalIgnoreCase)) SdioFolder = FromIni("SdioFolder", value, dir);
+                if (key.Equals("BaseWim", StringComparison.OrdinalIgnoreCase)) BaseWim = FromIni("BaseWim", value, dir);
                 if (key.Equals("ExtractFolder", StringComparison.OrdinalIgnoreCase)) ExtractFolder = FromIni("ExtractFolder", value, dir);
                 if (key.Equals("DeleteExtracted", StringComparison.OrdinalIgnoreCase)) DeleteExtracted = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
                 if (key.Equals("Language", StringComparison.OrdinalIgnoreCase) && value.Length > 0) Language = value;
@@ -1345,6 +1349,7 @@ namespace DrvInstaller
             File.WriteAllLines(file, new[] { "SdioIndex=" + SdioPlace, "SdioIndexFolder=" + ToIni("SdioIndexFolder", SdioIndexFolder, dir),
                                        "LastSource=" + ToIni("LastSource", LastSource, dir), "LastListFolder=" + ToIni("LastListFolder", LastListFolder, dir),
                                        "MyPackFolder=" + ToIni("MyPackFolder", MyPackFolder, dir),
+                                       "SdioFolder=" + ToIni("SdioFolder", SdioFolder, dir), "BaseWim=" + ToIni("BaseWim", BaseWim, dir),
                                        "ExtractFolder=" + ToIni("ExtractFolder", ExtractFolder, dir), "DeleteExtracted=" + (DeleteExtracted ? "1" : "0"),
                                        "AutoInstall=" + (AutoInstall ? "1" : "0"), "AutoInstallDelay=" + AutoInstallDelay, "RebootAfter=" + RebootAfter, "RebootSilent=" + (RebootSilent ? "1" : "0"),
                                        "Theme=" + (LightTheme ? "light" : "dark"), "Language=" + Language },
@@ -1576,7 +1581,8 @@ namespace DrvInstaller
         // and F:\SDIO, maybe copied elsewhere too): the same INFs with leading folders added or taken off
         // ("DP_X.7z|a/x.inf" <-> "drivers/DP_X.7z|a/x.inf"). The prefix is found from the paths themselves.
         // Returns them as here has them (in order; those that do not fit as they were), or null unless
-        // that fits more of them than they fit as they are.
+        // that fits more of them than they fit as they are. The SDIO base holds packs as folders, so
+        // "drivers/DP_X_26111.7z|a/x.inf" <-> "DP_X_26111/a/x.inf" too.
         public static List<string> Rebase(IList<string> paths, HashSet<string> here)
         {
             int asIs = paths.Count(here.Contains);
@@ -1594,7 +1600,13 @@ namespace DrvInstaller
             List<string> best = null;
             int bestFit = asIs;
             foreach (var cand in adds.Select(x => (Func<string, string>)(p => x + p))
-                         .Concat(strips.Select(x => (Func<string, string>)(p => p.StartsWith(x, StringComparison.OrdinalIgnoreCase) ? p.Substring(x.Length) : p))))
+                         .Concat(strips.Select(x => (Func<string, string>)(p => p.StartsWith(x, StringComparison.OrdinalIgnoreCase) ? p.Substring(x.Length) : p)))
+                         .Concat(new Func<string, string>[]
+                         {
+                             p => Regex.Replace(p, @"^(?:[^|]*/)?([^/|]+_\d{5})\.7z\|", "$1/", RegexOptions.IgnoreCase),
+                             p => Regex.Replace(p, @"^([^/|]+_\d{5})/", "$1.7z|"),
+                             p => Regex.Replace(p, @"^([^/|]+_\d{5})/", "drivers/$1.7z|"),
+                         }))
             {
                 var mapped = paths.Select(p => { string q = cand(p); return here.Contains(q) ? q : p; }).ToList();
                 int fit = mapped.Count(here.Contains);
@@ -1682,20 +1694,44 @@ namespace DrvInstaller
             w.Write('\n');
         }
 
-        // Null when the index is stale (pack changed), from another format, or broken.
+        static bool HeaderFits(string header, FileInfo pack)
+        {
+            // Only the size decides freshness: copying packs to another PC or drive often changes
+            // their write time (h[3], kept for reference), and a rebuilt pack almost never keeps its size.
+            string[] h = (header ?? "").Split('\t');
+            return h.Length == 4 && h[0] == "drvidx" && h[1] == "4" && (pack == null || h[2] == pack.Length.ToString(CultureInfo.InvariantCulture));
+        }
+
+        // Whether LoadIndex would take this file, by its first line.
+        static bool IndexFits(string file, FileInfo pack)
+        {
+            try { using (var r = new StreamReader(new GZipStream(File.OpenRead(file), CompressionMode.Decompress), Encoding.UTF8)) return HeaderFits(r.ReadLine(), pack); }
+            catch (Exception) { return false; }   // missing or broken
+        }
+
+        // The SDIO base's index also lies beside itself as one file per pack folder (<name>.parts\<folder>.drvidx), read
+        // side by side: 52,741 INFs in 10 s from the one file. Null when there are none or one is broken.
+        static List<InfRecord> LoadIndexParts(string index)
+        {
+            string dir = index.Substring(0, index.Length - IndexExt.Length) + ".parts";
+            if (!Directory.Exists(dir)) return null;
+            var parts = Directory.GetFiles(dir, "*" + IndexExt).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).AsParallel().AsOrdered().Select(f =>
+            {
+                var records = LoadIndex(f, null);
+                if (records != null) foreach (var r in records) r.Path = Path.GetFileNameWithoutExtension(f) + "/" + r.Path;
+                return records;
+            }).ToList();
+            return parts.Count == 0 || parts.Contains(null) ? null : parts.SelectMany(p => p).ToList();
+        }
+
+        // Null when the index is stale (pack changed; pack null: not looked at), from another format, or broken.
         static List<InfRecord> LoadIndex(string file, FileInfo pack)
         {
             try
             {
                 using (var r = new StreamReader(new GZipStream(File.OpenRead(file), CompressionMode.Decompress), Encoding.UTF8))
                 {
-                    string[] h = (r.ReadLine() ?? "").Split('\t');
-                    // Only the size decides freshness: copying packs to another PC or drive often changes
-                    // their write time (h[3], kept for reference), and a rebuilt pack almost never keeps its size.
-                    if (h.Length != 4 || h[0] != "drvidx" || h[1] != "4"
-                        || h[2] != pack.Length.ToString(CultureInfo.InvariantCulture))
-                        return null;
-                    return ReadRecords(r);
+                    return HeaderFits(r.ReadLine(), pack) ? ReadRecords(r) : null;
                 }
             }
             catch (Exception)
@@ -1936,7 +1972,7 @@ namespace DrvInstaller
             {
                 if (_runTemp != null) return _runTemp;
                 DeleteStaleTempDirs();
-                string d = Path.Combine(Path.GetTempPath(), "drvinst_run_" + Guid.NewGuid().ToString("N"));
+                string d = Path.Combine(Path.GetTempPath(), "drvinst_run_" + Guid.NewGuid().ToString("N").Substring(0, 8));   // short: packs' files lie deep
                 Directory.CreateDirectory(d);
                 _runTempInUse = new FileStream(Path.Combine(d, "inuse"), FileMode.CreateNew, FileAccess.Write,
                                                FileShare.None, 1, FileOptions.DeleteOnClose);

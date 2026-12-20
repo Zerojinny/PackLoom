@@ -261,6 +261,24 @@ drvcollect D:\drvlists
 - 드라이버팩 창의 **불러오기**로 읽은 소스는 같은 폴더에 `source_<해시>.txt`(소스 파일들의 이름·크기 해시)가 남아,
   다음 실행 때 소스가 그대로면 이 색인들로 목록을 엽니다.
 
+### SDIO base: 팩을 풀어 둔 WIM 하나
+
+SDIO 팩(.7z)은 드라이버 몇 개만 꺼내도 팩 대부분을 풀어야 합니다. 팩을 자주 만든다면 SDIO 팩을 모두 풀어 WIM 하나(base)에 담아 두고,
+그 WIM을 소스로 쓰세요. 드라이버를 거의 바로 꺼냅니다.
+
+1. **도구 ▾ → SDIO base 만들기/업데이트...**를 엽니다.
+2. **SDIO 폴더**(`drivers` 폴더가 있는 곳)와 **base WIM 파일**을 고르고 **만들기**를 누릅니다. 이미 만들어 둔 WIM을 골라도 됩니다. 맨 위에 `DP_..._26111` 같은 팩 폴더가 있으면 이어서 씁니다.
+3. 끝나면 **소스로 열기**를 누르거나, 소스에서 그 WIM을 고릅니다.
+
+- **SDIO를 업데이트한 뒤**에는 같은 창에서 **업데이트**를 누릅니다. 팩 이름 끝의 숫자를 비교해 새 팩과 바뀐 팩만 다시 넣습니다.
+- **SDIO 폴더에 없는 팩도 WIM에서 빼기**: SDIO가 이름을 바꾸거나 없앤 팩을 WIM에서 뺍니다. 체크하지 않으면 남겨 둡니다.
+- **중단**하거나 창을 닫으면 지금 푸는 팩까지 넣고 멈추며, 다음에 이어서 합니다.
+- **WIM 정리**: 바뀐 팩의 옛 파일이 WIM 안에 남아 조금씩 커집니다. 가끔 눌러 줄이면 됩니다. WIM만큼의 빈 공간이 필요합니다.
+- 관리자 권한도 마운트도 필요 없습니다. SDIO 전체는 WIM이 약 140 GB이고, 만드는 동안 임시 폴더(`%TEMP%`)에 40 GB쯤의 빈 공간이 있어야 합니다. 모자라면 WIM이 있는 드라이브에 풉니다.
+- **원래 SDIO 폴더는 지우지 마세요.** SDIO는 WIM을 읽지 못하고, 업데이트도 7z 팩으로 받습니다.
+- WIM 옆의 `indexes` 폴더가 이 WIM의 색인입니다. WIM을 옮길 때 함께 옮기면 목록이 바로 열립니다.
+- 7z 팩으로 만든 드라이버 목록(.drvsel)은 팩 버전이 같으면 base에서도 그대로 체크됩니다.
+
 ## 9. 설정 파일
 
 drvsetup.exe와 drvsetupxp.exe는 exe 옆의 `drvsetup.ini`를 읽습니다. 없으면 drvsetup.exe가 처음 설정을 저장할 때 만듭니다.
@@ -280,6 +298,7 @@ driverpack_creator.exe는 따로 `driverpack_creator.ini`만 씁니다(키는 �
 | `Language` | auto / ko / en / 언어 코드 | 화면 언어. `auto`(기본)는 Windows 표시 언어를 따르고, 그 언어가 없으면 영어입니다. 아래 "화면 언어"를 보세요. |
 | `SdioIndex` | Auto / Same / Folder / Off | SDIO 색인 찾는 곳 |
 | `SdioIndexFolder` | 폴더 | `SdioIndex=Folder`일 때의 위치 |
+| `SdioFolder`, `BaseWim` | 폴더, 파일 | SDIO base 창의 SDIO 폴더와 WIM 파일 (driverpack_creator.exe) |
 | `LastListFolder` | 폴더 | 장치 목록 창이 열리는 폴더 |
 | `MyPackFolder` | 폴더 | 내 팩 관리 창이 여는 폴더 |
 
@@ -378,6 +397,7 @@ vs_BuildTools.exe --add Microsoft.VisualStudio.Component.VC.v141.x86.x64 --add M
 
 ### 2026-12-20
 
+- SDIO 팩을 모두 풀어 WIM 하나에 담아 두고, SDIO를 업데이트한 뒤에는 바뀐 팩만 갱신할 수 있습니다(8장 "SDIO base").
 - 드라이버 목록을 내보낸 파일로 다른 사람과 나눌 수 있고, 소스가 달라도 비슷한 드라이버를 체크합니다(7장).
 - 체크한 INF 중 내 PC나 PC 목록에 필요한 것만 남길 수 있습니다(7장).
 - PC 장치 목록을 개인 정보 없이 공유용으로 저장할 수 있습니다(7장).

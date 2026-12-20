@@ -28,7 +28,7 @@ namespace DrvInstaller
                     case "inventory": return CmdInventory(args.Skip(1).ToArray());
                     case "mergepacks": return CmdMergePacks(args.Skip(1).ToArray());
                     case "install":  return CmdInstall(args.Skip(1).ToArray());
-                    case "selftest": { string m; bool ok = DriverService.SelfTest(out m); Console.WriteLine(m); return ok ? 0 : 1; }
+                    case "selftest": { string m; bool ok = DriverService.SelfTest(out m); string bad = ok ? DriverService.TestBase() : null; Console.WriteLine(bad != null ? "selftest FAIL: SDIO base: " + bad : m + (ok ? " + SDIO base" : "")); return ok && bad == null ? 0 : 1; }
                     default:         Usage(); return 1;
                 }
             }

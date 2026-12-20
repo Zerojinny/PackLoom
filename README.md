@@ -248,6 +248,14 @@ drvcollect            (drvcollect.ini 사용)
 - 목록은 색인(자체·SDIO)을 쓰므로 색인을 먼저 만들어 두면 빠르다. 자체 색인 형식이 3이 되어(2: 장치 종류·제공자, 3: 장치 이름 추가) 예전 색인은 다시 만들어진다.
   `indexes\`에 직접 만들어 둔 색인은 **색인 → 색인 만들기**로 다시 만들어야 빠르다(그 전까지는 SDIO 색인이나 팩을 직접 읽는다).
 
+**SDIO base** (드라이버팩 창 **도구 ▾ → SDIO base 만들기/업데이트...**, src\WimBase.cs, src\BaseForm.cs): SDIO 팩을 모두 풀어 XPRESS `.wim` 하나에 팩마다 폴더 하나(`DP_LAN_Intel_26111\`)로 담는다.
+- 팩 이름 끝 다섯 자리(버전)만 비교해 새 팩과 바뀐 팩만 다시 넣는다. wimlib(third_party\wimlib, WimSmith 프로젝트가 시험한 1.14.5)를 DLL로 불러 마운트와 관리자 권한 없이 쓴다.
+- 푼 팩이 10GB 모일 때마다 한 번에 쓴다(`BaseBatch`): 쓸 때마다 전체 파일 목록을 다시 쓰기 때문이다. 새 내용은 끝에 덧붙이고 헤더를 마지막에 바꾸므로, 쓰는 도중 강제 종료해도 WIM은 그 전 상태로 남는다(확인함).
+- 색인: `<WIM 폴더>\indexes\<이름>.drvidx`(모든 프로그램, drvsetupxp 포함)와 팩 폴더별 `<이름>.parts\*.drvidx`. C# 프로그램은 parts를 동시에 읽는다(INF 52,741개: 6초 → 1.1초). 업데이트는 넣은 팩의 INF만 다시 읽는다.
+- 측정(SSD): 팩 8개(풀면 14GB) 만들기 111초. INF 12개로 팩 만들기에서 꺼내기 5.7초 → 0.4초, 전체 9.3초 → 3.9초(나머지는 7z 압축), .wim으로 만들면 0.5초.
+- solid WIM은 쓰지 않는다: 크기는 7z에 가까워지지만 꺼내는 속도도 7z와 같아진다(2.8GB 팩: XPRESS 1,247MB·0.3초, solid 382MB·6.1초, 7z 281MB·6.7초).
+- 7z 팩으로 만든 목록(`DP_X_26111.7z|a/x.inf`)과 base(`DP_X_26111/a/x.inf`)는 `Rebase`가 맞춘다.
+
 **선별 추출**: 압축을 통째로 풀지 않고, 먼저 INF만 읽어 이 PC의 하드웨어 ID(HardwareID+CompatibleID)와
 대조한 뒤 고른 INF의 폴더만 추출한다(대형 팩에서 시간·용량 절약). 설계는 자매 프로젝트 `pedrv`를 참고했다.
 
@@ -274,6 +282,8 @@ src\MainForm.cs        WinForms GUI (DriverService를 백그라운드 스레드�
 src\PackForm.cs        GUI 드라이버팩 만들기 창
 src\MyPacks.cs         내 팩 기록(drvpack.txt) 쓰기·읽기, 소스와 비교 (DriverService의 partial)
 src\MyPacksForm.cs     GUI 내 팩 관리 창
+src\WimBase.cs         wimlib 호출과 SDIO base 만들기·업데이트·정리 (DriverService의 partial)
+src\BaseForm.cs        GUI SDIO base 창
 tools\gui-smoke.ps1    GUI 화면 자동 점검 스크립트
 build.cmd              csc 빌드 스크립트 (CLI + GUI)
 src\app.config         서버 GC 설정. build.cmd가 dev\drvinst·driverpack_creator·drvsetup 옆에 <exe>.exe.config로 복사
@@ -312,6 +322,7 @@ PackLoom은 자유 소프트웨어다. GNU GPL 버전 3 또는 (원하면) 그 �
 함께 쓴 다른 프로젝트:
 - **[Snappy Driver Installer Origin](https://www.glenn.delahoy.com/snappy-driver-installer-origin/)** (GPL 3 또는 이후 버전): 드라이버 점수·정렬·설치 판단과 색인(`indexes\*.bin`) 형식을 그 소스를 보고 같은 동작으로 만들었다.
 - **[7-Zip](https://www.7-zip.org/)** (Copyright (C) Igor Pavlov, GNU LGPL, 일부 코드는 unRAR 제한과 BSD): 고치지 않은 7z.exe·7z.dll을 exe에 넣고 별도 프로그램으로 실행한다. 조건은 [third_party/7zip/License.txt](third_party/7zip/License.txt)(x86은 [third_party/7zip-x86/License.txt](third_party/7zip-x86/License.txt)).
+- **[wimlib](https://wimlib.net/)** 1.14.5 (Copyright (C) Eric Biggers, LGPL 2.1 이상 또는 GPL 3 이상, libdivsufsort-lite는 MIT): 고치지 않은 libwim-15.dll을 driverpack_creator.exe에 넣고 SDIO base에 쓴다. 조건은 [third_party/wimlib/COPYING.txt](third_party/wimlib/COPYING.txt)와 그 옆의 파일들.
 - **[zlib](https://zlib.net/)의 puff** (Copyright (C) Mark Adler, zlib 라이선스): drvsetupxp의 gzip 풀기가 이것을 고친 것이다. 조건은 `native/src/engine.cpp`에 있다.
 
 드라이버 파일은 이 라이선스의 대상이 아니다. 저작권은 각 제조사에 있으니, 만든 팩을 남에게 배포하기 전에 제조사의 조건을 확인한다.
