@@ -1133,8 +1133,18 @@ bool SourceExists(const wstring& path)
 
 static bool IsPackExt(const wstring& ext) { return ext == L".ZIP" || ext == L".7Z" || ext == L".WIM"; }
 
-// .NET's EnumerateFiles(AllDirectories) order: a folder's files, then each subfolder in turn.
-static void WalkFiles(const wstring& dir, bool (*want)(const wstring&), vector<wstring>& out)
+// An SDIO pack unpacked into a folder of its name ("DP_LAN_Intel_26111"), read and indexed as one pack: the C#
+// version's PackFolderName, ^DP_[^.]+_\d{5}$.
+static bool IsPackFolder(const wstring& dir)
+{
+    wstring n = Upper(NameOf(dir));
+    if (n.size() < 10 || n.compare(0, 3, L"DP_") || n[n.size() - 6] != L'_' || n.find(L'.') != wstring::npos) return false;
+    return n.find_first_not_of(L"0123456789", n.size() - 5) == wstring::npos;
+}
+
+// .NET's EnumerateFiles(AllDirectories) order: a folder's files, then each subfolder in turn. With packFolders, pack
+// folders go there without looking into them.
+static void WalkFiles(const wstring& dir, bool (*want)(const wstring&), vector<wstring>& out, vector<wstring>* packFolders = nullptr)
 {
     vector<wstring> subdirs;
     WIN32_FIND_DATAW fd;
@@ -1143,11 +1153,11 @@ static void WalkFiles(const wstring& dir, bool (*want)(const wstring&), vector<w
     do {
         if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
         wstring p = Join(dir, fd.cFileName);
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) subdirs.push_back(p); }
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) (packFolders && IsPackFolder(p) ? *packFolders : subdirs).push_back(p); }
         else if (want(p)) out.push_back(p);
     } while (FindNextFileW(h, &fd));
     FindClose(h);
-    for (auto& s : subdirs) WalkFiles(s, want, out);
+    for (auto& s : subdirs) WalkFiles(s, want, out, packFolders);
 }
 
 static wstring RelSlash(const wstring& root, const wstring& p)
@@ -1157,11 +1167,11 @@ static wstring RelSlash(const wstring& root, const wstring& p)
     return r;
 }
 
-static vector<InfRecord> RecordsFromFolder(const wstring& folder)
+static vector<InfRecord> RecordsFromFolder(const wstring& folder, vector<wstring>* packFolders = nullptr)
 {
     wstring root = FullPath(folder);
     vector<wstring> files;
-    WalkFiles(root, [](const wstring& p) { return ExtOf(p) == L".INF"; }, files);
+    WalkFiles(root, [](const wstring& p) { return ExtOf(p) == L".INF"; }, files, packFolders);
     vector<InfRecord> records;
     for (auto& inf : files) {
         std::string bytes;
@@ -1178,8 +1188,8 @@ static vector<InfRecord> RecordsFromFolder(const wstring& folder)
 
 static vector<wstring> PackFiles(const wstring& folder)
 {
-    vector<wstring> packs;
-    WalkFiles(folder, [](const wstring& p) { return IsPackExt(ExtOf(p)); }, packs);
+    vector<wstring> packs, packFolders;   // a .zip some driver in a pack folder carries is not a pack
+    WalkFiles(folder, [](const wstring& p) { return IsPackExt(ExtOf(p)); }, packs, &packFolders);
     std::sort(packs.begin(), packs.end(), [](const wstring& a, const wstring& b) { return Upper(a) < Upper(b); });
     return packs;
 }
@@ -1247,6 +1257,27 @@ static bool ImagePrefix(const wstring& archive, int image, wstring& prefix, wstr
     if (image > images) { error = Fmt(L"%s has %d image(s); there is no image %d", NameOf(archive).c_str(), images, image); return false; }
     if (images > 1) prefix = Fmt(L"%d\\", image);
     return true;
+}
+
+// What tells a changed pack: a file's size; for a pack folder a number from the names (and file sizes) right in it,
+// the same as the C# version's PackSize.
+static ULONGLONG PackSize(const wstring& pack)
+{
+    if (!IsDir(pack)) return FileSize(pack);
+    ULONGLONG sum = 0;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(LongPath(Join(pack, L"*")).c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    do {
+        if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+        wstring s = Lower(fd.cFileName);
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) s += Fmt(L"|%llu", ((ULONGLONG)fd.nFileSizeHigh << 32) | fd.nFileSizeLow);
+        ULONGLONG f = 14695981039346656037ULL;   // FNV-1a 64
+        for (wchar_t c : s) { f ^= c; f *= 1099511628211ULL; }
+        sum += f;
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return sum & 0x7FFFFFFFFFFFFFFFULL;
 }
 
 // Our index (.drvidx: gzip'd UTF-8 tab-separated lines), fresh when the pack size matches.
@@ -1326,17 +1357,19 @@ static vector<wstring> IndexCandidates(const wstring& pack)
     return out;
 }
 
-// A pack's INFs: a fresh index, else its .inf/.cat files through 7-Zip.
+// A pack's INFs: a fresh index, else its .inf/.cat files, from a pack file through 7-Zip.
 // shortcut: SDIO's indexes\*.bin are not read here (the C# version uses them); index the packs with drvinst index.
 static bool PackRecords(const wstring& path, vector<InfRecord>& records, wstring& error)
 {
     int image;
     wstring file = SplitImageIndex(path, image);
-    if (!IsFile(file)) { error = L"path not found: " + path; return false; }
-    if (!IsPackExt(ExtOf(file))) { error = L"unsupported source type: " + ExtOf(file); return false; }
+    bool folder = IsDir(file);
+    if (!folder && !IsFile(file)) { error = L"path not found: " + path; return false; }
+    if (!folder && !IsPackExt(ExtOf(file))) { error = L"unsupported source type: " + ExtOf(file); return false; }
     if (image == 1)
         for (auto& idx : IndexCandidates(file))
-            if (LoadIndex(idx, FileSize(file), records)) return true;
+            if (LoadIndex(idx, PackSize(file), records)) return true;
+    if (folder) { records = RecordsFromFolder(file); return true; }
     wstring tmp = NewTempDir(L"drvinst_inf_");
     bool ok = Run7z(L"x " + Q(file) + L" -o" + Q(tmp) + L" -r \"*.inf\" \"*.cat\" -y", error);
     wstring prefix;
@@ -1358,7 +1391,14 @@ vector<InfRecord> ListRecords(const wstring& source, vector<wstring>& errors)
         return r;
     }
     wstring root = FullPath(source);
-    vector<InfRecord> records = RecordsFromFolder(root);
+    vector<wstring> packFolders;
+    vector<InfRecord> records = RecordsFromFolder(root, &packFolders);
+    std::sort(packFolders.begin(), packFolders.end(), [](const wstring& a, const wstring& b) { return Upper(a) < Upper(b); });
+    for (auto& dir : packFolders) {
+        vector<InfRecord> part;
+        wstring e;
+        if (PackRecords(dir, part, e)) for (auto& r : part) { r.path = RelSlash(root, dir) + L"/" + r.path; records.push_back(r); }
+    }
     for (auto& pack : PackFiles(root)) {
         wstring rel = RelSlash(root, pack), e;
         vector<InfRecord> part;
@@ -1939,6 +1979,9 @@ bool SelfTest(wstring& msg)
     texts.clear();
     ReadTexts(ResourceText(704), texts, &keys);
     if (!keys || (int)texts.size() != keys) { msg = Fmt(L"selftest FAIL: en.txt, %d of %d texts usable", (int)texts.size(), keys); return false; }
+
+    if (!IsPackFolder(L"D:\\sdio\\DP_LAN_Intel_26111") || IsPackFolder(L"D:\\DP_LAN_2611") || IsPackFolder(L"D:\\DP_A_26111.x_26111") || IsPackFolder(L"D:\\LAN_Intel_26111"))
+    { msg = L"selftest FAIL: pack folder names"; return false; }
 
     const wstring Id = L"PCI\\VEN_1234&DEV_5678";
     TargetOs os;

@@ -653,7 +653,7 @@ namespace DrvInstaller
                 worst = Worse(worst, Install(folder, out o));
                 sb.AppendLine(o.TrimEnd());
             }
-            foreach (var pack in PackFiles(folder))
+            foreach (var pack in PacksOf(SourceFiles(folder, null), null))
             {
                 string temp = NewInstallDir(PackLabel(pack));
                 try
@@ -872,12 +872,39 @@ namespace DrvInstaller
         // ("DP_Chipset.7z|AMD/x.inf"): '|' can't occur in a Windows file name.
         public const char PackSep = '|';
 
-        // Driver pack files in a folder and its subfolders.
-        static List<string> PackFiles(string folder)
+        // An SDIO pack unpacked into a folder of its name ("DP_LAN_Intel_26111"): read and indexed as one pack, like its
+        // .7z (so a .zip some driver carries inside is not a pack of its own). Its name holds the version.
+        static readonly Regex PackFolderName = new Regex(@"^DP_[^.]+_\d{5}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        static bool HasExt(string file, params string[] exts) { return exts.Contains(Path.GetExtension(file).ToLowerInvariant()); }
+
+        // What counts in a folder source: INFs, catalogs and pack files, in one walk. Pack folders go to packFolders
+        // without looking into them (SDIO: half a million files); null: they are folders like any other.
+        static List<FileInfo> SourceFiles(string folder, List<string> packFolders)
         {
-            return Directory.EnumerateFiles(folder, "*.*", SearchOption.AllDirectories)
-                .Where(f => new[] { ".zip", ".7z", ".wim" }.Contains(Path.GetExtension(f).ToLowerInvariant()))
-                .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
+            var found = new List<FileInfo>();
+            Action<DirectoryInfo> walk = null;
+            walk = dir =>
+            {
+                var subs = new List<DirectoryInfo>();
+                foreach (var e in dir.EnumerateFileSystemInfos())
+                {
+                    var f = e as FileInfo;
+                    if (f != null) { if (HasExt(f.Name, ".inf", ".cat", ".zip", ".7z", ".wim")) found.Add(f); }
+                    else if (packFolders != null && PackFolderName.IsMatch(e.Name)) packFolders.Add(e.FullName);
+                    else subs.Add((DirectoryInfo)e);
+                }
+                subs.ForEach(walk);
+            };
+            walk(new DirectoryInfo(Path.GetFullPath(folder).TrimEnd('\\') + "\\"));
+            return found;
+        }
+
+        // Driver packs in a folder and its subfolders: files, then (unless packFolders is null) pack folders.
+        static List<string> PacksOf(List<FileInfo> files, List<string> packFolders)
+        {
+            return files.Select(f => f.FullName).Where(f => HasExt(f, ".zip", ".7z", ".wim")).OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+                .Concat((packFolders ?? new List<string>()).OrderBy(f => f, StringComparer.OrdinalIgnoreCase)).ToList();
         }
 
         // ---- choosing one driver per device ----
@@ -1091,9 +1118,11 @@ namespace DrvInstaller
             string how;
             if (!Directory.Exists(path)) return PackRecords(path, true, out how);
             string root = Path.GetFullPath(path).TrimEnd('\\');
-            var records = RecordsFromFolder(root);
+            var folders = new List<string>();
+            var files = SourceFiles(root, folders);
+            var records = RecordsOf(root, files.Select(f => f.FullName));
             // Packs are read side by side (7-Zip runs, index parsing); results keep pack order.
-            var packs = PackFiles(root);
+            var packs = PacksOf(files, folders);
             var parts = new List<InfRecord>[packs.Count];
             var fails = new Exception[packs.Count];
             System.Threading.Tasks.Parallel.For(0, packs.Count, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Workers }, i =>
@@ -1112,7 +1141,7 @@ namespace DrvInstaller
                 }
                 foreach (var r in parts[i])
                 {
-                    r.Path = rel + PackSep + r.Path;
+                    r.Path = rel + (folders.Contains(packs[i]) ? '/' : PackSep) + r.Path;
                     records.Add(r);
                 }
             }
@@ -1122,7 +1151,7 @@ namespace DrvInstaller
         // How many packs to read or extract at once: 7-Zip mostly uses one core per solid block.
         static int Workers { get { return Math.Max(1, Math.Min(Environment.ProcessorCount / 2, 8)); } }
 
-        // Every INF of a pack file (.zip/.7z/.wim[:N]) as records. With useIndex, our own
+        // Every INF of a pack file (.zip/.7z/.wim[:N]) or pack folder as records. With useIndex, our own
         // fresh index (.drvidx) is used first, then SDIO's (.bin, topped up from the pack for
         // the INFs it couldn't parse); otherwise, and failing those, the INFs and .cat files
         // are read from the pack. how says which.
@@ -1130,10 +1159,11 @@ namespace DrvInstaller
         {
             int image;
             string file = SplitImageIndex(path, out image);
-            if (!File.Exists(file))
+            bool folder = Directory.Exists(file);
+            if (!folder && !File.Exists(file))
                 throw new FileNotFoundException("path not found: " + path);
             string ext = Path.GetExtension(file).ToLowerInvariant();
-            if (ext != ".zip" && ext != ".7z" && ext != ".wim")
+            if (!folder && ext != ".zip" && ext != ".7z" && ext != ".wim")
                 throw new NotSupportedException("unsupported source type: " + ext);
             var fi = new FileInfo(file);
             if (useIndex && image == 1)
@@ -1142,7 +1172,8 @@ namespace DrvInstaller
                     var records = IndexFits(own, fi) ? LoadIndexParts(own) ?? LoadIndex(own, fi) : null;
                     if (records != null) { how = "index " + own; return records; }
                 }
-            var read = ReadPack(file, ext, image, out how);
+            how = "folder";
+            var read = folder ? RecordsFromFolder(file) : ReadPack(file, ext, image, out how);
             if (useIndex && image == 1 && IndexCacheDir.Length > 0)
                 try { Directory.CreateDirectory(IndexCacheDir); SaveIndex(CacheIndexFile(file), fi, read); }
                 catch (Exception) { }   // only a cache: the pack is read again next time
@@ -1211,8 +1242,13 @@ namespace DrvInstaller
         static List<InfRecord> RecordsFromFolder(string folder)
         {
             string root = Path.GetFullPath(folder).TrimEnd('\\');
+            return RecordsOf(root, Directory.EnumerateFiles(root, "*.inf", SearchOption.AllDirectories));
+        }
+
+        static List<InfRecord> RecordsOf(string root, IEnumerable<string> files)
+        {
             var records = new List<InfRecord>();
-            foreach (var inf in Directory.EnumerateFiles(root, "*.inf", SearchOption.AllDirectories))
+            foreach (var inf in files)
             {
                 if (!inf.EndsWith(".inf", StringComparison.OrdinalIgnoreCase)) continue; // *.inf also hits .info
                 var rec = InfRecord.Parse(inf.Substring(root.Length + 1).Replace('\\', '/'), File.ReadAllText(inf));
@@ -1504,7 +1540,7 @@ namespace DrvInstaller
         }
 
 
-        // Write <outDir>\<pack name>.drvidx for a pack file, or for every pack in a folder (loose
+        // Write <outDir>\<pack name>.drvidx for a pack file, or for every pack and pack folder in a folder (other loose
         // INFs are read directly, fast enough). A fresh index is kept; a missing, stale or broken
         // one is rebuilt, from SDIO's index when there is one (reading only the INFs it couldn't
         // parse), else from every INF in the pack. Returns how many packs failed.
@@ -1513,7 +1549,8 @@ namespace DrvInstaller
             int image;
             string file = SplitImageIndex(source, out image);
             if (image != 1) throw new ArgumentException("an index covers WIM image 1 only");
-            List<string> packs = Directory.Exists(source) ? PackFiles(source) : new List<string> { Path.GetFullPath(file) };
+            var folders = new List<string>();
+            List<string> packs = Directory.Exists(source) ? PacksOf(SourceFiles(source, folders), folders) : new List<string> { Path.GetFullPath(file) };
             Directory.CreateDirectory(outDir);
             int failed = 0, built = 0;
             foreach (var pack in packs)
@@ -1556,11 +1593,10 @@ namespace DrvInstaller
             string file = SplitImageIndex(source, out image);
             if (!Directory.Exists(source)) return new FileInfo(file).Length;
             string root = Path.GetFullPath(source).TrimEnd('\\');
-            var exts = new[] { ".inf", ".cat", ".zip", ".7z", ".wim" };
-            var files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-                                 .Where(f => exts.Contains(Path.GetExtension(f).ToLowerInvariant()))
-                                 .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
-                                 .Select(f => f.Substring(root.Length).ToLowerInvariant() + "|" + new FileInfo(f).Length);
+            var folders = new List<string>();
+            var files = SourceFiles(root, folders).Concat(folders.Select(d => new FileInfo(d)))
+                                 .OrderBy(f => f.FullName, StringComparer.OrdinalIgnoreCase)
+                                 .Select(f => f.FullName.Substring(root.Length).ToLowerInvariant() + "|" + PackSize(f));
             return (long)Fnv(string.Join("\n", files));
         }
 
@@ -1658,7 +1694,7 @@ namespace DrvInstaller
             string tmp = file + ".tmp";
             using (var w = new StreamWriter(new GZipStream(File.Create(tmp), CompressionLevel.Optimal), new UTF8Encoding(false)))
             {
-                IndexLine(w, "drvidx", "4", pack.Length.ToString(CultureInfo.InvariantCulture),
+                IndexLine(w, "drvidx", "4", PackSize(pack).ToString(CultureInfo.InvariantCulture),
                           pack.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture));
                 WriteRecords(w, records);
             }
@@ -1694,12 +1730,24 @@ namespace DrvInstaller
             w.Write('\n');
         }
 
+        // What tells a changed pack: a file's size; for a pack folder a number from the names (and file sizes) right in it.
+        // shortcut: a change deeper in a pack folder goes unseen (walking all of SDIO's takes many seconds); delete its
+        // index to have it read again. As PackSize in native\src\engine.cpp.
+        static long PackSize(FileInfo pack)
+        {
+            if (!Directory.Exists(pack.FullName)) return pack.Length;
+            ulong sum = 0;
+            foreach (var e in new DirectoryInfo(pack.FullName).EnumerateFileSystemInfos())
+                sum += Fnv(e.Name.ToLowerInvariant() + (e is FileInfo ? "|" + ((FileInfo)e).Length : ""));
+            return (long)(sum & long.MaxValue);
+        }
+
         static bool HeaderFits(string header, FileInfo pack)
         {
             // Only the size decides freshness: copying packs to another PC or drive often changes
             // their write time (h[3], kept for reference), and a rebuilt pack almost never keeps its size.
             string[] h = (header ?? "").Split('\t');
-            return h.Length == 4 && h[0] == "drvidx" && h[1] == "4" && (pack == null || h[2] == pack.Length.ToString(CultureInfo.InvariantCulture));
+            return h.Length == 4 && h[0] == "drvidx" && h[1] == "4" && (pack == null || h[2] == PackSize(pack).ToString(CultureInfo.InvariantCulture));
         }
 
         // Whether LoadIndex would take this file, by its first line.
@@ -2439,6 +2487,24 @@ namespace DrvInstaller
                 if (!log[0].StartsWith("up to date") || LoadIndex(Path.Combine(idx, "pack" + IndexExt), new FileInfo(packZip)) == null
                     || LoadIndex(Path.Combine(idx, "pack" + IndexExt), new FileInfo(grown)) != null)
                 { msg = "selftest FAIL: own index freshness: " + string.Join("; ", log); return false; }
+
+                // SDIO packs unpacked into folders: each is one pack with an index, read from it until what lies right in the
+                // folder changes; a .zip inside is not a pack.
+                string sdioDirs = Path.Combine(root, "dirs"), packDir = Path.Combine(sdioDirs, "DP_X_26111"), dirIdx = Path.Combine(sdioDirs, "indexes");
+                Directory.CreateDirectory(Path.Combine(packDir, "a"));
+                File.WriteAllText(Path.Combine(packDir, "a", "x.inf"), TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, PCI\\VEN_1"));
+                File.Copy(packZip, Path.Combine(packDir, "a", "inner.zip"));
+                File.WriteAllText(Path.Combine(sdioDirs, "loose.inf"), File.ReadAllText(Path.Combine(packDir, "a", "x.inf")));
+                Func<string> dirList = () => string.Join(",", ListRecords(sdioDirs, null).Select(r => r.Path));
+                BuildIndexes(sdioDirs, dirIdx, log.Add);
+                PackRecords(packDir, true, out how);
+                string dirFiles = string.Join(",", Directory.GetFiles(dirIdx).Select(Path.GetFileName));
+                if (dirList() != "loose.inf,DP_X_26111/a/x.inf" || dirFiles != "DP_X_26111.drvidx" || how != "index " + Path.Combine(dirIdx, "DP_X_26111.drvidx"))
+                { msg = "selftest FAIL: unpacked pack folder: " + dirList() + "; " + dirFiles + "; " + how; return false; }
+                Directory.CreateDirectory(Path.Combine(packDir, "b"));
+                File.Copy(Path.Combine(packDir, "a", "x.inf"), Path.Combine(packDir, "b", "y.inf"));
+                if (dirList() != "loose.inf,DP_X_26111/a/x.inf,DP_X_26111/b/y.inf")
+                { msg = "selftest FAIL: changed pack folder: " + dirList(); return false; }
 
                 // A source's saved list: opened while the source is the same, not once a pack in it changes.
                 string keepCache = IndexCacheDir;

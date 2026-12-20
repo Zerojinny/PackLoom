@@ -1757,7 +1757,7 @@ namespace DrvInstaller
                 grid.SetColumnSpan(badOut, 3);
                 grid.Controls.Add(new Label
                 {
-                    Text = T("팩 파일마다 <이름>.drvidx를 저장합니다. 이미 있는 최신 색인은 건너뛰고, SDIO 색인(indexes\\*.bin)이 있으면 그것을 바탕으로 만듭니다."),
+                    Text = T("팩 파일과 풀어 둔 SDIO 팩 폴더(DP_..._26111)마다 <이름>.drvidx를 저장합니다. 이미 있는 최신 색인은 건너뛰고, SDIO 색인(indexes\\*.bin)이 있으면 그것을 바탕으로 만듭니다."),
                     AutoSize = true, MaximumSize = new Size((int)(600 * k), 0)
                 }, 0, 4);
                 grid.SetColumnSpan(grid.GetControlFromPosition(0, 4), 4);

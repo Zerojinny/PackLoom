@@ -836,8 +836,8 @@
 >Source to index:
 <저장할 폴더:
 >Save in:
-<팩 파일마다 <이름>.drvidx를 저장합니다. 이미 있는 최신 색인은 건너뛰고, SDIO 색인(indexes\\*.bin)이 있으면 그것을 바탕으로 만듭니다.
->Saves <name>.drvidx for each pack file. Indexes that are up to date are skipped, and SDIO indexes (indexes\\*.bin) are used as a base when present.
+<팩 파일과 풀어 둔 SDIO 팩 폴더(DP_..._26111)마다 <이름>.drvidx를 저장합니다. 이미 있는 최신 색인은 건너뛰고, SDIO 색인(indexes\\*.bin)이 있으면 그것을 바탕으로 만듭니다.
+>Saves <name>.drvidx for each pack file and each folder of an unpacked SDIO pack (DP_..._26111). Indexes that are up to date are skipped, and SDIO indexes (indexes\\*.bin) are used as a base when present.
 <PackLoom - SDIO 색인 위치
 >PackLoom - SDIO index location
 <자동: 팩 폴더의 indexes\\, 없으면 상위 폴더의 indexes\\ (SDIO 기본 구조)
@@ -1250,14 +1250,14 @@
 >, wimlib (LGPL 2.1 or later, or GPL 3 or later)
 
 # ---- SDIO base
-<SDIO 팩을 모두 풀어 WIM 하나에 담아 둡니다. 이 WIM을 소스로 쓰면 드라이버팩을 만들 때 팩을 푸는 시간이 거의 들지 않습니다. SDIO를 업데이트한 뒤에는 새 팩과 바뀐 팩만 다시 넣습니다.
->Keeps every SDIO pack unpacked in one WIM. With this WIM as the source, making a driver pack spends almost no time unpacking. After an SDIO update, only the new and changed packs are put in again.
+<SDIO 팩을 모두 풀어 WIM 하나에 담아 둡니다. 이 WIM을 소스로 쓰면 드라이버팩을 만들 때 팩을 푸는 시간이 거의 들지 않습니다. SDIO를 업데이트한 뒤에는 새 팩과 바뀐 팩만 다시 넣습니다. 미리 풀어 둔 팩 폴더도 쓸 수 있으며, 그 폴더는 읽기만 합니다.
+>Keeps every SDIO pack unpacked in one WIM. With this WIM as the source, making a driver pack spends almost no time unpacking. After an SDIO update, only the new and changed packs are put in again. Packs you have already unpacked into folders work too; those folders are only read.
 <SDIO 폴더
 >SDIO folder
 <base WIM 파일
 >Base WIM file
-<SDIO 폴더 (drivers 폴더가 있는 곳)
->SDIO folder (the one with the drivers folder)
+<SDIO 폴더 (drivers 폴더가 있는 곳) 또는 풀어 둔 팩 폴더들이 있는 곳
+>SDIO folder (the one with the drivers folder), or the folder that holds your unpacked packs
 <base WIM 파일 (있는 것을 고르면 이어서 씁니다)
 >Base WIM file (an existing one is updated)
 <WIM 정리
@@ -1306,8 +1306,8 @@
 >Make/update SDIO base...
 <: 이미지가 하나인 WIM만 쓸 수 있습니다.
 >: only a WIM with a single image can be used.
-<이 폴더에 SDIO 팩(이름_26111.7z 같은 파일)이 없습니다.
->This folder has no SDIO packs (files like name_26111.7z).
+<이 폴더에 SDIO 팩(이름_26111.7z 같은 파일이나 이름_26111 같은 폴더)이 없습니다.
+>This folder has no SDIO packs (files like name_26111.7z or folders like name_26111).
 <이 WIM의 맨 위에 SDIO 팩 폴더(DP_..._26111)가 없습니다. 다른 파일 이름을 고르세요.
 >This WIM has no SDIO pack folders (DP_..._26111) at its top. Choose another file name.
 <WIM에 넣는 중: 팩 {0}개
@@ -1316,6 +1316,10 @@
 >Added: {0}
 <압축 푸는 중 ({0}/{1}): {2}
 >Unpacking ({0}/{1}): {2}
+<폴더 읽는 중 ({0}/{1}): {2}
+>Reading folder ({0}/{1}): {2}
+<폴더에 INF가 없습니다.
+>The folder has no INF files.
 <압축을 풀 빈 공간이 모자랍니다({0:0.0} GB 필요).
 >Not enough free space to unpack ({0:0.0} GB needed).
 <넣지 못함: {0}: {1}

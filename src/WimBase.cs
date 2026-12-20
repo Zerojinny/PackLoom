@@ -173,8 +173,8 @@ namespace DrvInstaller
     public sealed class BasePlan
     {
         public string Wim;
-        public readonly List<string> New = new List<string>(), Changed = new List<string>();   // .7z files to put in
-        public readonly List<string> Old = new List<string>();    // folders in the WIM that a .7z of the source replaces
+        public readonly List<string> New = new List<string>(), Changed = new List<string>();   // .7z files or unpacked folders to put in
+        public readonly List<string> Old = new List<string>();    // folders in the WIM that a pack of the source replaces
         public readonly List<string> Gone = new List<string>();   // folders whose pack the source doesn't have in any version
         public int Same;
         public bool IndexStale;
@@ -189,14 +189,18 @@ namespace DrvInstaller
         static string FamilyOf(string name) { return BasePack.Match(name).Groups[1].Value; }
         static int VersionOf(string name) { return int.Parse(BasePack.Match(name).Groups[2].Value, CultureInfo.InvariantCulture); }
 
-        // The .7z packs of an SDIO folder (its drivers folder, or that folder itself), the newest of each name.
+        static string PackName(string pack) { return pack.EndsWith(".7z", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(pack) : Path.GetFileName(pack); }
+
+        // The packs of an SDIO folder (its drivers folder, or that folder itself), .7z or already unpacked into a folder
+        // of the pack's name: the newest of each name, and of the same version the folder, which needs no unpacking.
         static List<string> SdioPacks(string sdio)
         {
             string drivers = Path.Combine(sdio, "drivers");
-            return Directory.GetFiles(Directory.Exists(drivers) ? drivers : sdio, "*.7z")
-                .Where(f => BasePack.IsMatch(Path.GetFileNameWithoutExtension(f)))
-                .GroupBy(f => FamilyOf(Path.GetFileNameWithoutExtension(f)), StringComparer.OrdinalIgnoreCase)
-                .Select(g => g.OrderByDescending(f => VersionOf(Path.GetFileNameWithoutExtension(f))).First())
+            if (!Directory.Exists(drivers)) drivers = sdio;
+            return Directory.GetDirectories(drivers).Where(d => BasePack.IsMatch(Path.GetFileName(d)))
+                .Concat(Directory.GetFiles(drivers, "*.7z").Where(f => BasePack.IsMatch(PackName(f))))
+                .GroupBy(f => FamilyOf(PackName(f)), StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.OrderByDescending(f => VersionOf(PackName(f))).First())   // keeps folders first
                 .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
@@ -207,7 +211,7 @@ namespace DrvInstaller
             LoadWimlib();
             var plan = new BasePlan { Wim = Path.GetFullPath(wim) };
             var packs = SdioPacks(sdio);
-            if (packs.Count == 0) throw new IOException(Lang.T("이 폴더에 SDIO 팩(이름_26111.7z 같은 파일)이 없습니다."));
+            if (packs.Count == 0) throw new IOException(Lang.T("이 폴더에 SDIO 팩(이름_26111.7z 같은 파일이나 이름_26111 같은 폴더)이 없습니다."));
             bool exists = File.Exists(plan.Wim);
             var all = exists ? Wimlib.Folders(plan.Wim) : new List<string>();
             var folders = all.Where(f => BasePack.IsMatch(f)).ToList();
@@ -215,7 +219,7 @@ namespace DrvInstaller
             var byFamily = folders.GroupBy(FamilyOf, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
             foreach (var pack in packs)
             {
-                string name = Path.GetFileNameWithoutExtension(pack);
+                string name = PackName(pack);
                 List<string> have;
                 if (!byFamily.TryGetValue(FamilyOf(name), out have)) { plan.New.Add(pack); continue; }
                 byFamily.Remove(FamilyOf(name));
@@ -261,7 +265,7 @@ namespace DrvInstaller
                 at(what, 0);
                 writing = true;
                 Wimlib.Update(plan.Wim, plan.Old.Where(f => families.Contains(FamilyOf(f))).ToList(), ready, p => at(what, p));
-                foreach (var d in ready) { log(string.Format(Lang.T("넣음: {0}"), Path.GetFileName(d))); DeleteTree(d); }
+                foreach (var d in ready) { log(string.Format(Lang.T("넣음: {0}"), Path.GetFileName(d))); if (!jobs.Contains(d)) DeleteTree(d); }   // the user's own unpacked folders stay
                 foreach (var save in indexes) save();
                 indexes.Clear();
                 writing = false;
@@ -273,13 +277,24 @@ namespace DrvInstaller
                 foreach (var pack in jobs)
                 {
                     if (stop()) break;
-                    string name = Path.GetFileNameWithoutExtension(pack);
-                    at(string.Format(Lang.T("압축 푸는 중 ({0}/{1}): {2}"), ++done, jobs.Count, name), -1);
-                    string dir = null;
+                    string name = PackName(pack);
+                    bool unpacked = Directory.Exists(pack);
+                    string doing = string.Format(unpacked ? Lang.T("폴더 읽는 중 ({0}/{1}): {2}") : Lang.T("압축 푸는 중 ({0}/{1}): {2}"), ++done, jobs.Count, name);
+                    at(doing, -1);
+                    string dir = null;   // only what is unpacked here: it gets deleted
                     try
                     {
-                        long size = UnpackedSize(sevenZip, pack);
-                        if (readyBytes > 0 && readyBytes + size > BaseBatch) { write(); at(string.Format(Lang.T("압축 푸는 중 ({0}/{1}): {2}"), done, jobs.Count, name), -1); }
+                        long size = unpacked ? new DirectoryInfo(pack).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) : UnpackedSize(sevenZip, pack);
+                        if (readyBytes > 0 && readyBytes + size > BaseBatch) { write(); at(doing, -1); }
+                        if (unpacked)
+                        {
+                            var infs = RecordsFromFolder(pack);
+                            if (infs.Count == 0) throw new IOException(Lang.T("폴더에 INF가 없습니다."));   // e.g. unpacking was cut off
+                            indexes.Add(() => SaveBasePart(plan.Wim, name, new FileInfo(plan.Wim), infs));
+                            ready.Add(pack);
+                            readyBytes += size;
+                            continue;
+                        }
                         string root = FreeBytes(temp) > size + (2L << 30) ? temp : FreeBytes(beside) > 2 * size ? beside : null;
                         if (root == null) throw new IOException(string.Format(Lang.T("압축을 풀 빈 공간이 모자랍니다({0:0.0} GB 필요)."), size / 1e9 + 2));
                         dir = Path.Combine(root, name);
@@ -434,6 +449,16 @@ namespace DrvInstaller
                 // A WIM whose index is lost gets it back from its own INFs.
                 Directory.Delete(Path.Combine(root, "out", "indexes"), true);
                 if (!PlanBase(Path.Combine(root, "sdio"), wim).IndexStale || update(false, () => false) != 0 || list() != "DP_A_26101/a b/x.inf=A1,DP_B_26112/a b/x.inf=B2,DP_D_26112/a b/x.inf=D1") return "index from the WIM: " + list();
+                // Packs already unpacked into folders, beside .7z ones: a newer .7z wins, else the folder, and the
+                // folders are left alone; one without an INF is not put in.
+                Func<string, string> unpack = name => { string to = Path.Combine(drivers, name); Directory.Move(Path.Combine(root, "src", name), to); return to; };
+                pack("DP_E_26101", "E1"); pack("DP_F_26101", "F1"); pack("DP_F_26112", "F2"); pack("DP_A_26112", "A2");
+                string[] own = { unpack("DP_E_26101"), unpack("DP_F_26101"), unpack("DP_A_26112") };
+                File.Delete(Path.Combine(drivers, "DP_A_26112.7z"));
+                File.WriteAllText(Path.Combine(drivers, "DP_E_26101.7z"), "not a pack");
+                Directory.CreateDirectory(Path.Combine(drivers, "DP_G_26101"));
+                if (update(false, () => false) != 1 || list() != "DP_A_26112/a b/x.inf=A2,DP_B_26112/a b/x.inf=B2,DP_D_26112/a b/x.inf=D1,DP_E_26101/a b/x.inf=E1,DP_F_26112/a b/x.inf=F2") return "from folders: " + list() + "; " + string.Join("; ", log);
+                if (own.Any(d => Directory.GetFiles(d, "*", SearchOption.AllDirectories).Length != 2)) return "the source's unpacked folders were changed";
                 string got = Path.Combine(root, "got");
                 ExtractDirs(wim, new HashSet<string> { "DP_B_26112/a b/" }, got);
                 if (string.Join(",", Directory.GetFiles(got, "*", SearchOption.AllDirectories).Select(Path.GetFileName)) != "B2.sys,x.inf") return "taken out of the WIM";

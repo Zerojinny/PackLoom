@@ -45,7 +45,7 @@ namespace DrvInstaller
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             var about = new Label
             {
-                Text = T("SDIO 팩을 모두 풀어 WIM 하나에 담아 둡니다. 이 WIM을 소스로 쓰면 드라이버팩을 만들 때 팩을 푸는 시간이 거의 들지 않습니다. SDIO를 업데이트한 뒤에는 새 팩과 바뀐 팩만 다시 넣습니다."),
+                Text = T("SDIO 팩을 모두 풀어 WIM 하나에 담아 둡니다. 이 WIM을 소스로 쓰면 드라이버팩을 만들 때 팩을 푸는 시간이 거의 들지 않습니다. SDIO를 업데이트한 뒤에는 새 팩과 바뀐 팩만 다시 넣습니다. 미리 풀어 둔 팩 폴더도 쓸 수 있으며, 그 폴더는 읽기만 합니다."),
                 AutoSize = true, Dock = DockStyle.Fill, ForeColor = Dark.Muted, Margin = new Padding(3, 0, 3, px(12))
             };
             Action<int, Control, Control, Control> row = (r, a, b, c) => { grid.Controls.Add(a, 0, r); grid.Controls.Add(b, 1, r); if (c != null) grid.Controls.Add(c, 2, r); };
@@ -61,7 +61,7 @@ namespace DrvInstaller
             row(2, caption(T("base WIM 파일")), _wim, _pickWim);
             Setup(_pickSdio, T("폴더..."), () =>
             {
-                var d = Dark.PickFolder(this, T("SDIO 폴더 (drivers 폴더가 있는 곳)"), DriverService.BrowseStart(Field(_sdio)));
+                var d = Dark.PickFolder(this, T("SDIO 폴더 (drivers 폴더가 있는 곳) 또는 풀어 둔 팩 폴더들이 있는 곳"), DriverService.BrowseStart(Field(_sdio)));
                 if (d != null) _sdio.Text = d;
             });
             Setup(_pickWim, T("파일..."), () =>
