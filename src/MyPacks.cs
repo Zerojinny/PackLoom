@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace DrvInstaller
 {
@@ -190,6 +191,25 @@ namespace DrvInstaller
         // A pack's record, or null when it has none (not made here, or a .wim).
         public static PackManifest ReadManifest(string pack)
         {
+            string text = ManifestTextOf(pack);
+            return text == null ? null : ParseManifest(pack, text);
+        }
+
+        // A pack already made from the same versioned SDIO packs (DP_..._26111: one version never changes) with the same
+        // record but its date holds the same drivers, so it isn't compressed again. Loose INFs or PC lists (their content
+        // isn't in the record) are always made again.
+        static bool SameAsMade(string outFile, string text, IEnumerable<string> infs, PackPcs pcs)
+        {
+            if (pcs != null || !File.Exists(outFile)
+                || !infs.All(p => PackFolderName.IsMatch(SourcePackName(p) ?? p.Split('/')[0]))) return false;
+            Func<string, string> body = t => Regex.Replace(t.Replace("\r\n", "\n"), "^created=.*\n", "", RegexOptions.Multiline);
+            string old;
+            try { old = ManifestTextOf(outFile); } catch (Exception) { return false; }   // unreadable: make it again
+            return old != null && body(old) == body(text);
+        }
+
+        static string ManifestTextOf(string pack)
+        {
             string ext = Path.GetExtension(pack).ToLowerInvariant(), text = null;
             if (ext == ".zip")
                 using (var za = ZipFile.OpenRead(pack))
@@ -210,7 +230,7 @@ namespace DrvInstaller
                 }
                 finally { DeleteTree(dir); }
             }
-            return text == null ? null : ParseManifest(pack, text);
+            return text;
         }
 
         static PackManifest ParseManifest(string pack, string text)
@@ -673,6 +693,17 @@ namespace DrvInstaller
             Func<PackManifest, string> setText = p => p == null ? "none" : p.Split + ":" + p.Set + ":" + SetOf(p, mine2).Count;
             string setsGot = string.Join(" ", new[] { "new_DP_A.zip", "old_DP_A.zip", "old_DP_B.zip", "whole.zip" }.Select(n => setText(named(n))));
             if (setsGot != "2:new:1 2:old:2 2:old:2 0::1") return "split sets: " + setsGot;
+
+            // The same versioned SDIO pack made again: left as it was; another INF, or an unversioned pack (DP_A.zip): made.
+            zipOf(Path.Combine(s4, "DP_C_26111.zip"), new[] { "c/z.inf", inf("01/01/2020,1.0", "%D%=I, PCI\\VEN_1&DEV_3\r\n"),
+                                                               "c/w.inf", inf("01/01/2020,1.0", "%D%=I, PCI\\VEN_1&DEV_4\r\n") });
+            string samePack = Path.Combine(sets, "same.zip");
+            var builtAgain = new[] {
+                BuildDriverPack(s4, new[] { "DP_C_26111.zip|c/z.inf" }, samePack, x => { }),
+                BuildDriverPack(s4, new[] { "DP_C_26111.zip|c/z.inf" }, samePack, x => { }),
+                BuildDriverPack(s4, new[] { "DP_C_26111.zip|c/z.inf", "DP_C_26111.zip|c/w.inf" }, samePack, x => { }),
+                BuildDriverPack(s4, new[] { "DP_A.zip|a/x.inf" }, Path.Combine(sets, "whole.zip"), x => { }) };
+            if (string.Join(",", builtAgain) != "True,False,True,True") return "unchanged packs skipped: " + string.Join(",", builtAgain);
             return null;
         }
 

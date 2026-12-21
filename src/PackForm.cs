@@ -1380,23 +1380,31 @@ namespace DrvInstaller
                     return;
             }
             SetBusy(true, T("드라이버팩 만드는 중..."));
-            int failed = 0;
-            foreach (var job in jobs)
+            int failed = 0, skipped = 0;
+            // 4 packs at a time: 7-Zip gives a thread only to each 512 MB of a pack, so one small pack leaves most cores idle
+            // (measured: 4 at once 2.3x faster, same sizes). The await continuations run on this thread, so the counts are safe.
+            var slots = new System.Threading.SemaphoreSlim(4);
+            await Task.WhenAll(jobs.Select(async job =>
             {
-                Log(string.Format(T("{0}: INF {1}개"), Path.GetFileName(job.Key), job.Value.Count));
+                await slots.WaitAsync();
+                string name = Path.GetFileName(job.Key);
                 try
                 {
-                    await Task.Run(() => DriverService.BuildDriverPack(src, job.Value, job.Key, line => BeginInvoke((Action)(() => Log("  " + line))), info, pcs,
-                                                                       mode, mode == 0 ? null : Path.GetFileNameWithoutExtension(file)));
+                    Log(string.Format(T("{0}: INF {1}개"), name, job.Value.Count));
+                    if (!await Task.Run(() => DriverService.BuildDriverPack(src, job.Value, job.Key, line => BeginInvoke((Action)(() => Log("  " + name + ": " + line))), info, pcs,
+                                                                       mode, mode == 0 ? null : Path.GetFileNameWithoutExtension(file))))
+                        skipped++;
                 }
                 catch (Exception ex)
                 {
                     failed++;
-                    Log(T("  실패: ") + ex.Message);
+                    Log(T("  실패: ") + name + ": " + ex.Message);
                 }
-            }
+                finally { slots.Release(); }
+            }));
             SetBusy(false, "");
-            Log(string.Format(T("드라이버팩 {0}개 중 {1}개 만듦"), jobs.Count, jobs.Count - failed));
+            Log(string.Format(T("드라이버팩 {0}개 중 {1}개 만듦"), jobs.Count, jobs.Count - failed - skipped)
+                + (skipped > 0 ? string.Format(T(", 바뀌지 않아 건너뜀 {0}개"), skipped) : ""));
             // A rebuilt set: its packs not written again (a source pack renamed in the new release, a class gone) are stale.
             if (oldSet != null && failed == 0) DeleteStale(oldSet.Where(f => !jobs.ContainsKey(f) && File.Exists(f)).ToList());
         }

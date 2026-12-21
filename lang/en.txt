@@ -1336,3 +1336,7 @@
 >Not enough free space to write the WIM again ({0:0.0} GB needed).
 <WIM을 정리하는 중
 >Tidying the WIM
+<바뀌지 않아 건너뜀
+>skipped: unchanged
+<, 바뀌지 않아 건너뜀 {0}개
+>, {0} skipped as unchanged
