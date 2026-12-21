@@ -1340,3 +1340,9 @@
 >skipped: unchanged
 <, 바뀌지 않아 건너뜀 {0}개
 >, {0} skipped as unchanged
+<, 실패 {0}개
+>, {0} failed
+<걸린 시간 {0}
+>took {0}
+<로그 보기
+>Show log

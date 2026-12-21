@@ -1381,6 +1381,7 @@ namespace DrvInstaller
             }
             SetBusy(true, T("드라이버팩 만드는 중..."));
             int failed = 0, skipped = 0;
+            var took = System.Diagnostics.Stopwatch.StartNew();
             // 4 packs at a time: 7-Zip gives a thread only to each 512 MB of a pack, so one small pack leaves most cores idle
             // (measured: 4 at once 2.3x faster, same sizes). The await continuations run on this thread, so the counts are safe.
             var slots = new System.Threading.SemaphoreSlim(4);
@@ -1403,8 +1404,13 @@ namespace DrvInstaller
                 finally { slots.Release(); }
             }));
             SetBusy(false, "");
-            Log(string.Format(T("드라이버팩 {0}개 중 {1}개 만듦"), jobs.Count, jobs.Count - failed - skipped)
-                + (skipped > 0 ? string.Format(T(", 바뀌지 않아 건너뜀 {0}개"), skipped) : ""));
+            string result = string.Format(T("드라이버팩 {0}개 중 {1}개 만듦"), jobs.Count, jobs.Count - failed - skipped)
+                + (skipped > 0 ? string.Format(T(", 바뀌지 않아 건너뜀 {0}개"), skipped) : "") + (failed > 0 ? string.Format(T(", 실패 {0}개"), failed) : "");
+            Log(result);
+            // Asked for: making takes long enough to walk away, so its end gets a box (with the log a click away).
+            if (Dark.Message(this, result + "\n" + string.Format(T("걸린 시간 {0}"), took.Elapsed.ToString(@"h\:mm\:ss")), Text, MessageBoxButtons.YesNo,
+                             failed > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information, MessageBoxDefaultButton.Button2, T("로그 보기"), T("닫기")) == DialogResult.Yes)
+                ShowLog();
             // A rebuilt set: its packs not written again (a source pack renamed in the new release, a class gone) are stale.
             if (oldSet != null && failed == 0) DeleteStale(oldSet.Where(f => !jobs.ContainsKey(f) && File.Exists(f)).ToList());
         }
@@ -1886,6 +1892,12 @@ namespace DrvInstaller
             Log(text);
             _summary.Text = text;
             _dot.Failed = problem;
+        }
+
+        void ShowLog()
+        {
+            if (((TableLayoutPanel)_log.Parent).RowStyles[2].Height == 0) _logBtn.PerformClick();   // opens it, at the end
+            else { _log.SelectionStart = _log.TextLength; _log.ScrollToCaret(); }
         }
 
         void Log(string text)
