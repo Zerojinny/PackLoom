@@ -2214,6 +2214,12 @@ namespace DrvInstaller
         }
 
         // timeoutMs > 0: the process is killed after that long, and TimedOut returned.
+        // wimlib opens a WIM (and wimlib_overwrite writes it) with handles a child process inherits: a 7-Zip started then
+        // keeps the WIM open after wimlib lets go, and SDIO base's next write or compaction fails. So no child starts
+        // while wimlib has one open (Wimlib.With reads this lock; a start writes it). Pack WIMs are written through a
+        // handle of ours (Wimlib.Create) and need no lock, so packs still unpack while others are written.
+        internal static readonly System.Threading.ReaderWriterLockSlim ChildStart = new System.Threading.ReaderWriterLockSlim();
+
         static int Run(string exe, string args, out string output, int timeoutMs = 0)
         {
             var psi = new ProcessStartInfo(exe, args);
@@ -2227,7 +2233,11 @@ namespace DrvInstaller
             psi.StandardOutputEncoding = oem;
             psi.StandardErrorEncoding = oem;
             bool killed = false;
-            using (var p = Process.Start(psi))
+            Process started;
+            ChildStart.EnterWriteLock();
+            try { started = Process.Start(psi); }
+            finally { ChildStart.ExitWriteLock(); }
+            using (var p = started)
             using (timeoutMs <= 0 ? null : new System.Threading.Timer(delegate { try { if (!p.HasExited) { killed = true; p.Kill(); } } catch (Exception) { } }, null, timeoutMs, System.Threading.Timeout.Infinite))
             {
                 var err = p.StandardError.ReadToEndAsync(); // read both at once: a full stderr pipe would block

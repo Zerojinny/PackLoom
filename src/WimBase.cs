@@ -89,6 +89,13 @@ namespace DrvInstaller
         // Opens (or, when file isn't there, creates with one empty image) a WIM and runs work on it.
         static T With<T>(string file, int flags, Func<IntPtr, T> work)
         {
+            DriverService.ChildStart.EnterReadLock();   // no 7-Zip starts while the WIM is open (see there)
+            try { return WithOpen(file, flags, work); }
+            finally { DriverService.ChildStart.ExitReadLock(); }
+        }
+
+        static T WithOpen<T>(string file, int flags, Func<IntPtr, T> work)
+        {
             IntPtr wim;
             if (File.Exists(file) && (flags & OpenWriteAccess) != 0)
                 try { File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite).Dispose(); }
