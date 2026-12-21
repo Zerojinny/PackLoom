@@ -575,9 +575,9 @@ namespace DrvInstaller
         // info (by INF path, optional) adds each INF's version, class and device to the pack's record (drvpack.txt);
         // pcs (optional) keeps the PC lists the INFs were picked with in the pack, for a rebuild to pick again.
         // split/set (optional): the pack is one of a set split by class (1) or source pack (2), named <set>_<key>.
-        // False: an unchanged pack was left as it was (SameAsMade).
+        // False: an unchanged pack was left as it was (SameAsMade). threads: 7-Zip's for the compression, 0 = all.
         public static bool BuildDriverPack(string source, IEnumerable<string> infList, string outFile, Action<string> log,
-                                           IDictionary<string, InfSummary> info = null, PackPcs pcs = null, int split = 0, string set = null)
+                                           IDictionary<string, InfSummary> info = null, PackPcs pcs = null, int split = 0, string set = null, int threads = 0)
         {
             CheckPackFormat(outFile);
             var infs = infList.ToList();
@@ -632,7 +632,7 @@ namespace DrvInstaller
                 string full = Path.GetFullPath(outFile), part = Path.Combine(Path.GetDirectoryName(full), Path.GetFileNameWithoutExtension(full) + ".building" + Path.GetExtension(full));
                 try
                 {
-                    PackFolder(stage, part, say);
+                    PackFolder(stage, part, say, threads);
                     AddManifest(part, ManifestText(source, infs, info, pcs, null, split, set), pcs, say);
                     SwapIn(part, full);
                 }
@@ -656,8 +656,80 @@ namespace DrvInstaller
             if (ext != ".zip" && Find7z() == null) throw new NotSupportedException("making a " + ext + " needs 7-Zip (7z.exe)");
         }
 
-        // A staged folder into outFile, by its extension.
-        static void PackFolder(string stage, string outFile, Action<string> say)
+        // Bytes each job's INFs unpack to (their folders, as BuildDriverPack takes them), by output file: making the
+        // biggest packs first keeps a long one from starting last and running alone. One listing per archive (SDIO base,
+        // 545k files: ~3.5 s); a pack folder walks only the folders taken. Unknown (unreadable, no 7-Zip): 0.
+        // shortcut: an INF folder inside another taken one counts twice, fine for an order.
+        public static Dictionary<string, long> UnpackedSizes(string source, IDictionary<string, List<string>> jobs)
+        {
+            var sizes = jobs.Keys.ToDictionary(k => k, k => 0L, StringComparer.OrdinalIgnoreCase);
+            bool folder = Directory.Exists(source);
+            // archive (PackSep part, "" = the source itself) -> folder -> jobs that take it
+            var want = new Dictionary<string, Dictionary<string, HashSet<string>>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var job in jobs)
+                foreach (var p in job.Value)
+                {
+                    int s = p.IndexOf(PackSep);
+                    string key = s >= 0 ? p.Substring(0, s) : "", dir = ZipDir(p.Substring(s + 1));
+                    Dictionary<string, HashSet<string>> dirs;
+                    if (!want.TryGetValue(key, out dirs)) want[key] = dirs = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+                    HashSet<string> js;
+                    if (!dirs.TryGetValue(dir, out js)) dirs[dir] = js = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    js.Add(job.Key);
+                }
+            foreach (var a in want)
+                try
+                {
+                    string archive = folder ? Path.Combine(source, a.Key.Replace('/', '\\')) : source;
+                    if (Directory.Exists(archive))
+                    {
+                        foreach (var d in a.Value)
+                        {
+                            string full = Path.Combine(archive, d.Key.Replace('/', '\\'));
+                            long n = Directory.Exists(full) ? new DirectoryInfo(full).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) : 0;
+                            foreach (var j in d.Value) sizes[j] += n;
+                        }
+                        continue;
+                    }
+                    foreach (var f in ArchiveFileSizes(archive))
+                        for (int i = f.Key.LastIndexOf('/'); ; i = f.Key.LastIndexOf('/', i - 1))
+                        {   // the file's folder and each one above it
+                            HashSet<string> js;
+                            if (a.Value.TryGetValue(i < 0 ? "" : f.Key.Substring(0, i + 1), out js)) foreach (var j in js) sizes[j] += f.Value;
+                            if (i <= 0) break;
+                        }
+                }
+                catch (Exception) { }   // an order only: a pack whose size can't be read goes after the others
+            return sizes;
+        }
+
+        // Every file of an archive ('/' path in the archive or WIM image -> bytes).
+        static IEnumerable<KeyValuePair<string, long>> ArchiveFileSizes(string archive)
+        {
+            int image;
+            string file = SplitImageIndex(archive, out image);
+            if (Path.GetExtension(file).Equals(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                using (var za = ZipFile.OpenRead(file))
+                    return za.Entries.Where(e => e.Name.Length > 0).Select(e => new KeyValuePair<string, long>(e.FullName.Replace('\\', '/'), e.Length)).ToList();
+            }
+            string sevenZip = Find7z(), prefix = ImagePrefix(sevenZip, file, image), o;
+            if (Run(sevenZip, string.Format("l -ba \"{0}\"", file), out o) != 0) throw new IOException(o.Trim());
+            var list = new List<KeyValuePair<string, long>>();
+            // -ba lines: "2026-11-10 09:48:14 ....A         1234          567  path\name"; the columns are fixed.
+            foreach (var line in o.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                long size;
+                if (line.Length <= 53 || line[20] == 'D' || !long.TryParse(line.Substring(26, 12).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out size)) continue;
+                string name = line.Substring(53);
+                if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) list.Add(new KeyValuePair<string, long>(name.Substring(prefix.Length).Replace('\\', '/'), size));
+            }
+            return list;
+        }
+
+        // A staged folder into outFile, by its extension. threads: 7-Zip's, 0 = all. Several packs made at once share the
+        // cores: a 7-Zip with all of them takes ~11 GB for a big pack (128 MB dictionary), so 4 at once ran past 32 GB of RAM.
+        static void PackFolder(string stage, string outFile, Action<string> say, int threads = 0)
         {
             string ext = Path.GetExtension(outFile).ToLowerInvariant(), sevenZip = Find7z();
             {
@@ -669,7 +741,8 @@ namespace DrvInstaller
                 // (-mqs: the same file of each driver version sits side by side), BCJ2 for executables.
                 // On SDIO's Synaptics touchpad set (8.4 GB): 7z defaults 3.4 GB, these 239 MB, zip 4.3 GB.
                 // .zip is multithreaded too; .wim is stored uncompressed.
-                string options = ext == ".7z" ? "-mx=7 -md=128m -mqs=on -mf=BCJ2 -mmt=on" : ext == ".zip" ? "-mmt=on" : "";
+                string mmt = "-mmt=" + (threads > 0 ? threads.ToString(CultureInfo.InvariantCulture) : "on");
+                string options = ext == ".7z" ? "-mx=7 -md=128m -mqs=on -mf=BCJ2 " + mmt : ext == ".zip" ? mmt : "";
                 string add = string.Format("a -t{0} {1} \"{2}\" ", ext.Substring(1), options, full), rest = "";
                 if (ext == ".7z")
                 {   // INF and CAT in a block of their own, as in SDIO's packs: reading them then doesn't unpack
@@ -1000,6 +1073,12 @@ namespace DrvInstaller
                     return string.Join(",", za.Entries.Where(e => e.Name.Length > 0).Select(e => e.FullName).OrderBy(n => n));   // files; 7-Zip also adds folder entries
             };
             if (names(out1) != "drvpack.txt,good/g.cat,good/g.inf") return "pack from zip holds " + names(out1);
+            long goodBytes;
+            using (var za = ZipFile.OpenRead(zip)) goodBytes = za.Entries.Where(e => e.FullName.Replace('\\', '/').StartsWith("good/")).Sum(e => e.Length);
+            var sized = UnpackedSizes(zip, new Dictionary<string, List<string>> { { "a", new List<string> { "good/g.inf" } }, { "b", new List<string>() } });
+            var sizedFolder = UnpackedSizes(packs, new Dictionary<string, List<string>> { { "a", new List<string> { "sub/pack.zip|good/g.inf" } } });
+            if (goodBytes == 0 || sized["a"] != goodBytes || sized["b"] != 0 || sizedFolder["a"] != goodBytes)
+                return "unpacked sizes: " + goodBytes + " / " + sized["a"] + "," + sized["b"] + "," + sizedFolder["a"];
             if (names(out2) != "drvpack.txt,sub/pack/good/g.cat,sub/pack/good/g.inf") return "pack from folder of packs holds " + names(out2);
 
             // Merging packs: the same driver folder once, a different one under the same path as "~2".

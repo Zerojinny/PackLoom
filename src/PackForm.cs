@@ -1385,15 +1385,22 @@ namespace DrvInstaller
             // 4 packs at a time: 7-Zip gives a thread only to each 512 MB of a pack, so one small pack leaves most cores idle
             // (measured: 4 at once 2.3x faster, same sizes). The await continuations run on this thread, so the counts are safe.
             var slots = new System.Threading.SemaphoreSlim(4);
-            await Task.WhenAll(jobs.Select(async job =>
+            // Each pack's 7-Zip gets its share of the cores (all of them take ~11 GB of RAM for a big pack); the last one to
+            // start gets them all, so it doesn't finish alone on a share (with 3 others still going: ~20 GB).
+            int share = Math.Max(2, Environment.ProcessorCount / Math.Min(4, Math.Max(1, jobs.Count))), started = 0;
+            // Biggest first by what they unpack to, so a long one doesn't start last and run alone at the end (the semaphore
+            // lets the waiting packs in in this order). Not by INF count: video packs have few INFs and are the biggest.
+            var bytes = jobs.Count > 1 ? await Task.Run(() => DriverService.UnpackedSizes(src, jobs)) : null;
+            await Task.WhenAll(jobs.OrderByDescending(j => bytes == null ? 0 : bytes[j.Key]).Select(async job =>
             {
                 await slots.WaitAsync();
+                int threads = ++started < jobs.Count ? share : 0;
                 string name = Path.GetFileName(job.Key);
                 try
                 {
                     Log(string.Format(T("{0}: INF {1}개"), name, job.Value.Count));
                     if (!await Task.Run(() => DriverService.BuildDriverPack(src, job.Value, job.Key, line => BeginInvoke((Action)(() => Log("  " + name + ": " + line))), info, pcs,
-                                                                       mode, mode == 0 ? null : Path.GetFileNameWithoutExtension(file))))
+                                                                       mode, mode == 0 ? null : Path.GetFileNameWithoutExtension(file), threads)))
                         skipped++;
                 }
                 catch (Exception ex)
