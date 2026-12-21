@@ -44,6 +44,10 @@ namespace DrvInstaller
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)] static extern int wimlib_iterate_dir_tree(IntPtr wim, int image, string path, int flags, DirFunc f, IntPtr ctx);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern int wimlib_update_image(IntPtr wim, int image, [In] Command[] cmds, UIntPtr count, int flags);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)] static extern int wimlib_write(IntPtr wim, string path, int image, int flags, uint threads);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern int wimlib_write_to_fd(IntPtr wim, int fd, int image, int flags, uint threads);
+        // wimlib's C runtime (the UCRT, shared by the process): a file descriptor for a handle we opened.
+        [DllImport("ucrtbase.dll", CallingConvention = CallingConvention.Cdecl)] static extern int _open_osfhandle(IntPtr handle, int flags);
+        [DllImport("ucrtbase.dll", CallingConvention = CallingConvention.Cdecl)] static extern int _close(int fd);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern int wimlib_overwrite(IntPtr wim, int flags, uint threads);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern int wimlib_get_wim_info(IntPtr wim, byte[] info);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern IntPtr wimlib_get_error_string(int code);
@@ -142,6 +146,32 @@ namespace DrvInstaller
                 });
             }
             finally { strings.ForEach(Marshal.FreeHGlobal); }
+        }
+
+        // A new WIM of one folder's contents, compressed (0 none, 1 XPRESS, 2 LZX, 3 LZMS) on threads (0 = all).
+        internal static void Create(string file, string folder, int compression, int threads)
+        {
+            IntPtr wim, src = Marshal.StringToHGlobalUni(folder), root = Marshal.StringToHGlobalUni("");
+            int image;
+            try
+            {
+                Check(wimlib_create_new_wim(compression, out wim), file);
+                try
+                {
+                    Check(wimlib_add_empty_image(wim, Path.GetFileNameWithoutExtension(file), out image), file);
+                    var add = new[] { new Command { Op = 0, Path = src, Target = root, AddFlags = AddNoAcls } };
+                    Check(wimlib_update_image(wim, 1, add, (UIntPtr)1, 0), file);
+                    // Written to a handle of ours: wimlib opens its output inheritable, so a 7-Zip started meanwhile (another pack
+                    // being unpacked) kept it open and the pack couldn't be renamed into place (31 of 54 packs failed).
+                    var fs = new FileStream(file, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+                    int fd = _open_osfhandle(fs.SafeFileHandle.DangerousGetHandle(), 0);
+                    if (fd < 0) { fs.Dispose(); throw new IOException(file + ": _open_osfhandle failed"); }
+                    try { Check(wimlib_write_to_fd(wim, fd, AllImages, 0, (uint)threads), file); }
+                    finally { _close(fd); fs.SafeFileHandle.SetHandleAsInvalid(); }   // _close closed the handle
+                }
+                finally { wimlib_free(wim); }
+            }
+            finally { Marshal.FreeHGlobal(src); Marshal.FreeHGlobal(root); }
         }
 
         // The whole file written again without the data nothing uses any more (beside it, then swapped in by wimlib).

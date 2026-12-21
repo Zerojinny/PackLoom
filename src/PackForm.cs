@@ -27,6 +27,11 @@ namespace DrvInstaller
         static readonly string[] GroupNames = { "OS", T("아키텍처"), T("제공자") };
         static readonly Func<InfSummary, string[]>[] GroupKeys = { s => s.Os, s => s.Arch, s => new[] { s.Provider } };
         static readonly string[] SplitNames = { T("한 파일로"), T("장치 종류별로 나눠서"), T("원본 팩별로 나눠서") };
+        // Compression levels: .7z -mx (SDIO's 7 by default), .wim wimlib's compression type (its number = the index; LZX by default).
+        static readonly int[] SevenZipMx = { 5, 7, 9 };
+        static readonly string[] SevenZipLevels = { T("빠르게"), T("SDIO와 같게"), T("가장 작게") };
+        static readonly string[] WimLevels = { T("압축 안 함"), T("XPRESS (빠르게)"), "LZX", T("LZMS (가장 작게)") };
+        int _7zLevel = 1, _wimLevel = 2;
         internal static readonly string[] ModeNames = { T("장치별 최적 1개"), T("설치된 버전 (없으면 최적)"), T("같은 장치용 전부") };   // order = PickMode
         static readonly string[] ModeShort = { T("최적 1개"), T("설치된 버전"), T("같은 장치용 전부") };   // the top bar's segments
 
@@ -539,22 +544,37 @@ namespace DrvInstaller
             // ---- bottom bar: status dot, what is ticked, the PCs, the log; how to write the pack ----
             // .7z first: zip compresses each file alone, so a pack of many similar driver versions
             // comes out several times larger than the solid 7z it came from (SDIO: 393 MB -> 4.3 GB).
-            _format.Items.AddRange(new object[] { ".7z " + T("(작게, 권장)"), ".zip " + T("(호환 좋음, 비슷한 드라이버가 많으면 몇 배 커짐)"), ".wim " + T("(압축 안 함)") });
+            _format.Items.AddRange(new object[] { ".7z " + T("(작게, 권장)"), ".zip " + T("(호환 좋음, 비슷한 드라이버가 많으면 몇 배 커짐)"), ".wim " + T("(Windows 이미지)") });
             _format.SelectedIndex = 0;
             _split.Items.AddRange(SplitNames);
             _split.SelectedIndex = 0;
             // One menu button for both (the mock's 형식 select); the boxes keep the choice for Make and 다시 만들기.
-            for (int f = 0; f < _format.Items.Count; f++) { int at = f; Dark.AddMenu(_formatMenu, (string)_format.Items[f], () => _format.SelectedIndex = at); }
+            var checks = new List<KeyValuePair<ToolStripMenuItem, Func<bool>>>();   // each item and whether it is the choice now
+            var levels = new List<KeyValuePair<ToolStripMenuItem, string>>();        // a level item and the format it is for
+            for (int f = 0; f < _format.Items.Count; f++) { int at = f; checks.Add(new KeyValuePair<ToolStripMenuItem, Func<bool>>(Dark.AddMenu(_formatMenu, (string)_format.Items[f], () => _format.SelectedIndex = at), () => _format.SelectedIndex == at)); }
             _formatMenu.Items.Add(new ToolStripSeparator());
-            for (int f = 0; f < SplitNames.Length; f++) { int at = f; Dark.AddMenu(_formatMenu, SplitNames[f], () => _split.SelectedIndex = at); }
+            for (int f = 0; f < SplitNames.Length; f++) { int at = f; checks.Add(new KeyValuePair<ToolStripMenuItem, Func<bool>>(Dark.AddMenu(_formatMenu, SplitNames[f], () => _split.SelectedIndex = at), () => _split.SelectedIndex == at)); }
+            var levelLine = new ToolStripSeparator();
+            _formatMenu.Items.Add(levelLine);
+            for (int l = 0; l < SevenZipLevels.Length; l++)
+            {
+                int at = l;
+                var item = Dark.AddMenu(_formatMenu, string.Format(T("압축: {0}"), SevenZipLevels[l]), () => { _7zLevel = at; UpdateFormatButton(); });
+                checks.Add(new KeyValuePair<ToolStripMenuItem, Func<bool>>(item, () => _7zLevel == at));
+                levels.Add(new KeyValuePair<ToolStripMenuItem, string>(item, ".7z"));
+            }
+            for (int l = 0; l < WimLevels.Length; l++)
+            {
+                int at = l;
+                var item = Dark.AddMenu(_formatMenu, string.Format(T("압축: {0}"), WimLevels[l]), () => { _wimLevel = at; UpdateFormatButton(); });
+                checks.Add(new KeyValuePair<ToolStripMenuItem, Func<bool>>(item, () => _wimLevel == at));
+                levels.Add(new KeyValuePair<ToolStripMenuItem, string>(item, ".wim"));
+            }
             _formatMenu.Opening += delegate
             {
-                for (int i = 0; i < _formatMenu.Items.Count; i++)
-                {
-                    var item = _formatMenu.Items[i] as ToolStripMenuItem;
-                    if (item == null) continue;
-                    item.Checked = i < _format.Items.Count ? i == _format.SelectedIndex : i - _format.Items.Count - 1 == _split.SelectedIndex;
-                }
+                foreach (var c in checks) c.Key.Checked = c.Value();
+                foreach (var l in levels) l.Key.Visible = l.Value == FormatExt();
+                levelLine.Visible = levels.Any(l => l.Key.Visible);
             };
             _format.SelectedIndexChanged += delegate { UpdateFormatButton(); };
             _split.SelectedIndexChanged += delegate { UpdateFormatButton(); };
@@ -606,11 +626,17 @@ namespace DrvInstaller
             ShowInspector(null, -1);
         }
 
-        // "7z · 한 파일로" on the 형식 button.
+        // "7z · SDIO와 같게 · 한 파일로" on the 형식 button.
         void UpdateFormatButton()
         {
-            _formatBtn.Text = ((string)_format.SelectedItem).Split(' ')[0].TrimStart('.') + " · " + SplitNames[Math.Max(0, _split.SelectedIndex)];
+            string ext = FormatExt(), level = ext == ".7z" ? SevenZipLevels[_7zLevel] : ext == ".wim" ? WimLevels[_wimLevel] : null;
+            _formatBtn.Text = ext.TrimStart('.') + (level == null ? "" : " · " + level) + " · " + SplitNames[Math.Max(0, _split.SelectedIndex)];
         }
+
+        string FormatExt() { return ((string)_format.SelectedItem).Split(' ')[0]; }
+
+        // The compression level for BuildDriverPack: .7z -mx, .wim wimlib's type, -1 for .zip.
+        int PackLevel() { string ext = FormatExt(); return ext == ".7z" ? SevenZipMx[_7zLevel] : ext == ".wim" ? _wimLevel : -1; }
 
         // "03/13/2026,26.10.0.1" -> "26.10.0.1" and "2026-03-13" (the INF's DriverVer).
         static string Version(string driverVer)
@@ -1345,7 +1371,8 @@ namespace DrvInstaller
         {
             var picked = Ticked();
             if (picked.Count == 0) { Notice(T("드라이버를 하나 이상 체크하세요.")); return; }
-            string ext = ((string)_format.SelectedItem).Split(' ')[0], src = _loadedSource;
+            string ext = FormatExt(), src = _loadedSource;
+            int level = PackLevel();
             int mode = _split.SelectedIndex;
             string file;
             using (var dlg = new SaveFileDialog
@@ -1400,7 +1427,7 @@ namespace DrvInstaller
                 {
                     Log(string.Format(T("{0}: INF {1}개"), name, job.Value.Count));
                     if (!await Task.Run(() => DriverService.BuildDriverPack(src, job.Value, job.Key, line => BeginInvoke((Action)(() => Log("  " + name + ": " + line))), info, pcs,
-                                                                       mode, mode == 0 ? null : Path.GetFileNameWithoutExtension(file), threads)))
+                                                                       mode, mode == 0 ? null : Path.GetFileNameWithoutExtension(file), threads, level)))
                         skipped++;
                 }
                 catch (Exception ex)

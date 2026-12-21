@@ -100,26 +100,15 @@ namespace DrvInstaller
         }
 
         // The record (and the PC lists) go in after the drivers, as their own entries: in a solid .7z they are a
-        // block of their own, so reading them back does not decompress the drivers. A .wim gets none (rarely used for this).
+        // block of their own, so reading them back does not decompress the drivers. A .wim gets them in its folder before
+        // it is written (WriteManifestFiles): a WIM compresses each file alone, so one is read back quickly anyway.
         static void AddManifest(string outFile, string text, PackPcs pcs, Action<string> say)
         {
             string ext = Path.GetExtension(outFile).ToLowerInvariant();
-            if (ext == ".wim") { say(Lang.T("(.wim에는 내 팩 기록을 넣지 않습니다: 내 팩 관리에 나오지 않음)")); return; }
             string dir = NewTempDir("drvinst_man_");
             try
             {
-                var files = new List<string> { Path.Combine(dir, ManifestName) };
-                File.WriteAllText(files[0], text, new UTF8Encoding(false));
-                if (pcs != null)
-                {
-                    Directory.CreateDirectory(Path.Combine(dir, PcListsDir));
-                    for (int i = 0; i < pcs.Pcs.Count; i++)
-                    {
-                        string f = Path.Combine(dir, PcListsDir, "pc" + (i + 1) + DeviceListExt);
-                        SaveDeviceList(f, pcs.Pcs[i]);
-                        files.Add(f);
-                    }
-                }
+                var files = WriteManifestFiles(dir, text, pcs);
                 string sevenZip = Find7z();
                 if (sevenZip != null)
                     RunOrThrow(sevenZip, string.Format("a -t{0} \"{1}\" \"{2}\"{3}", ext.Substring(1), Path.GetFullPath(outFile), files[0],
@@ -129,6 +118,24 @@ namespace DrvInstaller
                         foreach (var f in files) za.CreateEntryFromFile(f, f.Substring(dir.Length + 1).Replace('\\', '/'));
             }
             finally { DeleteTree(dir); }
+        }
+
+        // The record (and the PC lists) as files in dir; returns them.
+        static List<string> WriteManifestFiles(string dir, string text, PackPcs pcs)
+        {
+            var files = new List<string> { Path.Combine(dir, ManifestName) };
+            File.WriteAllText(files[0], text, new UTF8Encoding(false));
+            if (pcs != null)
+            {
+                Directory.CreateDirectory(Path.Combine(dir, PcListsDir));
+                for (int i = 0; i < pcs.Pcs.Count; i++)
+                {
+                    string f = Path.Combine(dir, PcListsDir, "pc" + (i + 1) + DeviceListExt);
+                    SaveDeviceList(f, pcs.Pcs[i]);
+                    files.Add(f);
+                }
+            }
+            return files;
         }
 
         // A record for a pack made without one (before records, or elsewhere), from the INFs in it, dated by the file.
@@ -188,7 +195,7 @@ namespace DrvInstaller
             return Directory.Exists(sub) ? DeviceListFiles(sub).ToArray() : new string[0];
         }
 
-        // A pack's record, or null when it has none (not made here, or a .wim).
+        // A pack's record, or null when it has none (not made here, or a .wim made before WIMs got one).
         public static PackManifest ReadManifest(string pack)
         {
             string text = ManifestTextOf(pack);
@@ -217,7 +224,7 @@ namespace DrvInstaller
                     var e = za.GetEntry(ManifestName);
                     if (e != null) using (var r = new StreamReader(e.Open(), Encoding.UTF8)) text = r.ReadToEnd();
                 }
-            else if (ext == ".7z")
+            else if (ext == ".7z" || ext == ".wim")
             {
                 string sevenZip = Find7z();
                 if (sevenZip == null) return null;
@@ -308,7 +315,7 @@ namespace DrvInstaller
         // The packs with a record in a folder (not its subfolders), newest first. Unreadable packs go to errors.
         public static List<PackManifest> ListMyPacks(string folder, List<string> errors)
         {
-            var files = Directory.GetFiles(folder).Where(f => f.EndsWith(".7z", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)).ToList();
+            var files = Directory.GetFiles(folder).Where(f => new[] { ".7z", ".zip", ".wim" }.Contains(Path.GetExtension(f).ToLowerInvariant())).ToList();
             var found = new PackManifest[files.Count];
             System.Threading.Tasks.Parallel.For(0, files.Count, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Workers }, i =>
             {
@@ -704,6 +711,18 @@ namespace DrvInstaller
                 BuildDriverPack(s4, new[] { "DP_C_26111.zip|c/z.inf", "DP_C_26111.zip|c/w.inf" }, samePack, x => { }),
                 BuildDriverPack(s4, new[] { "DP_A.zip|a/x.inf" }, Path.Combine(sets, "whole.zip"), x => { }) };
             if (string.Join(",", builtAgain) != "True,False,True,True") return "unchanged packs skipped: " + string.Join(",", builtAgain);
+            // A .wim (written by wimlib) carries its record too: read back, skipped when unchanged, made again at another level.
+            if (Find7z() != null)
+            {
+                string sameWim = Path.Combine(sets, "same.wim");
+                var wimAgain = new[] {
+                    BuildDriverPack(s4, new[] { "DP_C_26111.zip|c/z.inf" }, sameWim, x => { }),
+                    BuildDriverPack(s4, new[] { "DP_C_26111.zip|c/z.inf" }, sameWim, x => { }),
+                    BuildDriverPack(s4, new[] { "DP_C_26111.zip|c/z.inf" }, sameWim, x => { }, null, null, 0, null, 0, 3) };
+                var wimRecord = ReadManifest(sameWim);
+                if (string.Join(",", wimAgain) != "True,False,True" || wimRecord == null || wimRecord.Infs.Count != 1)
+                    return "wim pack record: " + string.Join(",", wimAgain) + (wimRecord == null ? ", none" : ", INFs " + wimRecord.Infs.Count);
+            }
             return null;
         }
 

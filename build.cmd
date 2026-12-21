@@ -37,7 +37,7 @@ rem drvsetup.exe: the same install window without the tools menu (MainForm also 
 if errorlevel 1 (echo BUILD FAILED: drvsetup.exe & exit /b 1)
 
 "%CSC%" /nologo /codepage:65001 /target:exe /platform:anycpu /out:bin\drvcollect.exe %ICON% %REFS% %LANGRES% ^
-  src\Lang.cs src\DriverService.cs src\DriverPack.cs src\MyPacks.cs src\Collect.cs
+  src\Lang.cs src\DriverService.cs src\DriverPack.cs src\MyPacks.cs src\WimBase.cs src\Collect.cs
 if errorlevel 1 (echo BUILD FAILED: drvcollect.exe & exit /b 1)
 
 rem Server GC for the three that read packs (see src\app.config); drvcollect only scans this PC.

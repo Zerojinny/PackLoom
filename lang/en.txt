@@ -660,8 +660,8 @@
 >(small, recommended)
 <(호환 좋음, 비슷한 드라이버가 많으면 몇 배 커짐)
 >(widely supported, several times larger with many similar drivers)
-<(압축 안 함)
->(not compressed)
+<(Windows 이미지)
+>(Windows image)
 <한 파일로
 >One file
 <장치 종류별로 나눠서
@@ -1006,8 +1006,6 @@
 >Record created: {0} (INFs: {1})
 <: 기록을 만들지 못했습니다:
 >: unable to create the record:
-<(.wim에는 내 팩 기록을 넣지 않습니다: 내 팩 관리에 나오지 않음)
->(no record is added to a .wim, so it does not show in My packs)
 <.7z나 .zip 팩에만 기록을 넣을 수 있습니다
 >A record can be added only to a .7z or .zip pack
 <이미 기록이 있습니다
@@ -1346,3 +1344,17 @@
 >took {0}
 <로그 보기
 >Show log
+<빠르게
+>faster
+<SDIO와 같게
+>as SDIO
+<가장 작게
+>smallest
+<압축 안 함
+>not compressed
+<XPRESS (빠르게)
+>XPRESS (faster)
+<LZMS (가장 작게)
+>LZMS (smallest)
+<압축: {0}
+>Compression: {0}

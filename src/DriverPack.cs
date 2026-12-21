@@ -575,13 +575,18 @@ namespace DrvInstaller
         // info (by INF path, optional) adds each INF's version, class and device to the pack's record (drvpack.txt);
         // pcs (optional) keeps the PC lists the INFs were picked with in the pack, for a rebuild to pick again.
         // split/set (optional): the pack is one of a set split by class (1) or source pack (2), named <set>_<key>.
-        // False: an unchanged pack was left as it was (SameAsMade). threads: 7-Zip's for the compression, 0 = all.
+        // False: an unchanged pack was left as it was (SameAsMade). threads: the compressor's, 0 = all.
+        // level: .7z -mx (-1 = 7, SDIO's), .wim wimlib's compression (-1 = 2 LZX; 0 none, 1 XPRESS, 3 LZMS).
         public static bool BuildDriverPack(string source, IEnumerable<string> infList, string outFile, Action<string> log,
-                                           IDictionary<string, InfSummary> info = null, PackPcs pcs = null, int split = 0, string set = null, int threads = 0)
+                                           IDictionary<string, InfSummary> info = null, PackPcs pcs = null, int split = 0, string set = null, int threads = 0, int level = -1)
         {
             CheckPackFormat(outFile);
             var infs = infList.ToList();
-            if (SameAsMade(outFile, ManifestText(source, infs, info, pcs, null, split, set), infs, pcs))
+            // A level other than the default (.7z 7, SDIO's; .wim 2, LZX) goes in the record, so making the same pack at
+            // another level isn't skipped.
+            string packExt = Path.GetExtension(outFile).ToLowerInvariant();
+            string levelLine = level >= 0 && (packExt == ".7z" ? level != 7 : packExt == ".wim" && level != 2) ? "level=" + level + Environment.NewLine : "";
+            if (SameAsMade(outFile, ManifestText(source, infs, info, pcs, null, split, set) + levelLine, infs, pcs))
             {
                 log(Lang.T("바뀌지 않아 건너뜀"));
                 return false;
@@ -632,8 +637,10 @@ namespace DrvInstaller
                 string full = Path.GetFullPath(outFile), part = Path.Combine(Path.GetDirectoryName(full), Path.GetFileNameWithoutExtension(full) + ".building" + Path.GetExtension(full));
                 try
                 {
-                    PackFolder(stage, part, say, threads);
-                    AddManifest(part, ManifestText(source, infs, info, pcs, null, split, set), pcs, say);
+                    string record = ManifestText(source, infs, info, pcs, null, split, set) + levelLine;
+                    if (packExt == ".wim") WriteManifestFiles(stage, record, pcs);   // a WIM gets it with the drivers: no second write
+                    PackFolder(stage, part, say, threads, level);
+                    if (packExt != ".wim") AddManifest(part, record, pcs, say);
                     SwapIn(part, full);
                 }
                 finally
@@ -729,7 +736,7 @@ namespace DrvInstaller
 
         // A staged folder into outFile, by its extension. threads: 7-Zip's, 0 = all. Several packs made at once share the
         // cores: a 7-Zip with all of them takes ~11 GB for a big pack (128 MB dictionary), so 4 at once ran past 32 GB of RAM.
-        static void PackFolder(string stage, string outFile, Action<string> say, int threads = 0)
+        static void PackFolder(string stage, string outFile, Action<string> say, int threads = 0, int level = -1)
         {
             string ext = Path.GetExtension(outFile).ToLowerInvariant(), sevenZip = Find7z();
             {
@@ -740,9 +747,16 @@ namespace DrvInstaller
                 // .7z as SDIO packs its own: solid, 128 MB dictionary, files sorted by type and name
                 // (-mqs: the same file of each driver version sits side by side), BCJ2 for executables.
                 // On SDIO's Synaptics touchpad set (8.4 GB): 7z defaults 3.4 GB, these 239 MB, zip 4.3 GB.
-                // .zip is multithreaded too; .wim is stored uncompressed.
+                // .zip is multithreaded too. .wim is written by wimlib: 7-Zip only stores a WIM, uncompressed.
+                if (ext == ".wim")
+                {
+                    LoadWimlib();
+                    Wimlib.Create(full, stage, level < 0 ? 2 : level, threads);
+                    say(string.Format(CultureInfo.InvariantCulture, Lang.T("만듦: {0} ({1:N0} KB, 압축 {2:0.0}초)"), full, new FileInfo(full).Length / 1024, zipTime.Elapsed.TotalSeconds));
+                    return;
+                }
                 string mmt = "-mmt=" + (threads > 0 ? threads.ToString(CultureInfo.InvariantCulture) : "on");
-                string options = ext == ".7z" ? "-mx=7 -md=128m -mqs=on -mf=BCJ2 " + mmt : ext == ".zip" ? mmt : "";
+                string options = ext == ".7z" ? "-mx=" + (level < 0 ? 7 : level) + " -md=128m -mqs=on -mf=BCJ2 " + mmt : mmt;
                 string add = string.Format("a -t{0} {1} \"{2}\" ", ext.Substring(1), options, full), rest = "";
                 if (ext == ".7z")
                 {   // INF and CAT in a block of their own, as in SDIO's packs: reading them then doesn't unpack
