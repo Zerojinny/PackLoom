@@ -28,8 +28,8 @@ namespace DrvInstaller
         static readonly Func<InfSummary, string[]>[] GroupKeys = { s => s.Os, s => s.Arch, s => new[] { s.Provider } };
         static readonly string[] SplitNames = { T("한 파일로"), T("장치 종류별로 나눠서"), T("원본 팩별로 나눠서") };
         // Compression levels: .7z -mx (SDIO's 7 by default), .wim wimlib's compression type (its number = the index; LZX by default).
-        static readonly int[] SevenZipMx = { 5, 7, 9 };
-        static readonly string[] SevenZipLevels = { T("빠르게"), T("SDIO와 같게"), T("가장 작게") };
+        static readonly int[] SevenZipMx = { 5, 7 };
+        static readonly string[] SevenZipLevels = { T("빠르게"), T("높은 압축률") };
         static readonly string[] WimLevels = { T("압축 안 함"), T("XPRESS (빠르게)"), "LZX", T("LZMS (가장 작게)") };
         int _7zLevel = 1, _wimLevel = 2;
         internal static readonly string[] ModeNames = { T("장치별 최적 1개"), T("설치된 버전 (없으면 최적)"), T("같은 장치용 전부") };   // order = PickMode
@@ -626,7 +626,7 @@ namespace DrvInstaller
             ShowInspector(null, -1);
         }
 
-        // "7z · SDIO와 같게 · 한 파일로" on the 형식 button.
+        // "7z · 높은 압축률 · 한 파일로" on the 형식 button.
         void UpdateFormatButton()
         {
             string ext = FormatExt(), level = ext == ".7z" ? SevenZipLevels[_7zLevel] : ext == ".wim" ? WimLevels[_wimLevel] : null;

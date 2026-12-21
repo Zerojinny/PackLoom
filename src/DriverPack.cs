@@ -576,7 +576,7 @@ namespace DrvInstaller
         // pcs (optional) keeps the PC lists the INFs were picked with in the pack, for a rebuild to pick again.
         // split/set (optional): the pack is one of a set split by class (1) or source pack (2), named <set>_<key>.
         // False: an unchanged pack was left as it was (SameAsMade). threads: the compressor's, 0 = all.
-        // level: .7z -mx (-1 = 7, SDIO's), .wim wimlib's compression (-1 = 2 LZX; 0 none, 1 XPRESS, 3 LZMS).
+        // level: .7z -mx (-1 = 7, as SDIO's), .wim wimlib's compression (-1 = 2 LZX; 0 none, 1 XPRESS, 3 LZMS).
         public static bool BuildDriverPack(string source, IEnumerable<string> infList, string outFile, Action<string> log,
                                            IDictionary<string, InfSummary> info = null, PackPcs pcs = null, int split = 0, string set = null, int threads = 0, int level = -1)
         {
@@ -756,12 +756,13 @@ namespace DrvInstaller
                     return;
                 }
                 string mmt = "-mmt=" + (threads > 0 ? threads.ToString(CultureInfo.InvariantCulture) : "on");
-                string options = ext == ".7z" ? "-mx=" + (level < 0 ? 7 : level) + " -md=128m -mqs=on -mf=BCJ2 " + mmt : mmt;
+                // -ms=512m: solid blocks of at most 512 MB unpacked, as in SDIO's packs.
+                string options = ext == ".7z" ? "-mx=" + (level < 0 ? 7 : level) + " -md=128m -ms=512m -mqs=on -mf=BCJ2 " + mmt : mmt;
                 string add = string.Format("a -t{0} {1} \"{2}\" ", ext.Substring(1), options, full), rest = "";
                 if (ext == ".7z")
                 {   // INF and CAT in a block of their own, as in SDIO's packs: reading them then doesn't unpack
-                    // the whole pack into memory (32-bit SDIO can't do that for a big one).
-                    RunOrThrow(sevenZip, add + string.Format("-r \"{0}\\*.inf\" \"{0}\\*.cat\"", stage));
+                    // the whole pack into memory (32-bit SDIO can't do that for a big one). No BCJ2 there, as in SDIO's.
+                    RunOrThrow(sevenZip, add.Replace("-mf=BCJ2", "-mf=off") + string.Format("-r \"{0}\\*.inf\" \"{0}\\*.cat\"", stage));
                     rest = " -xr!*.inf -xr!*.cat";
                 }
                 if (sevenZip != null)

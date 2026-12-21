@@ -1346,10 +1346,8 @@
 >Show log
 <빠르게
 >faster
-<SDIO와 같게
->as SDIO
-<가장 작게
->smallest
+<높은 압축률
+>high compression
 <압축 안 함
 >not compressed
 <XPRESS (빠르게)
