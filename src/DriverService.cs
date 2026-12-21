@@ -2028,8 +2028,23 @@ namespace DrvInstaller
         {
             var includes = dirs.Select(d => (prefix + d.Replace('/', '\\')).TrimEnd('\\'))
                                .Where(p => p.Length > 0)
-                               .Select(p => string.Format("-ir!\"{0}\\*\"", p));
-            RunOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -y {2}", archive, dest, string.Join(" ", includes)));
+                               .Select(p => p + "\\*");
+            Run7zIncluding(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -y", archive, dest), includes);
+        }
+
+        // 7-Zip run with these wildcards included (recursively), passed in a list file: 500 folders on its command
+        // line (one pack of a whole SDIO selection) passed Windows' 32,767-character limit. None: no -i at all.
+        static void Run7zIncluding(string sevenZip, string args, IEnumerable<string> wildcards)
+        {
+            var lines = wildcards.ToList();
+            if (lines.Count == 0) { RunOrThrow(sevenZip, args); return; }
+            string list = Path.Combine(RunTempDir(), "7z_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".list");
+            try
+            {
+                File.WriteAllLines(list, lines, new UTF8Encoding(false));
+                RunOrThrow(sevenZip, args + " -scsUTF-8 -ir@\"" + list + "\"");
+            }
+            finally { File.Delete(list); }
         }
 
         // Every temp folder of a run lives in one %TEMP%\drvinst_run_* folder that the run deletes at exit. The run

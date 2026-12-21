@@ -1656,9 +1656,20 @@ static void Unpack(PackJob& job, const InstallSettings& s, void* ctx)
         wstring p = prefix + d;
         while (!p.empty() && p.back() == L'\\') p.pop_back();
         if (p.empty()) { includes.clear(); break; }   // a root INF: everything
-        includes += L" " + Q(L"-ir!" + p + L"\\*");
+        includes += p + L"\\*\r\n";
     }
-    if (job.ok) job.ok = Run7z(L"x " + Q(file) + L" -o" + Q(job.temp) + L" -y" + includes, job.err);
+    // The folders go to 7-Zip in a list file: 500 of them on its command line passed Windows' 32,767-character limit.
+    wstring list = job.temp + L".list";
+    if (job.ok && !includes.empty()) {
+        std::string u = ToUtf8(includes);
+        DWORD written = 0;
+        HANDLE f = CreateFileW(list.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        job.ok = f != INVALID_HANDLE_VALUE && WriteFile(f, u.data(), (DWORD)u.size(), &written, nullptr) && written == u.size();
+        if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+        if (!job.ok) job.err = L"can't write " + list;
+    }
+    if (job.ok) job.ok = Run7z(L"x " + Q(file) + L" -o" + Q(job.temp) + L" -y" + (includes.empty() ? L"" : L" -scsUTF-8 -ir@" + Q(list)), job.err);
+    if (!includes.empty()) DeleteFileW(list.c_str());
     job.root = Join(job.temp, prefix);
     step(job.ok ? StepExtracted : StepWaiting);
 }

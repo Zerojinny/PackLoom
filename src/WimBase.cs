@@ -399,8 +399,8 @@ namespace DrvInstaller
                         if (File.Exists(old) && LoadIndex(old, null) != null) File.Copy(old, part(f)); else toRead.Add(f);
                     }
                     if (toRead.Count > 0)
-                        RunOrThrow(Find7z(), string.Format("x \"{0}\" -o\"{1}\" -y {2}", wim, infs, string.Join(" ",
-                            toRead.Select(f => string.Format("-ir!\"{0}\\*.inf\" -ir!\"{0}\\*.cat\"", f)))));
+                        Run7zIncluding(Find7z(), string.Format("x \"{0}\" -o\"{1}\" -y", wim, infs),
+                            toRead.SelectMany(f => new[] { f + "\\*.inf", f + "\\*.cat" }));
                     foreach (var f in toRead)
                         SaveIndex(part(f), fi, Directory.Exists(Path.Combine(infs, f)) ? RecordsFromFolder(Path.Combine(infs, f)) : new List<InfRecord>());
                     Wimlib.Update(wim, new string[0], missing.ToDictionary(part, PartInWim), p => at(what, p));
