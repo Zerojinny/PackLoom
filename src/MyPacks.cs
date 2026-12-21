@@ -204,12 +204,12 @@ namespace DrvInstaller
 
         // A pack already made from the same versioned SDIO packs (DP_..._26111: one version never changes) with the same
         // record but its date holds the same drivers, so it isn't compressed again. Loose INFs or PC lists (their content
-        // isn't in the record) are always made again.
+        // isn't in the record) are always made again. The source path is not compared: a moved SDIO holds the same packs.
         static bool SameAsMade(string outFile, string text, IEnumerable<string> infs, PackPcs pcs)
         {
             if (pcs != null || !File.Exists(outFile)
                 || !infs.All(p => PackFolderName.IsMatch(SourcePackName(p) ?? p.Split('/')[0]))) return false;
-            Func<string, string> body = t => Regex.Replace(t.Replace("\r\n", "\n"), "^created=.*\n", "", RegexOptions.Multiline);
+            Func<string, string> body = t => Regex.Replace(t.Replace("\r\n", "\n"), "^(created|source)=.*\n", "", RegexOptions.Multiline);
             string old;
             try { old = ManifestTextOf(outFile); } catch (Exception) { return false; }   // unreadable: make it again
             return old != null && body(old) == body(text);
@@ -705,9 +705,13 @@ namespace DrvInstaller
             zipOf(Path.Combine(s4, "DP_C_26111.zip"), new[] { "c/z.inf", inf("01/01/2020,1.0", "%D%=I, PCI\\VEN_1&DEV_3\r\n"),
                                                                "c/w.inf", inf("01/01/2020,1.0", "%D%=I, PCI\\VEN_1&DEV_4\r\n") });
             string samePack = Path.Combine(sets, "same.zip");
+            // The same SDIO pack in another folder (source moved): still left as it was.
+            string s5 = Path.Combine(d, "s5");
+            Directory.CreateDirectory(s5);
+            File.Copy(Path.Combine(s4, "DP_C_26111.zip"), Path.Combine(s5, "DP_C_26111.zip"));
             var builtAgain = new[] {
                 BuildDriverPack(s4, new[] { "DP_C_26111.zip|c/z.inf" }, samePack, x => { }),
-                BuildDriverPack(s4, new[] { "DP_C_26111.zip|c/z.inf" }, samePack, x => { }),
+                BuildDriverPack(s5, new[] { "DP_C_26111.zip|c/z.inf" }, samePack, x => { }),
                 BuildDriverPack(s4, new[] { "DP_C_26111.zip|c/z.inf", "DP_C_26111.zip|c/w.inf" }, samePack, x => { }),
                 BuildDriverPack(s4, new[] { "DP_A.zip|a/x.inf" }, Path.Combine(sets, "whole.zip"), x => { }) };
             if (string.Join(",", builtAgain) != "True,False,True,True") return "unchanged packs skipped: " + string.Join(",", builtAgain);
