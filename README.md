@@ -1,5 +1,7 @@
 # PackLoom — 나만의 드라이버팩을 만들고 관리하는 도구
 
+**한국어** · [English](README.en.md) · 사용 설명서: [한국어](manual.ko.md) · [English](manual.en.md)
+
 PackLoom은 이 프로젝트의 이름이다. 실행 파일 이름(drvinst.exe, driverpack_creator.exe, drvsetup.exe, drvcollect.exe)은 그대로다.
 
 기존 드라이버팩(SDIO 팩, 드라이버 폴더, .zip/.7z/.wim)에서 필요한 드라이버만 골라 나만의 드라이버팩을 만들고 관리하는 도구.
@@ -53,7 +55,7 @@ build.cmd
   (버튼 하나를 눌러 화면을 캡처한다. `-Button "장치 다시 검색"`, .7z 미리보기는 `-Wait 15`. 파일은 BOM 있는 UTF-8로 유지할 것)
 
 ## 사용법 (CLI, 개발용)
-`bin\dev\drvinst.exe`는 자체 시험과 결과 비교에 쓰는 개발용 도구다. 사용자에게는 배포하지 않고 설명서(manual.ko.md)에도 싣지 않는다.
+`bin\dev\drvinst.exe`는 자체 시험과 결과 비교에 쓰는 개발용 도구다. 사용자에게는 배포하지 않고 설명서([manual.ko.md](manual.ko.md))에도 싣지 않는다.
 무인 설치는 `drvsetup.exe /auto`, 장치 목록 수집은 `drvcollect.exe`를 쓴다. 설정은 옆의 drvinst.ini, 없으면 drvsetup.ini를 읽는다.
 ```
 drvinst scan [/problem]                        현재 PnP 장치와 하드웨어 ID 열거 (/problem = 드라이버 없음/오류만). 읽기 전용.
@@ -111,7 +113,7 @@ drvinst selftest                               INF 매처(섹션 장식 포함) 
   다른 곳에 두었으면 CLI `/index:<폴더>`로 알려 준다(GUI는 색인을 만든 폴더를 기억한다). 팩 밖의 INF는 색인하지 않는다(직접 읽어도 빠름).
 - 색인 이름은 팩 이름만 쓴다: 하위 폴더에 같은 이름의 팩이 둘 있으면 서로 덮어쓴다.
 
-**내 팩 관리** (드라이버팩 창 **도구 ▾ → 내 팩 관리...**, src\MyPacks.cs, src\MyPacksForm.cs): 만든 .7z/.zip 팩 맨 위에 `drvpack.txt`
+**내 팩 관리** (드라이버팩 창 **도구 ▾ → 내 팩 관리...**, src\MyPacks.cs, src\MyPacksForm.cs): 만든 .7z/.zip/.wim 팩에 `drvpack.txt`
 (만든 날, 소스, INF마다 소스 경로·팩 안 경로·DriverVer·장치 종류·장치)를 따로 추가해(솔리드 7z에서도 그 파일만 빨리 꺼내도록) 폴더의 내 팩을 나열하고,
 고른 팩을 소스와 비교한다: 팩 INF의 하드웨어 ID(아키텍처별)마다 소스에서 가장 새 INF를 찾되 예전 것의 최소 Windows(모델 섹션 장식)와
 카탈로그 서명 OS를 모두 지원하는 것만 쓴다. 새 버전이 있으면 그것(들)로, 없으면 같은 버전(경로가 바뀌어도 ID로)으로, 둘 다 없으면 "소스에 없음".
@@ -123,6 +125,7 @@ PC 장치 목록으로 고른 팩에는 그 목록(`drvpack.pcs\pcN.drvlist`)과
 나눠 만든 팩은 기록에 `split=`(1 장치 종류, 2 원본 팩)와 `set=`(이름 앞부분)을 넣고, 없는 예전 기록은 `GuessSplit`이 파일 이름
 `<set>_<키>`와 INF들의 원본 팩(또는 Class)으로 알아본다. `SetOf`(같은 폴더·set·split·소스·확장자)가 한 벌이고, 다시 만들기는 한 벌 전체를
 PC 목록으로 한 번 다시 고른 뒤 같은 방식으로 나눠 만들고, 다시 쓰지 않은 예전 팩은 지울지 묻는다(드라이버팩 창 `DeleteStale`).
+다시 만들 때 기록이 같을 팩은 건너뛴다: 버전이 붙은 같은 SDIO 팩(`DP_..._26111`)에서 같은 INF로 만든 팩. 소스 경로와 만든 날은 비교하지 않으므로 소스를 옮겨도 건너뛴다(`SameAsMade`).
 
 **드라이버팩 만들기** (driverpack_creator.exe의 첫 창): 폴더나 팩 파일의 INF를 모두 나열하고, 체크한 드라이버만 새 팩으로 만든다.
 - 목록은 장치 관리자처럼 **장치 종류별로 접고 펼친다**(예: ▶ 시스템 장치 → AMD PCI). 처음엔 모두 접혀 있고,
@@ -224,14 +227,15 @@ drvcollect            (drvcollect.ini 사용)
 - 주의: ini의 FTP 암호는 PC에서 읽을 수 있고 FTP는 암호화되지 않는다. 그 폴더에만 쓸 수 있는 업로드 전용 계정을 쓸 것.
   로컬 FTP 서버로 확인: 업로드, 재실행 덮어쓰기, 틀린 암호(종료 코드 2). 대구 컴퓨터실 목록 19개 합치기: 서로 다른 장치 40개 중 30개 찾음
   (못 찾은 것은 소프트웨어 구성요소·펌웨어·Citrix), 최적 INF 25개.
-- 형식: `.7z`(기본, 권장), `.zip`, `.wim`(7-Zip 필요, .zip은 없으면 내장).
-  - **.7z는 SDIO와 같은 방식**으로 압축한다: solid, 사전 128MB, 파일 종류·이름순 정렬(`-mqs`, 여러 버전의 같은 파일이 붙어 있게), BCJ2.
+- 형식: `.7z`(기본, 권장), `.zip`, `.wim`(.7z·.zip은 7-Zip, 없으면 .zip은 내장; .wim은 wimlib).
+  - **.7z는 SDIO와 같은 방식**으로 압축한다: solid, 사전 128MB, 블록은 압축 전 512MB까지(`-ms=512m`), 파일 종류·이름순 정렬(`-mqs`, 여러 버전의 같은 파일이 붙어 있게), BCJ2. 압축 수준은 빠르게(`-mx=5`) / 높은 압축률(`-mx=7`, 기본).
     SDIO Synaptics 터치패드 선택분(8.4GB): 7z 기본값 3.4GB → 이 설정 239MB(원본 팩 393MB).
-  - .7z의 INF와 카탈로그는 **따로 한 블록**에 넣는다(SDIO 팩과 같은 구조). INF를 읽을 때 드라이버까지 메모리에 풀지 않는다.
+  - .7z의 INF와 카탈로그는 **따로 한 블록**에 BCJ2 없이 넣는다(SDIO 팩과 같은 구조). INF를 읽을 때 드라이버까지 메모리에 풀지 않는다.
     한 블록이면 32비트 SDIO가 큰 팩을 읽지 못했다. 8.1GB 시험: 크기 425MB → 410MB, INF만 풀기 9.8초 → 1.2초, 32비트 SDIO 색인 2.7초.
     SDIO는 .7z 팩만 읽는다(`drivers` 폴더에 넣는다).
   - **.zip은 파일마다 따로 압축**하므로 비슷한 드라이버 버전이 많은 팩은 원본 7z보다 몇 배 커진다(같은 터치패드 4.3GB, Sound_Intel 0.7GB → 7.6GB). 대신 압축이 빠르다(Net 선택분 30초 vs 7z 175초).
-  - .wim은 압축하지 않는다. 한 파일로, 또는 장치 종류별·원본 팩별로 나눠 `<이름>_<장치 종류|팩>.<형식>` 여러 개로 만든다.
+  - .wim은 wimlib으로 압축한다: 압축 안 함 / XPRESS / LZX(기본) / LZMS. 기록은 파일로 함께 넣는다.
+  - 한 파일로, 또는 장치 종류별·원본 팩별로 나눠 `<이름>_<장치 종류|팩>.<형식>` 여러 개로 만든다.
 - INF마다 그 폴더(하위 폴더 포함)를 통째로 담는다(설치 때와 같은 단위). 같은 폴더의 다른 INF도 함께 들어간다.
   폴더 소스의 팩은 팩 이름 폴더 아래에 담긴다(`DP_LAN.7z|x/a.inf` → `DP_LAN/x/a.inf`).
 - 속도: 팩은 동시에 여러 개(코어 절반, 최대 8) 풀고, 압축은 7-Zip이 있으면 .zip도 7-Zip 멀티스레드(`-mmt`)로 한다
@@ -325,7 +329,7 @@ PackLoom은 자유 소프트웨어다. GNU GPL 버전 3 또는 (원하면) 그 �
 함께 쓴 다른 프로젝트:
 - **[Snappy Driver Installer Origin](https://www.glenn.delahoy.com/snappy-driver-installer-origin/)** (GPL 3 또는 이후 버전): 드라이버 점수·정렬·설치 판단과 색인(`indexes\*.bin`) 형식을 그 소스를 보고 같은 동작으로 만들었다.
 - **[7-Zip](https://www.7-zip.org/)** (Copyright (C) Igor Pavlov, GNU LGPL, 일부 코드는 unRAR 제한과 BSD): 고치지 않은 7z.exe·7z.dll을 exe에 넣고 별도 프로그램으로 실행한다. 조건은 [third_party/7zip/License.txt](third_party/7zip/License.txt)(x86은 [third_party/7zip-x86/License.txt](third_party/7zip-x86/License.txt)).
-- **[wimlib](https://wimlib.net/)** 1.14.5 (Copyright (C) Eric Biggers, LGPL 2.1 이상 또는 GPL 3 이상, libdivsufsort-lite는 MIT): 고치지 않은 libwim-15.dll을 driverpack_creator.exe에 넣고 SDIO base에 쓴다. 조건은 [third_party/wimlib/COPYING.txt](third_party/wimlib/COPYING.txt)와 그 옆의 파일들.
+- **[wimlib](https://wimlib.net/)** 1.14.5 (Copyright (C) Eric Biggers, LGPL 2.1 이상 또는 GPL 3 이상, libdivsufsort-lite는 MIT): 고치지 않은 libwim-15.dll을 driverpack_creator.exe에 넣고 SDIO base와 .wim 팩에 쓴다. 조건은 [third_party/wimlib/COPYING.txt](third_party/wimlib/COPYING.txt)와 그 옆의 파일들.
 - **[zlib](https://zlib.net/)의 puff** (Copyright (C) Mark Adler, zlib 라이선스): drvsetupxp의 gzip 풀기가 이것을 고친 것이다. 조건은 `native/src/engine.cpp`에 있다.
 
 드라이버 파일은 이 라이선스의 대상이 아니다. 저작권은 각 제조사에 있으니, 만든 팩을 남에게 배포하기 전에 제조사의 조건을 확인한다.
