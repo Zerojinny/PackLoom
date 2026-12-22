@@ -1,6 +1,6 @@
 # PackLoom — 나만의 드라이버팩을 만들고 관리하는 도구
 
-**한국어** · [English](README.en.md) · 사용 설명서: [한국어](manual.ko.md) · [English](manual.en.md)
+**한국어** · [English](README.en.md) · 사용 설명서: [한국어](manual.ko.md) · [English](manual.en.md) · 따라하기: [SDIO로 나만의 드라이버팩 만들기](guide.ko.md)
 
 PackLoom은 이 프로젝트의 이름이다. 실행 파일 이름(drvinst.exe, driverpack_creator.exe, drvsetup.exe, drvcollect.exe)은 그대로다.
 

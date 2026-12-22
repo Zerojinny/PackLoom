@@ -1,6 +1,6 @@
 # PackLoom — a tool to make and manage your own driver packs
 
-[한국어](README.md) · **English** · User manual: [한국어](manual.ko.md) · [English](manual.en.md)
+[한국어](README.md) · **English** · User manual: [한국어](manual.ko.md) · [English](manual.en.md) · Walkthrough: [make your own driver packs from SDIO](guide.en.md)
 
 PackLoom is the name of this project. The executable names (drvinst.exe, driverpack_creator.exe, drvsetup.exe, drvcollect.exe) stay as they are.
 

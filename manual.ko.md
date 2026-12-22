@@ -1,6 +1,6 @@
 # PackLoom 사용 설명서
 
-**한국어** · [English](manual.en.md) · [README](README.md)
+**한국어** · [English](manual.en.md) · [README](README.md) · [따라하기: SDIO로 나만의 드라이버팩 만들기](guide.ko.md)
 
 PackLoom은 이 프로그램 묶음의 이름입니다. 실행 파일 이름은 driverpack_creator.exe, drvsetup.exe, drvsetupxp.exe, drvcollect.exe입니다.
 
@@ -141,6 +141,8 @@ PowerShell에서는 `$p = Start-Process drvsetup.exe -ArgumentList '/auto','D:\S
 음수로 나오는 오류 코드도 있으므로, 배치 파일에서는 `if errorlevel 1` 대신 `if not "%errorlevel%"=="0"`처럼 비교하세요(3010은 성공).
 
 ## 6. 여러 PC용 드라이버팩 만들기
+
+화면과 함께 처음부터 따라 하려면 [따라하기: SDIO로 나만의 드라이버팩 만들기](guide.ko.md)를 보세요.
 
 컴퓨터실처럼 PC가 많을 때, 각 PC의 **장치 목록만** 모은 뒤 큰 소스(SDIO 등)에서 그 PC들에 필요한 드라이버만 골라 작은 팩을 만듭니다.
 

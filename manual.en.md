@@ -1,6 +1,6 @@
 # PackLoom User Manual
 
-[한국어](manual.ko.md) · **English** · [README](README.en.md)
+[한국어](manual.ko.md) · **English** · [README](README.en.md) · [Walkthrough: make your own driver packs from SDIO](guide.en.md)
 
 PackLoom is the name of this set of programs. The executables are driverpack_creator.exe, drvsetup.exe, drvsetupxp.exe and drvcollect.exe.
 
@@ -141,6 +141,8 @@ In PowerShell, wait like this: `$p = Start-Process drvsetup.exe -ArgumentList '/
 Some error codes come out negative, so in batch files compare like `if not "%errorlevel%"=="0"` instead of `if errorlevel 1` (3010 is success).
 
 ## 6. Making a driver pack for several PCs
+
+To follow it from the start with screenshots, see [Walkthrough: make your own driver packs from SDIO](guide.en.md).
 
 When there are many PCs, as in a computer lab, collect only **each PC's device list**, then pick from a big source (SDIO etc.) just the drivers those PCs need and make a small pack.
 
