@@ -7,7 +7,7 @@ cost: { minutes: 7, tokens: 3268 }
 id: l-24ea06d4
 scope: repo
 status: active
-replaces: l-ae119663
+replaces: l-f1807627
 src: agent
 touches:
   - manual.en.md
