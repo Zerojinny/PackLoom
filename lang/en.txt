@@ -1324,6 +1324,8 @@
 >The folder has no INF files.
 <압축을 풀 빈 공간이 모자랍니다({0:0.0} GB 필요).
 >Not enough free space to unpack ({0:0.0} GB needed).
+<빈 공간이 모자라 한 번에 넣는 양을 {0:0.0} GB로 줄였습니다({1} 빈 공간 {2:0.0} GB).
+>Not enough free space: packs go in {0:0.0} GB at a time ({1} has {2:0.0} GB free).
 <넣지 못함: {0}: {1}
 >Not added: {0}: {1}
 <소스에 없는 팩 {0}개를 빼는 중

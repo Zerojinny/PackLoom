@@ -278,6 +278,10 @@ namespace DrvInstaller
         // (about half a million for SDIO) again.
         internal static long BaseBatch = 10L << 30;
 
+        // The batch for this much free space: two batches lie unpacked at once (one written, one unpacked), beside the WIM's
+        // growth and 5 GB to spare. Only ever smaller than BaseBatch: bigger ones leave longer unoverlapped first and last steps.
+        static long BatchFor(long free, long growth) { return Math.Min(BaseBatch, Math.Max(1, (free - growth - (5L << 30)) / 2)); }
+
         // Puts the plan's packs in (with dropGone also takes out those the source no longer has). Stops between packs
         // when stop says so, keeping what is done: the next run goes on from there. A pack that can't be unpacked is
         // logged and left as it was. Returns how many failed. at: what is being done, percent (-1 unknown).
@@ -296,6 +300,12 @@ namespace DrvInstaller
             long readyBytes = 0;
             bool writing = false;
             int failed = 0, done = 0;
+            // shortcut: growth guessed as 1.3 x the .7z (12.3 GB grew SDIO.wim by 15.6 GB); unpacked folders count as none.
+            bool sameDrive = string.Equals(Path.GetPathRoot(Path.GetFullPath(temp)), Path.GetPathRoot(plan.Wim), StringComparison.OrdinalIgnoreCase);
+            long free = FreeBytes(temp), growth = sameDrive ? (long)(jobs.Where(File.Exists).Sum(j => new FileInfo(j).Length) * 1.3) : 0;
+            long batchSize = BatchFor(free, growth);
+            if (batchSize < BaseBatch)
+                log(string.Format(Lang.T("빈 공간이 모자라 한 번에 넣는 양을 {0:0.0} GB로 줄였습니다({1} 빈 공간 {2:0.0} GB)."), batchSize / 1e9, Path.GetPathRoot(Path.GetFullPath(temp)), free / 1e9));
             // A batch is written in the background while the next packs are unpacked (39 min for 94 GB, a quarter of it
             // unpacking): the status shows both, and the log is called from both threads.
             Task writer = null;
@@ -360,7 +370,7 @@ namespace DrvInstaller
                     try
                     {
                         long size = unpacked ? new DirectoryInfo(pack).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) : UnpackedSize(sevenZip, pack);
-                        if (readyBytes > 0 && readyBytes + size > BaseBatch) write();
+                        if (readyBytes > 0 && readyBytes + size > batchSize) write();
                         if (unpacked)
                         {
                             var infs = RecordsFromFolder(pack);
@@ -515,6 +525,8 @@ namespace DrvInstaller
                 pack("DP_A_26101", "A1"); pack("DP_B_26101", "B1"); pack("DP_C_26101", "C1");
                 File.WriteAllText(Path.Combine(drivers, "DP_Bad_26101.7z"), "not a pack");
                 int calls = 0;
+                const long G = 1L << 30;
+                if (BatchFor(100 * G, 16 * G) != batch || BatchFor(35 * G, 16 * G) != 7 * G || BatchFor(10 * G, 16 * G) != 1) return "batch for free space";
                 BaseBatch = 1;   // each pack its own write
                 if (update(false, () => ++calls > 1) != 0 || list() != "DP_A_26101/a b/x.inf=A1") return "stopped after one pack: " + list();
                 if (update(false, () => false) != 1 || list() != "DP_A_26101/a b/x.inf=A1,DP_B_26101/a b/x.inf=B1,DP_C_26101/a b/x.inf=C1") return "made: " + list() + "; " + string.Join("; ", log);
