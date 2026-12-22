@@ -147,18 +147,20 @@ namespace DrvInstaller
                 _filterBtns[f].AccessibleName = T("보기: ") + FilterNames[f];
                 seg.Controls.Add(_filterBtns[f]);
             }
-            _title.AutoSize = true;
+            // The pack name gives way (…) when the bar is short: the filters and the count keep their width (English is longer).
+            _title.AutoEllipsis = true;
+            _title.TextAlign = ContentAlignment.MiddleLeft;
             _title.Font = Wb.Ui(this, 14, FontStyle.Bold);
             _count.AutoSize = true;
             _count.ForeColor = Dark.Muted;
             _count.Font = Wb.Ui(this, 12);
             var bar = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4, Margin = new Padding(0), Padding = new Padding(px(14), px(10), px(14), px(10)) };
-            for (int i = 0; i < 4; i++) bar.ColumnStyles.Add(new ColumnStyle(i == 2 ? SizeType.Percent : SizeType.AutoSize, 100));
+            for (int i = 0; i < 4; i++) bar.ColumnStyles.Add(new ColumnStyle(i == 0 ? SizeType.Percent : SizeType.AutoSize, 100));
             var barItems = new Control[] { _title, seg, null, _count };
             for (int i = 0; i < barItems.Length; i++)
             {
                 if (barItems[i] == null) continue;
-                barItems[i].Anchor = i == 3 ? AnchorStyles.Right : AnchorStyles.Left;
+                if (i == 0) barItems[i].Dock = DockStyle.Fill; else barItems[i].Anchor = i == 3 ? AnchorStyles.Right : AnchorStyles.Left;
                 barItems[i].Margin = new Padding(0, 0, i == 0 ? px(10) : px(4), 0);
                 bar.Controls.Add(barItems[i], i, 0);
             }
@@ -497,6 +499,7 @@ namespace DrvInstaller
             _infs.EndUpdate();
             Wb.Fit(_infs);
             _title.Text = m == null ? (_all.Count == 0 ? T("폴더를 고르세요") : T("팩을 고르세요")) : Path.GetFileName(m.File);
+            _tips.SetToolTip(_title, _title.Text);   // the whole name when it is cut short
             _count.Text = m == null ? "" : shown == m.Infs.Count ? string.Format(T("INF {0}개"), shown) : string.Format(T("INF {0}개 중 {1}개 표시"), m.Infs.Count, shown);
             _inName.Text = m == null ? "" : Path.GetFileName(m.File);
             _inSub.Text = m == null ? "" : string.Format(T("{0} · INF {1}개 · {2}{3}"), m.Created == DateTime.MinValue ? T("만든 날 모름") : m.Created.ToString("yyyy-MM-dd HH:mm"), m.Infs.Count, SizeText(SizeOf(m.File)),
