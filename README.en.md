@@ -22,6 +22,7 @@ The source is open, and the tool does nothing an antivirus would find suspicious
 build.cmd
 ```
 → makes the programs to ship, `bin\driverpack_creator.exe` (GUI), `bin\drvsetup.exe` (install-only GUI), `bin\drvcollect.exe` (device list collector), and the development tool `bin\dev\drvinst.exe` (CLI). The XP build `drvsetupxp.exe` comes from `native\build.cmd`. In PowerShell, use `cmd /c .\build.cmd`.
+The version number lives in two places, `src\Version.cs` (the C# programs) and `native\src\version.h` (drvsetupxp); change both together.
 (`cmd //c build.cmd` in Git Bash does not work.)
 
 ## GUI (`driverpack_creator.exe`)

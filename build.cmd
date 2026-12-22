@@ -20,10 +20,10 @@ if not exist bin\dev mkdir bin\dev
 
 rem For development (selftest, list): in bin\dev, apart from the programs to hand out.
 "%CSC%" /nologo /codepage:65001 /target:exe /platform:x64 /out:bin\dev\drvinst.exe %ICON% %REFS% %SEVENZIP% %WIMLIB% %LANGRES% ^
-  src\Lang.cs src\DriverService.cs src\DriverPack.cs src\MyPacks.cs src\WimBase.cs src\Program.cs
+  src\Lang.cs src\Version.cs src\DriverService.cs src\DriverPack.cs src\MyPacks.cs src\WimBase.cs src\Program.cs
 if errorlevel 1 (echo BUILD FAILED: drvinst.exe & exit /b 1)
 
-"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /out:bin\driverpack_creator.exe %WINICON% %REFS% %SEVENZIP% %WIMLIB% %LANGRES% src\Lang.cs ^
+"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /out:bin\driverpack_creator.exe %WINICON% %REFS% %SEVENZIP% %WIMLIB% %LANGRES% src\Lang.cs src\Version.cs ^
   /resource:third_party\wimlib\COPYING.txt,wimlib.txt /resource:third_party\wimlib\COPYING.LGPL.txt,wimlib_LGPL.txt ^
   /resource:third_party\wimlib\COPYING.libdivsufsort-lite.txt,wimlib_libdivsufsort-lite.txt ^
   /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
@@ -31,13 +31,13 @@ if errorlevel 1 (echo BUILD FAILED: drvinst.exe & exit /b 1)
 if errorlevel 1 (echo BUILD FAILED: driverpack_creator.exe & exit /b 1)
 
 rem drvsetup.exe: the same install window without the tools menu (MainForm also holds GuiProgram.Main).
-"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /main:DrvInstaller.SetupProgram /win32manifest:src\drvsetup.manifest /out:bin\drvsetup.exe %WINICON% %REFS% %SEVENZIP% %LANGRES% src\Lang.cs ^
+"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x64 /main:DrvInstaller.SetupProgram /win32manifest:src\drvsetup.manifest /out:bin\drvsetup.exe %WINICON% %REFS% %SEVENZIP% %LANGRES% src\Lang.cs src\Version.cs ^
   /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
   src\DriverService.cs src\DriverPack.cs src\MyPacks.cs src\WimBase.cs src\MainForm.cs src\PackForm.cs src\ListsForm.cs src\MyPacksForm.cs src\BaseForm.cs src\Theme.cs src\Workbench.cs src\SetupProgram.cs
 if errorlevel 1 (echo BUILD FAILED: drvsetup.exe & exit /b 1)
 
 "%CSC%" /nologo /codepage:65001 /target:exe /platform:anycpu /out:bin\drvcollect.exe %ICON% %REFS% %LANGRES% ^
-  src\Lang.cs src\DriverService.cs src\DriverPack.cs src\MyPacks.cs src\WimBase.cs src\Collect.cs
+  src\Lang.cs src\Version.cs src\DriverService.cs src\DriverPack.cs src\MyPacks.cs src\WimBase.cs src\Collect.cs
 if errorlevel 1 (echo BUILD FAILED: drvcollect.exe & exit /b 1)
 
 rem Server GC for the three that read packs (see src\app.config); drvcollect only scans this PC.

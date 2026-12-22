@@ -584,7 +584,8 @@ namespace DrvInstaller
             {
                 var grid = new TableLayoutPanel { ColumnCount = 1, Dock = DockStyle.Fill, Padding = new Padding((int)(16 * k)) };
                 grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-                foreach (var line in new[] { "Copyright (C) 2026 Zerojinny", Lang.T("자유 소프트웨어입니다. GNU GPL 버전 3 또는 그 이후 버전의 조건으로 쓰고, 고치고, 다시 배포할 수 있습니다. 아무 보증도 하지 않습니다."),
+                var version = (System.Reflection.AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(typeof(Dark).Assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute));
+                foreach (var line in new[] { "PackLoom " + (version == null ? "" : version.InformationalVersion), "Copyright (C) 2026 Zerojinny", Lang.T("자유 소프트웨어입니다. GNU GPL 버전 3 또는 그 이후 버전의 조건으로 쓰고, 고치고, 다시 배포할 수 있습니다. 아무 보증도 하지 않습니다."),
                                              Lang.T("소스 코드: ") + "https://github.com/Zerojinny/PackLoom",
                                              Lang.T("함께 쓴 프로젝트: Snappy Driver Installer Origin (GPL 3 이상), 7-Zip (LGPL, 일부는 unRAR 제한과 BSD), zlib의 puff (drvsetupxp만, zlib 라이선스)")
                                                  + (typeof(Dark).Assembly.GetManifestResourceInfo("wimlib.txt") == null ? "" : Lang.T(", wimlib (LGPL 2.1 이상 또는 GPL 3 이상)")) })

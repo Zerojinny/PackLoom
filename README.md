@@ -22,6 +22,7 @@ PackLoom은 이 프로젝트의 이름이다. 실행 파일 이름(drvinst.exe, 
 build.cmd
 ```
 → 배포할 프로그램 `bin\driverpack_creator.exe`(GUI), `bin\drvsetup.exe`(설치 전용 GUI), `bin\drvcollect.exe`(장치 목록 수집)와 개발용 `bin\dev\drvinst.exe`(CLI) 생성. XP용 `drvsetupxp.exe`는 `native\build.cmd`. PowerShell에서는 `cmd /c .\build.cmd`.
+버전 번호는 `src\Version.cs`(C# 프로그램)와 `native\src\version.h`(drvsetupxp) 두 곳에 있으니 함께 고친다.
 (Git Bash의 `cmd //c build.cmd`는 동작하지 않는다.)
 
 ## GUI (`driverpack_creator.exe`)
