@@ -26,7 +26,8 @@ namespace DrvInstaller
         readonly PackForm _packWindow;
         readonly WbButton _folderBtn = new WbButton { Prefix = T("폴더") }, _refresh = new WbButton(), _addRecord = new WbButton(WbButton.Look.Dashed),
                           _themeBtn = new WbButton(WbButton.Look.Icon), _sourceBtn = new WbButton { Arrow = true, Px = 36 }, _check = new WbButton { Px = 36 },
-                          _rebuild = new WbButton(WbButton.Look.Accent), _logBtn = new WbButton(WbButton.Look.Ghost);
+                          _rebuild = new WbButton(WbButton.Look.Accent), _logBtn = new WbButton(WbButton.Look.Ghost),
+                          _checkAll = new WbButton(WbButton.Look.Ghost), _rebuildAll = new WbButton();
         readonly WbButton[] _filterBtns = FilterNames.Select(n => new WbButton(WbButton.Look.Segment)).ToArray();
         readonly TextBox _search = new TextBox(), _log = new TextBox();
         readonly ListBox _packs = new ListBox();
@@ -120,11 +121,20 @@ namespace DrvInstaller
             _packsCap.ForeColor = Dark.Muted;
             _packsCap.Font = Wb.Ui(this, 11, FontStyle.Bold);
             _packsCap.Margin = new Padding(px(8), 0, 0, px(8));
-            var left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Margin = new Padding(0), Padding = new Padding(px(10), px(14), px(10), px(12)) };
+            _packsCap.Anchor = AnchorStyles.Left;
+            Setup(_checkAll, T("모두 확인"), CheckAll);
+            _checkAll.Anchor = AnchorStyles.Right;
+            _checkAll.Margin = new Padding(0, 0, 0, px(8));
+            _tips.SetToolTip(_checkAll, T("목록의 모든 팩을 비교할 소스와 비교해 새 버전을 찾습니다."));
+            var left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = new Padding(0), Padding = new Padding(px(10), px(14), px(10), px(12)) };
+            left.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            left.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             left.Controls.Add(_packsCap, 0, 0);
+            left.Controls.Add(_checkAll, 1, 0);
             left.Controls.Add(_packs, 0, 1);
+            left.SetColumnSpan(_packs, 2);
             Wb.Edges(left, AnchorStyles.Right);
 
             // ---- center: the pack's name, the status filter, counts; its INFs ----
@@ -240,6 +250,8 @@ namespace DrvInstaller
 
             // ---- bottom bar: status dot, the check's summary and time, the log; 다시 만들기 ----
             Setup(_rebuild, T("다시 만들기"), Rebuild);
+            Setup(_rebuildAll, T("새 버전 모두 다시 만들기"), RebuildAll);
+            _tips.SetToolTip(_rebuildAll, T("확인한 팩 중 새 버전이 있는 팩을 모두 다시 만듭니다. 나눠 만든 팩은 한 벌 통째로 만듭니다."));
             _rebuild.MinimumSize = new Size(px(120), 0);
             _summary.AutoSize = true;
             _summary.Font = Wb.Ui(this, 13);
@@ -247,9 +259,9 @@ namespace DrvInstaller
             _checkedAt.ForeColor = Dark.Muted;
             _checkedAt.Font = Wb.Ui(this, 12);
             var dot = _dot = new Dot { Size = new Size(px(8), px(16)) };
-            var bottom = Dark.Row(6);
+            var bottom = Dark.Row(7);
             bottom.ColumnStyles[4] = new ColumnStyle(SizeType.Percent, 100);
-            var bottomItems = new Control[] { dot, _summary, _checkedAt, _logBtn, null, _rebuild };
+            var bottomItems = new Control[] { dot, _summary, _checkedAt, _logBtn, null, _rebuildAll, _rebuild };
             for (int i = 0; i < bottomItems.Length; i++)
             {
                 if (bottomItems[i] == null) continue;
@@ -330,7 +342,7 @@ namespace DrvInstaller
         void SetBusy(bool busy, string what)
         {
             _busy = busy;
-            foreach (var c in new Control[] { _folderBtn, _refresh, _addRecord, _sourceBtn, _check, _rebuild }) c.Enabled = !busy;
+            foreach (var c in new Control[] { _folderBtn, _refresh, _addRecord, _sourceBtn, _check, _rebuild, _checkAll, _rebuildAll }) c.Enabled = !busy;
             UseWaitCursor = busy;
             _dot.Failed = false;
             if (busy) _summary.Text = what;
@@ -499,6 +511,8 @@ namespace DrvInstaller
             if (_busy) return;
             _dot.Failed = false;
             _check.Enabled = _rebuild.Enabled = _sourceBtn.Enabled = m != null;
+            _checkAll.Enabled = _all.Count > 0;
+            _rebuildAll.Enabled = _all.Any(p => { var pr = ResultOf(p); return pr != null && pr.Updates.Any(u => u.Newer); });
             _summary.Text = m == null ? "" : r == null ? T("'새 버전 확인'을 누르면 비교할 소스에서 더 새 드라이버를 찾습니다.")
                           : string.Format(T("{0} 기준 · 새 버전 {1} · 같음 {2} · 없음 {3}"), r.Source, nNew, nSame, nGone);
             _checkedAt.Text = r == null ? "" : string.Format(T("{0:HH:mm} 확인"), r.At);
@@ -520,6 +534,143 @@ namespace DrvInstaller
             }
             catch (Exception ex) { Log(T("비교하지 못했습니다: ") + ex.Message); OpenLog(true); }
             SetBusy(false, "");
+        }
+
+        // Every pack of the folder against the source to compare with, read once; the cards get their new-version badges.
+        async void CheckAll()
+        {
+            string src = _src.Trim().Trim('"');
+            var packs = _all.ToList();
+            if (packs.Count == 0) return;
+            if (!DriverService.SourceExists(src)) { Log(T("비교할 소스가 없습니다: ") + src); OpenLog(true); _dot.Failed = true; return; }
+            SetBusy(true, T("소스를 읽는 중... (처음 읽으면 오래 걸릴 수 있습니다)"));
+            Log(string.Format(T("모든 팩 {0}개 ↔ {1}"), packs.Count, src));
+            Action<string> log = line => BeginInvoke((Action)(() => Log("  " + line)));
+            int newer = 0, failed = 0;
+            try
+            {
+                var errors = new List<string>();
+                var records = await Task.Run(() => DriverService.ListRecords(src, errors));
+                foreach (var e in errors) Log(T("소스를 읽지 못함: ") + e);
+                for (int i = 0; i < packs.Count; i++)
+                {
+                    var m = packs[i];
+                    string name = Path.GetFileName(m.File);
+                    _summary.Text = string.Format(T("소스와 비교하는 중 ({0}/{1}): {2}"), i + 1, packs.Count, name);
+                    Log(name);
+                    try
+                    {
+                        var updates = await Task.Run(() => DriverService.CheckPack(m, src, log, records));
+                        _results[m.File] = new Result { Updates = updates, Source = src, At = DateTime.Now };
+                        if (updates.Any(u => u.Newer)) newer++;
+                        _packs.Invalidate();
+                    }
+                    catch (Exception ex) { failed++; Log(name + T(": 비교하지 못했습니다: ") + ex.Message); }
+                }
+            }
+            catch (Exception ex) { failed = packs.Count; Log(T("비교하지 못했습니다: ") + ex.Message); }
+            _shown = null;   // the selected pack's source button shows the source just used
+            SetBusy(false, "");
+            _summary.Text = string.Format(T("모든 팩 {0}개 확인 · 새 버전이 있는 팩 {1}개"), packs.Count - failed, newer)
+                          + (failed > 0 ? string.Format(T(" · 비교하지 못함 {0}개 (로그 참고)"), failed) : "");
+            _dot.Failed = failed > 0;
+            if (failed > 0) OpenLog(true);
+        }
+
+        // Every checked pack with a newer version (a split pack: its whole set), as 다시 만들기 picks them but without the pack
+        // window: the checked updates for INFs ticked by hand, the pack's PC lists picked again in the new source, at the
+        // pack window's compression level for the format. One question first, one box at the end.
+        async void RebuildAll()
+        {
+            var targets = new List<List<PackManifest>>();   // each the packs made together: one, or a split set
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var m in _all)
+            {
+                var r = ResultOf(m);
+                if (r == null || !r.Updates.Any(u => u.Newer) || seen.Contains(m.File)) continue;
+                var set = DriverService.SetOf(m, _all);
+                foreach (var p in set) seen.Add(p.File);
+                // The set's other packs ticked by hand need a check against the same source (모두 확인 makes them).
+                var unchecked_ = set.Where(p => p.Infs.Any(e => p.PcLists == 0 || !e.FromPcs) && (ResultOf(p) == null || !string.Equals(ResultOf(p).Source, r.Source, StringComparison.OrdinalIgnoreCase))).ToList();
+                if (unchecked_.Count > 0) { Log(string.Format(T("건너뜀: {0}: 한 벌의 다른 팩을 같은 소스로 확인하지 않았습니다('모두 확인')."), m.Set)); continue; }
+                targets.Add(set);
+            }
+            if (targets.Count == 0) { _summary.Text = T("다시 만들 팩이 없습니다. 먼저 '모두 확인'으로 새 버전을 찾으세요."); _dot.Failed = true; return; }
+            Func<List<PackManifest>, string> label = set => set[0].Split > 0 ? string.Format(T("{0} (한 벌 {1}개)"), set[0].Set, set.Count) : Path.GetFileName(set[0].File);
+            Func<PackManifest, IEnumerable<PackUpdate>> manualOf = p => ResultOf(p) == null ? Enumerable.Empty<PackUpdate>() : ResultOf(p).Updates.Where(u => p.PcLists == 0 || !u.Entry.FromPcs);
+            int missing = targets.SelectMany(s => s).SelectMany(manualOf).Count(u => u.Paths.Count == 0);
+            Func<PackManifest, bool> newer = p => ResultOf(p) != null && ResultOf(p).Updates.Any(u => u.Newer);
+            // A split set counts as all its packs: one with a newer version rebuilds the whole set.
+            Func<List<PackManifest>, string> boxLine = set => set[0].Split > 0 ? string.Format(T("{0}: 한 벌 {1}개 중 새 버전이 있는 팩 {2}개"), set[0].Set, set.Count, set.Count(newer))
+                                                                              : Path.GetFileName(set[0].File);
+            // Asked for: it writes over the packs (an irreversible overwrite), for a long while.
+            // Not "n packs will be made": a split set is picked again whole and only its changed packs are written (SameAsMade),
+            // which can't be counted before picking (a pack whose SDIO pack has a new version is written too).
+            if (Dark.Message(this, string.Format(T("새 버전이 있는 팩 {0}개를 다시 만듭니다."), targets.Sum(s => s.Count(newer)))
+                                   + (targets.Any(s => s[0].Split > 0) ? T("\n나눠 만든 팩은 한 벌을 함께 다시 고르고, 내용이 바뀐 팩만 새로 만듭니다(원본 SDIO 팩의 버전이 바뀐 팩 포함). 나머지는 건너뜁니다.") : "")
+                                   + "\n\n" + string.Join("\n", targets.Take(15).Select(boxLine)) + (targets.Count > 15 ? "\n..." : "")
+                                   + (missing > 0 ? string.Format(T("\n\nINF {0}개는 소스에 없어서 다시 만든 팩에서 빠집니다."), missing) : ""),
+                             Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            SetBusy(true, T("다시 만드는 중..."));
+            var took = System.Diagnostics.Stopwatch.StartNew();
+            Action<string> log = line => BeginInvoke((Action)(() => Log(line)));
+            var sources = new Dictionary<string, List<InfRecord>>(StringComparer.OrdinalIgnoreCase);
+            var stale = new List<string>();
+            int made = 0, skipped = 0, failed = 0;
+            for (int t = 0; t < targets.Count; t++)
+            {
+                var set = targets[t];
+                var m = set.First(p => ResultOf(p) != null && ResultOf(p).Updates.Any(u => u.Newer));
+                string src = ResultOf(m).Source, ext = Path.GetExtension(m.File).ToLowerInvariant();
+                _summary.Text = string.Format(T("다시 만드는 중 ({0}/{1}): {2}"), t + 1, targets.Count, label(set));
+                Log(T("다시 만들기: ") + label(set));
+                try
+                {
+                    List<InfRecord> records;
+                    if (!sources.TryGetValue(src, out records))
+                    {
+                        var errors = new List<string>();
+                        records = await Task.Run(() => DriverService.ListRecords(src, errors));
+                        foreach (var e in errors) Log(T("소스를 읽지 못함: ") + e);
+                        sources[src] = records;
+                    }
+                    var paths = new HashSet<string>(set.SelectMany(manualOf).SelectMany(u => u.Paths), StringComparer.OrdinalIgnoreCase);
+                    PackPcs pcs = null;
+                    var withPcs = set.FirstOrDefault(p => p.PcLists > 0);
+                    if (withPcs != null)
+                    {
+                        var all = records;
+                        var devices = await Task.Run(() => DriverService.LoadDeviceLists(DriverService.ExtractPcLists(withPcs.File), log));
+                        var picked = await Task.Run(() => DriverService.PickForPcs(all, devices, withPcs.PickMode, log));
+                        pcs = new PackPcs { Pcs = devices, Mode = withPcs.PickMode, Paths = new HashSet<string>(picked.Select(i => all[i].Path), StringComparer.OrdinalIgnoreCase) };
+                        paths.UnionWith(pcs.Paths);
+                    }
+                    var info = new Dictionary<string, InfSummary>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var rec in records) if (paths.Contains(rec.Path) && !info.ContainsKey(rec.Path)) info[rec.Path] = DriverService.Summarize(rec);
+                    var list = paths.Where(info.ContainsKey).OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+                    if (list.Count == 0) { failed++; Log(T("  소스에 고를 INF가 없습니다.")); continue; }
+                    string dir = Path.GetDirectoryName(m.File);
+                    var jobs = m.Split == 0 ? new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase) { { m.File, list } }
+                        : list.GroupBy(p => m.Split == 1 ? info[p].Class : DriverService.SourcePackOf(p, src), StringComparer.OrdinalIgnoreCase)
+                              .ToDictionary(g => Path.Combine(dir, m.Set + "_" + DriverService.SafeName(g.Key) + ext), g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+                    var counts = await DriverService.BuildPacks(src, jobs, info, pcs, m.Split, m.Split == 0 ? null : m.Set, _packWindow.LevelFor(ext), log);
+                    failed += counts[0];
+                    skipped += counts[1];
+                    made += jobs.Count - counts[0] - counts[1];
+                    if (m.Split > 0 && counts[0] == 0) stale.AddRange(set.Select(p => p.File).Where(f => !jobs.ContainsKey(f) && File.Exists(f)));
+                }
+                catch (Exception ex) { failed++; Log(label(set) + T(": 다시 만들지 못했습니다: ") + ex.Message); }
+            }
+            SetBusy(false, "");
+            string result = string.Format(T("새 버전 모두 다시 만들기: 팩 {0}개 만듦"), made)
+                + (skipped > 0 ? string.Format(T(", 바뀌지 않아 건너뜀 {0}개"), skipped) : "") + (failed > 0 ? string.Format(T(", 실패 {0}개"), failed) : "");
+            Log(result);
+            // As 팩 만들기: long enough to walk away, so its end gets a box (with the log a click away).
+            if (Dark.Message(this, result + "\n" + string.Format(T("걸린 시간 {0}"), took.Elapsed.ToString(@"h\:mm\:ss")), Text, MessageBoxButtons.YesNo,
+                             failed > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information, MessageBoxDefaultButton.Button2, T("로그 보기"), T("닫기")) == DialogResult.Yes)
+                OpenLog(true);
+            PackForm.DeleteStale(this, stale, Log);
+            Reload();   // the packs changed: their records again, the checks gone
         }
 
         // The drivers to build the pack from now: newer ones in place of old, the rest as they are, in the

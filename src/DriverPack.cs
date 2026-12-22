@@ -7,6 +7,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace DrvInstaller
 {
@@ -667,6 +668,52 @@ namespace DrvInstaller
         // biggest packs first keeps a long one from starting last and running alone. One listing per archive (SDIO base,
         // 545k files: ~3.5 s); a pack folder walks only the folders taken. Unknown (unreadable, no 7-Zip): 0.
         // shortcut: an INF folder inside another taken one counts twice, fine for an order.
+        // "sub/DP_LAN.7z|x/a.inf" -> "DP_LAN", in the SDIO base "DP_LAN_26111/x/a.inf" -> "DP_LAN_26111"; a loose INF -> the source's name.
+        public static string SourcePackOf(string path, string source)
+        {
+            int sep = path.IndexOf(PackSep);
+            int top = path.IndexOf('/');
+            if (sep < 0 && top > 0 && IsBasePack(path.Substring(0, top))) return path.Substring(0, top);
+            string pack = sep >= 0 ? path.Substring(0, sep) : Directory.Exists(source) ? source.TrimEnd('\\') : source;
+            return Path.GetFileNameWithoutExtension(pack.Replace('/', '\\'));
+        }
+
+        // Makes the packs of jobs (output file -> INF paths) from source. Returns { failed, skipped (unchanged) }.
+        // Await it from the UI thread: the counts are kept by its continuations. log is called from other threads too.
+        public static async Task<int[]> BuildPacks(string source, Dictionary<string, List<string>> jobs, IDictionary<string, InfSummary> info, PackPcs pcs,
+                                                   int split, string set, int level, Action<string> log)
+        {
+            int failed = 0, skipped = 0;
+            // 4 packs at a time: 7-Zip gives a thread only to each 512 MB of a pack, so one small pack leaves most cores idle
+            // (measured: 4 at once 2.3x faster, same sizes).
+            var slots = new System.Threading.SemaphoreSlim(4);
+            // Each pack's 7-Zip gets its share of the cores (all of them take ~11 GB of RAM for a big pack); the last one to
+            // start gets them all, so it doesn't finish alone on a share (with 3 others still going: ~20 GB).
+            int share = Math.Max(2, Environment.ProcessorCount / Math.Min(4, Math.Max(1, jobs.Count))), started = 0;
+            // Biggest first by what they unpack to, so a long one doesn't start last and run alone at the end (the semaphore
+            // lets the waiting packs in in this order). Not by INF count: video packs have few INFs and are the biggest.
+            var bytes = jobs.Count > 1 ? await Task.Run(() => UnpackedSizes(source, jobs)) : null;
+            await Task.WhenAll(jobs.OrderByDescending(j => bytes == null ? 0 : bytes[j.Key]).Select(async job =>
+            {
+                await slots.WaitAsync();
+                int threads = ++started < jobs.Count ? share : 0;
+                string name = Path.GetFileName(job.Key);
+                try
+                {
+                    log(string.Format(Lang.T("{0}: INF {1}개"), name, job.Value.Count));
+                    if (!await Task.Run(() => BuildDriverPack(source, job.Value, job.Key, line => log("  " + name + ": " + line), info, pcs, split, set, threads, level)))
+                        skipped++;
+                }
+                catch (Exception ex)
+                {
+                    failed++;
+                    log(Lang.T("  실패: ") + name + ": " + ex.Message);
+                }
+                finally { slots.Release(); }
+            }));
+            return new[] { failed, skipped };
+        }
+
         public static Dictionary<string, long> UnpackedSizes(string source, IDictionary<string, List<string>> jobs)
         {
             var sizes = jobs.Keys.ToDictionary(k => k, k => 0L, StringComparer.OrdinalIgnoreCase);

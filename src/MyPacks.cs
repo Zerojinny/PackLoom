@@ -502,14 +502,15 @@ namespace DrvInstaller
         // from this source would drop them. Library INFs (no devices) are matched by file name and version.
         // Windows: the models sections' minimum versions (ArchIds), and when both INFs have signed catalogs,
         // the newer one must be signed for every Windows the old one is (CatOs).
-        public static List<PackUpdate> CheckPack(PackManifest m, string source, Action<string> log)
+        // known: the source's records, read once when many packs are checked against it.
+        public static List<PackUpdate> CheckPack(PackManifest m, string source, Action<string> log, List<InfRecord> known = null)
         {
             string how;
             var packRecs = PackRecords(m.File, true, out how);   // our index cache: a pack is read once
             var inPack = new Dictionary<string, InfRecord>(StringComparer.OrdinalIgnoreCase);
             foreach (var r in packRecs) inPack[r.Path] = r;
             var errors = new List<string>();
-            var src = ListRecords(source, errors);
+            var src = known ?? ListRecords(source, errors);
             foreach (var e in errors) log(Lang.T("소스를 읽지 못함: ") + e);
             log(string.Format(Lang.T("팩 INF {0}개, 소스 INF {1}개"), packRecs.Count, src.Count));
 

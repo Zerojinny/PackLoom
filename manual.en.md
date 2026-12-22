@@ -204,6 +204,11 @@ the pack's INF table in the middle, the chosen pack and source on the right, and
    Each INF gets a colored status, and the number cards on the right and the bottom bar show counts. Filter with **All / New version / Same / Not in source** above the table.
    Hover a row for the details (split into several INFs, number of missing IDs) and the source INFs that rebuilding would use.
    Results stay per pack, so they are still there when you come back from another pack (Refresh clears them).
+   **Check all** above the pack list compares every pack in the list with the one source now in **Compare with**. Packs with newer versions get "New: n" on their card,
+   and the bottom bar shows how many packs were checked and how many have newer versions.
+   Then **Rebuild all with new versions** in the bottom bar rebuilds every pack with newer versions, one after another, without the driver pack window.
+   It asks once with the list of packs to rebuild, picks for each pack as **Rebuild** in step 3 does (a split pack with its whole set),
+   and uses the compression level chosen in the driver pack window's format menu. A box shows the result at the end, and old packs not made this time are offered for deletion.
    - **New version** (blue): the source has a newer driver that supports the same hardware IDs on the same architecture.
      Only drivers that also run on the Windows the old one ran on are picked (the model section's minimum Windows version, the catalog signature OS).
      If the IDs are split across several INFs, all of those INFs are used.

@@ -636,7 +636,9 @@ namespace DrvInstaller
         string FormatExt() { return ((string)_format.SelectedItem).Split(' ')[0]; }
 
         // The compression level for BuildDriverPack: .7z -mx, .wim wimlib's type, -1 for .zip.
-        int PackLevel() { string ext = FormatExt(); return ext == ".7z" ? SevenZipMx[_7zLevel] : ext == ".wim" ? _wimLevel : -1; }
+        int PackLevel() { return LevelFor(FormatExt()); }
+        // The compression level this window is set to for a format (내 팩 관리's 모두 다시 만들기 uses it too).
+        internal int LevelFor(string ext) { return ext == ".7z" ? SevenZipMx[_7zLevel] : ext == ".wim" ? _wimLevel : -1; }
 
         // "03/13/2026,26.10.0.1" -> "26.10.0.1" and "2026-03-13" (the INF's DriverVer).
         static string Version(string driverVer)
@@ -1396,7 +1398,7 @@ namespace DrvInstaller
             var pcs = _pcPaths.Count == 0 ? null : new PackPcs { Pcs = _pcs.ToList(), Mode = _pcMode, Paths = new HashSet<string>(_pcPaths, StringComparer.OrdinalIgnoreCase) };
             // Output file -> INF paths.
             var jobs = mode == 0 ? new Dictionary<string, List<string>> { { file, picked.Select(s => s.Record.Path).ToList() } }
-                : picked.GroupBy(s => mode == 1 ? s.Class : SourcePack(s.Record.Path), StringComparer.OrdinalIgnoreCase)
+                : picked.GroupBy(s => mode == 1 ? s.Class : DriverService.SourcePackOf(s.Record.Path, src), StringComparer.OrdinalIgnoreCase)
                         .ToDictionary(g => Path.Combine(Path.GetDirectoryName(file), Path.GetFileNameWithoutExtension(file) + "_" + DriverService.SafeName(g.Key) + ext),
                                       g => g.Select(s => s.Record.Path).ToList(), StringComparer.OrdinalIgnoreCase);
             if (mode != 0)
@@ -1407,36 +1409,10 @@ namespace DrvInstaller
                     return;
             }
             SetBusy(true, T("드라이버팩 만드는 중..."));
-            int failed = 0, skipped = 0;
             var took = System.Diagnostics.Stopwatch.StartNew();
-            // 4 packs at a time: 7-Zip gives a thread only to each 512 MB of a pack, so one small pack leaves most cores idle
-            // (measured: 4 at once 2.3x faster, same sizes). The await continuations run on this thread, so the counts are safe.
-            var slots = new System.Threading.SemaphoreSlim(4);
-            // Each pack's 7-Zip gets its share of the cores (all of them take ~11 GB of RAM for a big pack); the last one to
-            // start gets them all, so it doesn't finish alone on a share (with 3 others still going: ~20 GB).
-            int share = Math.Max(2, Environment.ProcessorCount / Math.Min(4, Math.Max(1, jobs.Count))), started = 0;
-            // Biggest first by what they unpack to, so a long one doesn't start last and run alone at the end (the semaphore
-            // lets the waiting packs in in this order). Not by INF count: video packs have few INFs and are the biggest.
-            var bytes = jobs.Count > 1 ? await Task.Run(() => DriverService.UnpackedSizes(src, jobs)) : null;
-            await Task.WhenAll(jobs.OrderByDescending(j => bytes == null ? 0 : bytes[j.Key]).Select(async job =>
-            {
-                await slots.WaitAsync();
-                int threads = ++started < jobs.Count ? share : 0;
-                string name = Path.GetFileName(job.Key);
-                try
-                {
-                    Log(string.Format(T("{0}: INF {1}개"), name, job.Value.Count));
-                    if (!await Task.Run(() => DriverService.BuildDriverPack(src, job.Value, job.Key, line => BeginInvoke((Action)(() => Log("  " + name + ": " + line))), info, pcs,
-                                                                       mode, mode == 0 ? null : Path.GetFileNameWithoutExtension(file), threads, level)))
-                        skipped++;
-                }
-                catch (Exception ex)
-                {
-                    failed++;
-                    Log(T("  실패: ") + name + ": " + ex.Message);
-                }
-                finally { slots.Release(); }
-            }));
+            var counts = await DriverService.BuildPacks(src, jobs, info, pcs, mode, mode == 0 ? null : Path.GetFileNameWithoutExtension(file), level,
+                                                        line => BeginInvoke((Action)(() => Log(line))));
+            int failed = counts[0], skipped = counts[1];
             SetBusy(false, "");
             string result = string.Format(T("드라이버팩 {0}개 중 {1}개 만듦"), jobs.Count, jobs.Count - failed - skipped)
                 + (skipped > 0 ? string.Format(T(", 바뀌지 않아 건너뜀 {0}개"), skipped) : "") + (failed > 0 ? string.Format(T(", 실패 {0}개"), failed) : "");
@@ -1446,29 +1422,20 @@ namespace DrvInstaller
                              failed > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information, MessageBoxDefaultButton.Button2, T("로그 보기"), T("닫기")) == DialogResult.Yes)
                 ShowLog();
             // A rebuilt set: its packs not written again (a source pack renamed in the new release, a class gone) are stale.
-            if (oldSet != null && failed == 0) DeleteStale(oldSet.Where(f => !jobs.ContainsKey(f) && File.Exists(f)).ToList());
+            if (oldSet != null && failed == 0) DeleteStale(this, oldSet.Where(f => !jobs.ContainsKey(f) && File.Exists(f)).ToList(), Log);
         }
 
-        void DeleteStale(List<string> stale)
+        // A rebuilt set's packs it did not write again: deleted when the user says so.
+        internal static void DeleteStale(Form owner, List<string> stale, Action<string> log)
         {
             if (stale.Count == 0) return;
-            if (Dark.Message(this, string.Format(T("예전 팩 {0}개는 이번에 만들지 않았습니다(새 판에서 원본 팩 이름이 바뀜 등). 지울까요?\n\n{1}{2}"), stale.Count,
+            if (Dark.Message(owner, string.Format(T("예전 팩 {0}개는 이번에 만들지 않았습니다(새 판에서 원본 팩 이름이 바뀜 등). 지울까요?\n\n{1}{2}"), stale.Count,
                                                  string.Join("\n", stale.Take(15).Select(Path.GetFileName)), stale.Count > 15 ? "\n..." : ""),
-                             Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.OK)
-            { Log(string.Format(T("예전 팩 {0}개를 남겨 둠"), stale.Count)); return; }
+                             owner.Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.OK)
+            { log(string.Format(T("예전 팩 {0}개를 남겨 둠"), stale.Count)); return; }
             foreach (var f in stale)
-                try { File.Delete(f); Log(T("지움: ") + f); }
-                catch (Exception ex) { Log(T("지우지 못함: ") + f + ": " + ex.Message); }
-        }
-
-        // "sub/DP_LAN.7z|x/a.inf" -> "DP_LAN", in the SDIO base "DP_LAN_26111/x/a.inf" -> "DP_LAN_26111"; a loose INF -> the source's name.
-        string SourcePack(string path)
-        {
-            int sep = path.IndexOf(DriverService.PackSep);
-            int top = path.IndexOf('/');
-            if (sep < 0 && top > 0 && DriverService.IsBasePack(path.Substring(0, top))) return path.Substring(0, top);
-            string pack = sep >= 0 ? path.Substring(0, sep) : Directory.Exists(_loadedSource) ? _loadedSource.TrimEnd('\\') : _loadedSource;
-            return Path.GetFileNameWithoutExtension(pack.Replace('/', '\\'));
+                try { File.Delete(f); log(T("지움: ") + f); }
+                catch (Exception ex) { log(T("지우지 못함: ") + f + ": " + ex.Message); }
         }
 
         // ---- driver lists: the ticked INFs saved by name (selections folder), or exported/imported anywhere ----

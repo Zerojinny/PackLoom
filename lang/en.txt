@@ -912,6 +912,50 @@
 >Use its own source
 <새 버전 확인
 >Check for new versions
+<모두 확인
+>Check all
+<목록의 모든 팩을 비교할 소스와 비교해 새 버전을 찾습니다.
+>Compares every pack in the list with the source to compare with and finds newer versions.
+<소스를 읽는 중... (처음 읽으면 오래 걸릴 수 있습니다)
+>Reading the source... (the first read can take a while)
+<모든 팩 {0}개 ↔ {1}
+>All {0} packs ↔ {1}
+<소스와 비교하는 중 ({0}/{1}): {2}
+>Comparing with the source ({0}/{1}): {2}
+<모든 팩 {0}개 확인 · 새 버전이 있는 팩 {1}개
+>{0} packs checked · {1} with newer versions
+< · 비교하지 못함 {0}개 (로그 참고)
+> · {0} not compared (see the log)
+<새 버전 모두 다시 만들기
+>Rebuild all with new versions
+<확인한 팩 중 새 버전이 있는 팩을 모두 다시 만듭니다. 나눠 만든 팩은 한 벌 통째로 만듭니다.
+>Rebuilds every checked pack that has newer versions. A split pack is rebuilt with its whole set.
+<건너뜀: {0}: 한 벌의 다른 팩을 같은 소스로 확인하지 않았습니다('모두 확인').
+>Skipped: {0}: the other packs of its set were not checked against the same source (Check all).
+<다시 만들 팩이 없습니다. 먼저 '모두 확인'으로 새 버전을 찾으세요.
+>No packs to rebuild. Find newer versions with Check all first.
+<{0} (한 벌 {1}개)
+>{0} (set of {1})
+<새 버전이 있는 팩 {0}개를 다시 만듭니다.
+>Rebuilds the {0} packs that have newer versions.
+<\n나눠 만든 팩은 한 벌을 함께 다시 고르고, 내용이 바뀐 팩만 새로 만듭니다(원본 SDIO 팩의 버전이 바뀐 팩 포함). 나머지는 건너뜁니다.
+>\nA split set is picked again as a whole, and only its packs whose contents changed are made again (including those whose SDIO pack has a new version). The rest are skipped.
+<{0}: 한 벌 {1}개 중 새 버전이 있는 팩 {2}개
+>{0}: {2} of a set of {1} have newer versions
+<\n\nINF {0}개는 소스에 없어서 다시 만든 팩에서 빠집니다.
+>\n\n{0} INFs are not in the source and will be left out of the rebuilt packs.
+<다시 만드는 중...
+>Rebuilding...
+<다시 만드는 중 ({0}/{1}): {2}
+>Rebuilding ({0}/{1}): {2}
+<다시 만들기: 
+>Rebuild: 
+<  소스에 고를 INF가 없습니다.
+>  The source has no INFs to pick.
+<: 다시 만들지 못했습니다: 
+>: could not rebuild: 
+<새 버전 모두 다시 만들기: 팩 {0}개 만듦
+>Rebuild all with new versions: {0} packs made
 <선택한 팩
 >Selected pack
 <새 버전은 같은 하드웨어 ID를 같은 Windows에서 지원하는 드라이버만 고릅니다. 소스에 없는 INF는 다시 만들면 빠집니다.
