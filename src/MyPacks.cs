@@ -371,6 +371,14 @@ namespace DrvInstaller
             return ids;
         }
 
+        // ArchIds' minimum Windows without the build, Windows 11 (10.0 build 22000 and up) kept apart from Windows 10:
+        // 10.0...16225 and 10.0...17763 are the same Windows, 10.0...22000 is not.
+        internal static long OsFamily(long os)
+        {
+            long v = os & ~0xFFFFFFFFL;
+            return os >> 40 == 10 && (uint)os >= 22000 ? v | 22000 : v;
+        }
+
         // The Windows versions an INF's catalogs are signed for ("7", "10/11"), null when it has none.
         static string[] CatOs(InfRecord r)
         {
@@ -411,13 +419,14 @@ namespace DrvInstaller
                 }
             }
 
-            // The INFs serving an ID on every Windows the old one does: its models section's minimum (id.Value)
+            // The INFs serving an ID on every Windows the old one does: its models section's minimum (id.Value), by
+            // Windows version (OsFamily: a later Windows 10 build still stands in, as the pack window's best pick does)
             // and, when both have signed catalogs, the versions signed for (oldOs = CatOs of the old one).
             public List<int> For(KeyValuePair<string, long> id, string[] oldOs)
             {
                 List<KeyValuePair<int, long>> all;
                 if (!_byId.TryGetValue(id.Key, out all)) return new List<int>();
-                return all.Where(c => c.Value <= id.Value && (oldOs == null || Os(c.Key) == null || !oldOs.Except(Os(c.Key)).Any())).Select(c => c.Key).ToList();
+                return all.Where(c => OsFamily(c.Value) <= OsFamily(id.Value) && (oldOs == null || Os(c.Key) == null || !oldOs.Except(Os(c.Key)).Any())).Select(c => c.Key).ToList();
             }
 
             string[] Os(int i) { string[] o; if (!_catOs.TryGetValue(i, out o)) _catOs[i] = o = CatOs(_src[i]); return o; }
@@ -614,6 +623,9 @@ namespace DrvInstaller
             var m = listed.Count == 1 ? listed[0] : null;
             if (m == null || m.Source != s1 || m.Infs.Count != 2 || m.Infs[0].PackPath != "DP_T_1/a/x.inf" || m.Created == DateTime.MinValue)
                 return "record: " + (m == null ? listed.Count + " packs, " + string.Join("; ", errors) : m.Source + " " + string.Join(",", m.Infs.Select(e => e.PackPath)));
+            long w10 = 10L << 40;
+            if (OsFamily(w10 | 17763) != OsFamily(w10 | 16225) || OsFamily(w10 | 26100) != OsFamily(w10 | 22000) || OsFamily(w10 | 22000) <= OsFamily(w10 | 19041) || OsFamily(w10) <= OsFamily(0))
+                return "Windows version of a models section";
             Func<string, List<PackUpdate>> check = src => CheckPack(m, src, x => { });
             Func<List<PackUpdate>, string> show = us => string.Join("; ", us.Select(u => u.Status + "=" + string.Join(",", u.Paths)));
             string same = show(check(s1)), next = show(check(s2)), none = show(check(s3));

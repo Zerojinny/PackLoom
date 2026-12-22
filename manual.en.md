@@ -244,7 +244,7 @@ You can keep the INFs checked in the driver pack window as a list and check them
 - **Export to file / Import from file**: exchange lists with another PC or another person.
   The exported file holds each INF's version and hardware IDs, so similar drivers can be found even if the receiver's source differs. Source paths are not included.
   Versions of the program from before 2026-12-20 cannot open it.
-- **INFs missing from the current source** are replaced with the newest driver that supports the same hardware IDs. A Windows 11-only driver does not replace one for Windows 10.
+- **INFs missing from the current source** are replaced with the newest driver that supports the same hardware IDs. A Windows 11-only driver does not replace one for Windows 10. One for a later Windows 10 build (for example 1809 and up instead of 1709) does.
   If there are only older versions, the older one is checked and the count is reported. The status line shows "unchanged, similar, not found" counts, and the log shows the replaced INFs.
 - **Merge several...**: choose several `.drvsel` files to merge them into one without duplicates under a new name.
   It warns when the lists come from different sources. INF paths are relative to the source, so they only fit when the packs are the same.
