@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace DrvInstaller
 {
@@ -295,6 +296,24 @@ namespace DrvInstaller
             long readyBytes = 0;
             bool writing = false;
             int failed = 0, done = 0;
+            // A batch is written in the background while the next packs are unpacked (39 min for 94 GB, a quarter of it
+            // unpacking): the status shows both, and the log is called from both threads.
+            Task writer = null;
+            object lk = new object();
+            string unpackText = null, writeText = null;
+            int writePct = 0;
+            Action show = () => { lock (lk) at(writeText == null ? unpackText : (unpackText == null ? "" : unpackText + " · ") + writeText, writeText == null ? -1 : writePct); };
+            Action<string> say = s => { lock (lk) log(s); };
+            Action<string> unpacking = s => { lock (lk) unpackText = s; show(); };
+            Action finish = () =>   // waits for the batch being written; its error is the WIM's, not a pack's
+            {
+                if (writer == null) return;
+                var w = writer;
+                writer = null;
+                writing = true;   // stays set on an error, so the pack loop throws it on
+                w.GetAwaiter().GetResult();
+                writing = false;
+            };
             Action<string, string, List<InfRecord>> index = (name, pack, records) =>
             {
                 string file = Path.Combine(temp, "indexes", name + IndexExt);
@@ -304,17 +323,26 @@ namespace DrvInstaller
             };
             Action write = () =>
             {
+                finish();
                 if (ready.Count == 0) return;
-                var families = new HashSet<string>(ready.Select(d => FamilyOf(Path.GetFileName(d))), StringComparer.OrdinalIgnoreCase);
-                string what = string.Format(Lang.T("WIM에 넣는 중: 팩 {0}개"), ready.Count);
-                at(what, 0);
-                writing = true;
-                Wimlib.Update(plan.Wim, WithParts(plan.Old.Where(f => families.Contains(FamilyOf(f)))),
-                              ready.ToDictionary(d => d, d => "\\" + Path.GetFileName(d)).Concat(parts).ToDictionary(x => x.Key, x => x.Value), p => at(what, p));
-                foreach (var d in ready) { log(string.Format(Lang.T("넣음: {0}"), Path.GetFileName(d))); if (!jobs.Contains(d)) DeleteTree(d); }   // the user's own unpacked folders stay
-                foreach (var f in parts.Keys) File.Delete(f);
+                var batch = ready.ToList();
+                var batchParts = parts.ToDictionary(x => x.Key, x => x.Value);
+                var families = new HashSet<string>(batch.Select(d => FamilyOf(Path.GetFileName(d))), StringComparer.OrdinalIgnoreCase);
+                lock (lk) { writeText = string.Format(Lang.T("WIM에 넣는 중: 팩 {0}개"), batch.Count); writePct = 0; }
+                show();
+                writer = Task.Run(() =>
+                {
+                    try
+                    {
+                        Wimlib.Update(plan.Wim, WithParts(plan.Old.Where(f => families.Contains(FamilyOf(f)))),
+                                      batch.ToDictionary(d => d, d => "\\" + Path.GetFileName(d)).Concat(batchParts).ToDictionary(x => x.Key, x => x.Value),
+                                      p => { lock (lk) writePct = p; show(); });
+                        foreach (var d in batch) { say(string.Format(Lang.T("넣음: {0}"), Path.GetFileName(d))); if (!jobs.Contains(d)) DeleteTree(d); }   // the user's own unpacked folders stay
+                        foreach (var f in batchParts.Keys) File.Delete(f);
+                    }
+                    finally { lock (lk) writeText = null; show(); }
+                });
                 parts.Clear();
-                writing = false;
                 ready.Clear();
                 readyBytes = 0;
             };
@@ -323,15 +351,16 @@ namespace DrvInstaller
                 foreach (var pack in jobs)
                 {
                     if (stop()) break;
+                    if (writer != null && writer.IsFaulted) finish();   // throws: no use unpacking more
                     string name = PackName(pack);
                     bool unpacked = Directory.Exists(pack);
                     string doing = string.Format(unpacked ? Lang.T("폴더 읽는 중 ({0}/{1}): {2}") : Lang.T("압축 푸는 중 ({0}/{1}): {2}"), ++done, jobs.Count, name);
-                    at(doing, -1);
+                    unpacking(doing);
                     string dir = null;   // only what is unpacked here: it gets deleted
                     try
                     {
                         long size = unpacked ? new DirectoryInfo(pack).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) : UnpackedSize(sevenZip, pack);
-                        if (readyBytes > 0 && readyBytes + size > BaseBatch) { write(); at(doing, -1); }
+                        if (readyBytes > 0 && readyBytes + size > BaseBatch) write();
                         if (unpacked)
                         {
                             var infs = RecordsFromFolder(pack);
@@ -355,10 +384,12 @@ namespace DrvInstaller
                         if (writing) throw;   // the WIM itself, not this pack
                         if (dir != null && !ready.Contains(dir)) DeleteTree(dir);
                         failed++;
-                        log(string.Format(Lang.T("넣지 못함: {0}: {1}"), name, ex.Message));
+                        say(string.Format(Lang.T("넣지 못함: {0}: {1}"), name, ex.Message));
                     }
                 }
+                unpacking(null);
                 write();
+                finish();
                 if (dropGone && plan.Gone.Count > 0 && !stop())
                 {
                     string what = string.Format(Lang.T("소스에 없는 팩 {0}개를 빼는 중"), plan.Gone.Count);
@@ -369,6 +400,7 @@ namespace DrvInstaller
             }
             finally
             {
+                if (writer != null) try { writer.Wait(); } catch (AggregateException) { }   // already failed elsewhere; its folders go below
                 DeleteTree(temp);
                 DeleteTree(beside);
             }
