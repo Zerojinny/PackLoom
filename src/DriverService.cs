@@ -2249,6 +2249,35 @@ namespace DrvInstaller
             }
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct StartupInfo { public int cb; IntPtr reserved, desktop, title; int x, y, width, height, cols, rows, fill; public int flags; public short show; short reserved2; IntPtr reserved3, input, output, error; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct ProcessInformation { public IntPtr process, thread; public int pid, tid; }
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool CreateProcessW(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string dir, ref StartupInfo si, out ProcessInformation pi);
+        [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr h, uint ms);
+        [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr h, out int code);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+
+        // Runs a tool that inherits no handle, so it needs no ChildStart lock and starts while wimlib has a WIM open
+        // (SDIO base: packs unpack while the last batch is written). Without pipes, only the exit code comes back.
+        static void RunAloneOrThrow(string exe, string args)
+        {
+            var si = new StartupInfo { cb = Marshal.SizeOf(typeof(StartupInfo)) };
+            ProcessInformation pi;
+            const uint NoWindow = 0x08000000;
+            if (!CreateProcessW(exe, new StringBuilder("\"" + exe + "\" " + args), IntPtr.Zero, IntPtr.Zero, false, NoWindow, IntPtr.Zero, null, ref si, out pi))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), exe);
+            int rc;
+            try
+            {
+                WaitForSingleObject(pi.process, 0xFFFFFFFF);
+                if (!GetExitCodeProcess(pi.process, out rc)) rc = -1;
+            }
+            finally { CloseHandle(pi.process); CloseHandle(pi.thread); }
+            if (rc != 0) throw new Exception(string.Format("{0} failed (exit {1})", Path.GetFileName(exe), rc));
+        }
+
         static void RunOrThrow(string exe, string args)
         {
             string output;

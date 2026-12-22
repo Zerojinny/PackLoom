@@ -304,6 +304,11 @@ namespace DrvInstaller
             bool sameDrive = string.Equals(Path.GetPathRoot(Path.GetFullPath(temp)), Path.GetPathRoot(plan.Wim), StringComparison.OrdinalIgnoreCase);
             long free = FreeBytes(temp), growth = sameDrive ? (long)(jobs.Where(File.Exists).Sum(j => new FileInfo(j).Length) * 1.3) : 0;
             long batchSize = BatchFor(free, growth);
+            // Read before the first write: listing needs 7-Zip's output, so it waits for the ChildStart lock a write holds.
+            var sizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            var listErrors = new Dictionary<string, Exception>(StringComparer.OrdinalIgnoreCase);
+            foreach (var j in jobs.Where(File.Exists))
+                try { sizes[j] = UnpackedSize(sevenZip, j); } catch (Exception ex) { listErrors[j] = ex; }
             if (batchSize < BaseBatch)
                 log(string.Format(Lang.T("빈 공간이 모자라 한 번에 넣는 양을 {0:0.0} GB로 줄였습니다({1} 빈 공간 {2:0.0} GB)."), batchSize / 1e9, Path.GetPathRoot(Path.GetFullPath(temp)), free / 1e9));
             // A batch is written in the background while the next packs are unpacked (39 min for 94 GB, a quarter of it
@@ -369,7 +374,8 @@ namespace DrvInstaller
                     string dir = null;   // only what is unpacked here: it gets deleted
                     try
                     {
-                        long size = unpacked ? new DirectoryInfo(pack).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) : UnpackedSize(sevenZip, pack);
+                        if (listErrors.ContainsKey(pack)) throw listErrors[pack];
+                        long size = unpacked ? new DirectoryInfo(pack).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) : sizes[pack];
                         if (readyBytes > 0 && readyBytes + size > batchSize) write();
                         if (unpacked)
                         {
@@ -384,7 +390,7 @@ namespace DrvInstaller
                         if (root == null) throw new IOException(string.Format(Lang.T("압축을 풀 빈 공간이 모자랍니다({0:0.0} GB 필요)."), size / 1e9 + 2));
                         dir = Path.Combine(root, name);
                         Directory.CreateDirectory(dir);
-                        RunOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -y", pack, dir));
+                        RunAloneOrThrow(sevenZip, string.Format("x \"{0}\" -o\"{1}\" -y", pack, dir));
                         index(name, pack, RecordsFromFolder(dir));
                         ready.Add(dir);
                         readyBytes += size;
