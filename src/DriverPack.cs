@@ -725,6 +725,16 @@ namespace DrvInstaller
             return new[] { failed, skipped };
         }
 
+        // A progress weight for each pack: its file size, or 1 each when one is a folder (summing a folder's files can take
+        // seconds: an unpacked SDIO pack has 500k).
+        internal static Func<string, long> Weights(IList<string> packs)
+        {
+            int image;
+            var files = packs.Select(p => SplitImageIndex(p, out image)).ToList();
+            if (files.Any(f => !File.Exists(f))) return p => 1;
+            return p => new FileInfo(SplitImageIndex(p, out image)).Length;
+        }
+
         // What BuildPacks has done, read by a progress window on a timer (lock it to read). Weights are unpacked bytes, or 1 a pack.
         public sealed class PackProgress
         {
@@ -874,14 +884,17 @@ namespace DrvInstaller
         // whose path is taken already is skipped when its files are the same, else kept as "<path>~2"
         // so neither pack's driver gets the other's files. Other files are kept from the first pack.
         // A folder is taken as it is (copied, not extracted; pack and index files in it are left out).
-        public static void MergePacks(IList<string> packs, string outFile, Action<string> log)
+        public static void MergePacks(IList<string> packs, string outFile, Action<string> log, PackProgress progress = null)
         {
             CheckPackFormat(outFile);
             string stage = NewTempDir("drvinst_merge_");
+            var weight = Weights(packs);
+            if (progress != null) { progress.Start(packs.Count, packs.Sum(weight)); lock (progress) progress.Step = Lang.T("1/2단계: 팩 푸는 중"); }
             try
             {
                 foreach (var pack in packs)
                 {
+                    if (progress != null) progress.Begin(Path.GetFileName(pack));
                     bool folder = Directory.Exists(pack);
                     string x = folder ? Path.GetFullPath(pack).TrimEnd('\\') : NewTempDir("drvinst_x_");
                     try
@@ -925,7 +938,10 @@ namespace DrvInstaller
                     {
                         if (!folder) DeleteTree(x);
                     }
+                    if (progress != null) progress.End(Path.GetFileName(pack), weight(pack), true);
                 }
+                // Nothing to count while 7-Zip compresses: the bar slides.
+                if (progress != null) { progress.Start(1, 0); lock (progress) progress.Step = Lang.T("2/2단계: 합친 팩 압축 중"); progress.Begin(Path.GetFileName(outFile)); }
                 PackFolder(stage, outFile, log);
             }
             finally

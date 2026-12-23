@@ -1687,8 +1687,13 @@ namespace DrvInstaller
             }
             SetBusy(true, T("드라이버팩 병합 중... (팩을 모두 풀어야 해서 오래 걸릴 수 있습니다)"));
             Log(string.Format(T("[드라이버팩 병합] {0} -> {1}"), string.Join(", ", packs.Select(Path.GetFileName)), outFile));
-            try { await Task.Run(() => DriverService.MergePacks(packs, outFile, line => BeginInvoke((Action)(() => Log("  " + line))))); }
-            catch (Exception ex) { Log(T("드라이버팩을 병합하지 못했습니다: ") + ex.Message); }
+            var progress = new DriverService.PackProgress();
+            using (var window = new ProgressWindow(this, progress, Text, ShowLog))
+            {
+                window.Show();
+                try { await Task.Run(() => DriverService.MergePacks(packs, outFile, line => BeginInvoke((Action)(() => Log("  " + line))), progress)); }
+                catch (Exception ex) { Log(T("드라이버팩을 병합하지 못했습니다: ") + ex.Message); }
+            }
             SetBusy(false, "");
         }
 
@@ -1698,16 +1703,21 @@ namespace DrvInstaller
             if (!AskIndexPaths(Src(), out src, out outDir)) return;
             SetBusy(true, T("색인 만드는 중..."));
             Log(T("색인 만들기: ") + src + " → " + outDir);
+            var progress = new DriverService.PackProgress { Step = T("색인 만드는 중") };
+            var window = new ProgressWindow(this, progress, Text, ShowLog);
+            window.Show();
             try
             {
                 int failed = await Task.Run(() => DriverService.BuildIndexes(src, outDir,
-                    line => BeginInvoke((Action)(() => Log("  " + line)))));
+                    line => BeginInvoke((Action)(() => Log("  " + line))), progress));
+                window.Dispose();
                 if (!DriverService.IndexDirs.Contains(outDir, StringComparer.OrdinalIgnoreCase)) DriverService.IndexDirs.Add(outDir);
                 Log(failed == 0 ? T("색인 만들기 완료") : string.Format(T("색인 만들기 완료 (팩 {0}개 실패, 위 로그 참고)"), failed));   // this window's status line shows its own summary
                 SetBusy(false, "");
             }
             catch (Exception ex)
             {
+                window.Dispose();
                 Log(T("색인 만들기 실패: ") + ex.Message);
                 SetBusy(false, "");
             }

@@ -1416,3 +1416,9 @@
 >almost done
 <남은 시간 약 {0}
 >about {0} left
+<1/2단계: 팩 푸는 중
+>Step 1/2: unpacking the packs
+<2/2단계: 합친 팩 압축 중
+>Step 2/2: compressing the merged pack
+<색인 만드는 중
+>Building indexes

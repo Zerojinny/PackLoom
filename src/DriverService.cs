@@ -1549,7 +1549,7 @@ namespace DrvInstaller
         // INFs are read directly, fast enough). A fresh index is kept; a missing, stale or broken
         // one is rebuilt, from SDIO's index when there is one (reading only the INFs it couldn't
         // parse), else from every INF in the pack. Returns how many packs failed.
-        public static int BuildIndexes(string source, string outDir, Action<string> log)
+        public static int BuildIndexes(string source, string outDir, Action<string> log, PackProgress progress = null)
         {
             int image;
             string file = SplitImageIndex(source, out image);
@@ -1558,9 +1558,13 @@ namespace DrvInstaller
             List<string> packs = Directory.Exists(source) ? PacksOf(SourceFiles(source, folders), folders) : new List<string> { Path.GetFullPath(file) };
             Directory.CreateDirectory(outDir);
             int failed = 0, built = 0;
+            var weight = Weights(packs);
+            if (progress != null) progress.Start(packs.Count, packs.Sum(weight));
             foreach (var pack in packs)
             {
                 string target = Path.Combine(outDir, Path.GetFileNameWithoutExtension(pack) + IndexExt);
+                int before = built;
+                if (progress != null) progress.Begin(Path.GetFileName(pack));
                 try
                 {
                     var fi = new FileInfo(pack);
@@ -1577,6 +1581,10 @@ namespace DrvInstaller
                 {
                     failed++;
                     log(Path.GetFileName(pack) + ": " + ex.Message);
+                }
+                finally
+                {   // finally: an up-to-date index leaves by continue. Kept as it was, it takes no time: not in the rate.
+                    if (progress != null) progress.End(Path.GetFileName(pack), weight(pack), built > before);
                 }
             }
             log(string.Format("{0} pack(s): {1} built, {2} up to date, {3} failed", packs.Count, built, packs.Count - built - failed, failed));
