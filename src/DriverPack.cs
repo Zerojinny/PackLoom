@@ -681,7 +681,7 @@ namespace DrvInstaller
         // Makes the packs of jobs (output file -> INF paths) from source. Returns { failed, skipped (unchanged) }.
         // Await it from the UI thread: the counts are kept by its continuations. log is called from other threads too.
         public static async Task<int[]> BuildPacks(string source, Dictionary<string, List<string>> jobs, IDictionary<string, InfSummary> info, PackPcs pcs,
-                                                   int split, string set, int level, Action<string> log)
+                                                   int split, string set, int level, Action<string> log, PackProgress progress = null)
         {
             int failed = 0, skipped = 0;
             // 4 packs at a time: 7-Zip gives a thread only to each 512 MB of a pack, so one small pack leaves most cores idle
@@ -693,25 +693,72 @@ namespace DrvInstaller
             // Biggest first by what they unpack to, so a long one doesn't start last and run alone at the end (the semaphore
             // lets the waiting packs in in this order). Not by INF count: video packs have few INFs and are the biggest.
             var bytes = jobs.Count > 1 ? await Task.Run(() => UnpackedSizes(source, jobs)) : null;
+            // Progress by unpacked size, not pack count: one video pack can be a third of the time. Unknown sizes count 1 each.
+            bool sized = bytes != null && bytes.Values.Sum() > 0;
+            Func<string, long> weight = f => sized ? bytes[f] : 1;
+            if (progress != null) progress.Start(jobs.Count, jobs.Keys.Sum(weight));
             await Task.WhenAll(jobs.OrderByDescending(j => bytes == null ? 0 : bytes[j.Key]).Select(async job =>
             {
                 await slots.WaitAsync();
                 int threads = ++started < jobs.Count ? share : 0;
                 string name = Path.GetFileName(job.Key);
+                bool made = false;
+                if (progress != null) progress.Begin(name);
                 try
                 {
                     log(string.Format(Lang.T("{0}: INF {1}개"), name, job.Value.Count));
                     if (!await Task.Run(() => BuildDriverPack(source, job.Value, job.Key, line => log("  " + name + ": " + line), info, pcs, split, set, threads, level)))
                         skipped++;
+                    else made = true;
                 }
                 catch (Exception ex)
                 {
                     failed++;
                     log(Lang.T("  실패: ") + name + ": " + ex.Message);
                 }
-                finally { slots.Release(); }
+                finally
+                {
+                    slots.Release();
+                    if (progress != null) progress.End(name, weight(job.Key), made);
+                }
             }));
             return new[] { failed, skipped };
+        }
+
+        // What BuildPacks has done, read by a progress window on a timer (lock it to read). Weights are unpacked bytes, or 1 a pack.
+        public sealed class PackProgress
+        {
+            public int Packs, Done;
+            public long Total, DoneWeight, MadeWeight;   // MadeWeight: packs really made, the rate for the time left (skipped ones take no time)
+            public readonly List<string> Running = new List<string>();
+            public readonly System.Diagnostics.Stopwatch Clock = new System.Diagnostics.Stopwatch();
+            public string Step = "";                      // the caller's part of a longer job ("2/5: DP_LAN"), shown above the bar
+            public void Start(int packs, long total) { lock (this) { Packs = packs; Total = total; Done = 0; DoneWeight = MadeWeight = 0; Running.Clear(); _left = _stamp = TimeSpan.Zero; Clock.Restart(); } }
+            internal void Begin(string name) { lock (this) Running.Add(name); }
+            internal void End(string name, long weight, bool made)
+            {
+                lock (this)
+                {
+                    Running.Remove(name); Done++; DoneWeight += weight;
+                    if (!made) return;
+                    MadeWeight += weight;
+                    // The time left is set when a pack is made and counts down until the next: recomputed every second
+                    // it would climb while the big packs run.
+                    _stamp = Clock.Elapsed;
+                    _left = TimeSpan.FromSeconds(_stamp.TotalSeconds * (Total - DoneWeight) / MadeWeight);
+                }
+            }
+            TimeSpan _stamp, _left;
+            // Null until a pack is made (no rate yet).
+            public TimeSpan? Left()
+            {
+                lock (this)
+                {
+                    if (MadeWeight <= 0) return null;
+                    var left = _left - (Clock.Elapsed - _stamp);
+                    return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+                }
+            }
         }
 
         public static Dictionary<string, long> UnpackedSizes(string source, IDictionary<string, List<string>> jobs)

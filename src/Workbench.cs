@@ -568,4 +568,88 @@ namespace DrvInstaller
             using (var b = new SolidBrush(_failed ? Dark.Bad : Dark.Ok)) e.Graphics.FillEllipse(b, (Width - d) / 2f, (Height - d) / 2f, d, d);
         }
     }
+    // A small window beside a long job (making packs): its progress bar, the packs being made, the time taken and left.
+    // Not modal: closing it only hides it, the job goes on (and ends in its own box, with the log).
+    sealed class ProgressWindow : Form
+    {
+        readonly DriverService.PackProgress _p;
+        readonly Label _step = new Label { AutoSize = true }, _count = new Label { AutoSize = true }, _running = new Label { AutoEllipsis = true, Dock = DockStyle.Fill },
+                       _time = new Label { AutoSize = true };
+        readonly Bar _bar = new Bar();
+        readonly Timer _tick = new Timer { Interval = 1000 };
+
+        public ProgressWindow(Form owner, DriverService.PackProgress p, string title, Action showLog)
+        {
+            _p = p;
+            float k = owner.DeviceDpi / 96f;
+            Text = title; Owner = owner; ShowInTaskbar = false; MinimizeBox = MaximizeBox = false;
+            FormBorderStyle = FormBorderStyle.FixedDialog; StartPosition = FormStartPosition.Manual; Font = owner.Font;
+            ClientSize = new Size((int)(420 * k), (int)(170 * k));
+            var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding((int)(16 * k)) };
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _step.Font = Wb.Ui(owner, 14, FontStyle.Bold);
+            _bar.Dock = DockStyle.Fill; _bar.Height = (int)(8 * k); _bar.Margin = new Padding(0, (int)(8 * k), 0, (int)(8 * k));
+            var log = new WbButton(WbButton.Look.Ghost) { Text = Lang.T("로그 보기"), AutoSize = true, Anchor = AnchorStyles.Right };
+            log.Click += delegate { showLog(); };
+            grid.Controls.Add(_step, 0, 0); grid.Controls.Add(_count, 1, 0);
+            grid.Controls.Add(_bar, 0, 1); grid.SetColumnSpan(_bar, 2);
+            grid.Controls.Add(_running, 0, 2); grid.SetColumnSpan(_running, 2);
+            grid.Controls.Add(_time, 0, 3); grid.Controls.Add(log, 1, 3);
+            for (int r = 0; r < 4; r++) grid.RowStyles.Add(new RowStyle(r == 2 ? SizeType.Percent : SizeType.AutoSize, 100));
+            Controls.Add(grid);
+            Dark.Apply(this);
+            _running.ForeColor = _time.ForeColor = _count.ForeColor = Dark.Muted;
+            // Bottom right of the owner, where it hides the least of the list.
+            Location = new Point(owner.Right - Width - (int)(24 * k), owner.Bottom - Height - (int)(24 * k));
+            _tick.Tick += delegate { Fill(); };
+            Fill();
+            _tick.Start();
+        }
+
+        void Fill()
+        {
+            lock (_p)
+            {
+                _step.Text = _p.Step.Length > 0 ? _p.Step : Lang.T("드라이버팩 만드는 중");
+                // One pack: no parts to count, the bar only moves.
+                bool one = _p.Packs <= 1 || _p.Total <= 0;
+                _bar.Share = one ? -1 : (float)_p.DoneWeight / _p.Total;
+                _count.Text = one ? "" : string.Format(Lang.T("팩 {0}/{1}"), _p.Done, _p.Packs) + " · " + (100 * _p.DoneWeight / _p.Total) + "%";
+                _running.Text = _p.Running.Count > 0 ? string.Format(Lang.T("만드는 중: {0}"), string.Join(", ", _p.Running)) : "";
+            }
+            var left = _p.Left();
+            _time.Text = string.Format(Lang.T("걸린 시간 {0}"), _p.Clock.Elapsed.ToString(@"h\:mm\:ss")) + " · "
+                + (left == null ? Lang.T("남은 시간 계산 중...") : left.Value.TotalSeconds < 60 ? Lang.T("곧 끝남")
+                   : string.Format(Lang.T("남은 시간 약 {0}"), left.Value.ToString(@"h\:mm\:ss")));
+            _bar.Invalidate();
+        }
+
+        protected override void Dispose(bool disposing) { if (disposing) _tick.Dispose(); base.Dispose(disposing); }
+
+        // The bar: Share 0..1, or -1 for a block sliding along (nothing to count).
+        sealed class Bar : Control, IOwnPaint
+        {
+            public float Share;
+            float _slide;
+            public Bar() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true); }
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                e.Graphics.Clear(Parent.BackColor);
+                var r = new Rectangle(0, 0, Width - 1, Height - 1);
+                float radius = Height / 2f;
+                Wb.Box(e.Graphics, r, radius, Dark.Track, Dark.Track);
+                if (Share < 0)
+                {
+                    _slide = (_slide + .12f) % 1.3f;   // a step a second, by the window's timer
+                    int w = Width / 4, x = (int)((_slide - .3f) * Width);
+                    var b = Rectangle.Intersect(r, new Rectangle(x, 0, w, Height - 1));
+                    if (b.Width > 1) Wb.Box(e.Graphics, b, radius, Dark.Accent, Dark.Accent);
+                }
+                else if (Share > 0)
+                    Wb.Box(e.Graphics, new Rectangle(0, 0, Math.Max(Height, (int)(r.Width * Math.Min(1, Share))), Height - 1), radius, Dark.Accent, Dark.Accent);
+            }
+        }
+    }
 }

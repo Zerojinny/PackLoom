@@ -3,7 +3,7 @@ title: "Set the version, rebuild everything, then zip the programs with the manu
 author: Zerojinny
 date: 2026-12-23
 branch: master
-cost: { minutes: 1, tokens: 47269 }
+cost: { minutes: 12, tokens: 140146 }
 id: l-530e2e6c
 scope: repo
 status: active
@@ -16,12 +16,20 @@ touches:
   - native/build.cmd
   - src/Version.cs
   - native/src/version.h
+  - src/DriverPack.cs
+  - src/Workbench.cs
+  - src/PackForm.cs
+  - src/MyPacksForm.cs
 ---
 
 ## Decided
 Before tagging, set the version in src\Version.cs and native\src\version.h. Then run build.cmd and native\build.cmd. The zip holds driverpack_creator and drvsetup (with their .exe.config), drvcollect, xp\x86 and xp\x64 drvsetupxp, LICENSE, both manuals, and the walkthrough (guide.ko.md, guide.en.md with docs\guide\*.png at the same relative path, so the pictures show). The user asked for the walkthrough in every release from now on (2026-12-23).
+사용자 요청으로 팩 만들기와 내 팩 다시 만들기에 작은 진행 창을 띄운다. 진행률은 팩 수가 아니라 원본 크기로 잰다. 비디오 팩 하나가 시간의 큰 몫을 차지하기 때문이다. 남은 시간은 팩이 하나 만들어질 때 정하고 다음 팩까지 1초씩 줄여 나간다. 매초 다시 계산하면 큰 팩이 도는 동안 오히려 늘어난다. 건너뛴 팩은 속도 계산에서 뺀다.
 
 ## Watch out
 Never ship bin\*.ini (drvcollect.ini can hold an FTP password), bin\selections or bin\dev\drvinst.exe.
 
 In the code: build.cmd, native/build.cmd, src/Version.cs, native/src/version.h, guide.ko.md, guide.en.md, docs/guide/.
+팩이 하나뿐이면 셀 것이 없어서 막대만 움직이고 남은 시간은 "계산 중"으로 남는다. 진행 창을 닫아도 작업은 멈추지 않는다.
+
+In the code: src/DriverPack.cs (PackProgress, BuildPacks), src/Workbench.cs (ProgressWindow), src/PackForm.cs, src/MyPacksForm.cs.

@@ -182,6 +182,7 @@ The result is `<computer name>.drvlist`, overwritten on each run. No administrat
   The same format menu also sets the compression level: `.7z` faster / **high compression** (default, the same settings as SDIO's packs with 512 MB blocks),
   `.wim` not compressed / XPRESS / **LZX** (default) / LZMS.
 `.7z` compresses the way SDIO does and is the smallest. `.zip` is fast but can be several times bigger.
+While it works, a small progress window at the bottom right shows the packs made, the ones being made, the time taken and an estimate of the time left. The time left is worked out from the unpacked size and appears once the first pack is made. Closing the progress window does not stop the job (the same goes for **Rebuild all with new versions**).
 
 - **Merging lists**: with many device lists, merge them with **Merge and save** in **PC ▾ → Manage device lists...**. Lists of the same model and the same Windows are merged into one file in the `merged` folder.
 - **Merging packs**: in **Tools ▾ → Merge driver packs...**, choose two or more packs and the file to save.

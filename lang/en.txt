@@ -1402,3 +1402,17 @@
 >LZMS (smallest)
 <압축: {0}
 >Compression: {0}
+
+# ---- Progress window
+<드라이버팩 만드는 중
+>Making driver packs
+<팩 {0}/{1}
+>Pack {0}/{1}
+<만드는 중: {0}
+>Making: {0}
+<남은 시간 계산 중...
+>working out the time left...
+<곧 끝남
+>almost done
+<남은 시간 약 {0}
+>about {0} left

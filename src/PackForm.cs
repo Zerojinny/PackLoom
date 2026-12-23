@@ -1410,8 +1410,14 @@ namespace DrvInstaller
             }
             SetBusy(true, T("드라이버팩 만드는 중..."));
             var took = System.Diagnostics.Stopwatch.StartNew();
-            var counts = await DriverService.BuildPacks(src, jobs, info, pcs, mode, mode == 0 ? null : Path.GetFileNameWithoutExtension(file), level,
-                                                        line => BeginInvoke((Action)(() => Log(line))));
+            var progress = new DriverService.PackProgress();
+            int[] counts;
+            using (var window = new ProgressWindow(this, progress, Text, ShowLog))
+            {
+                window.Show();
+                counts = await DriverService.BuildPacks(src, jobs, info, pcs, mode, mode == 0 ? null : Path.GetFileNameWithoutExtension(file), level,
+                                                        line => BeginInvoke((Action)(() => Log(line))), progress);
+            }
             int failed = counts[0], skipped = counts[1];
             SetBusy(false, "");
             string result = string.Format(T("드라이버팩 {0}개 중 {1}개 만듦"), jobs.Count, jobs.Count - failed - skipped)

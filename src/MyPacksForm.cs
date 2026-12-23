@@ -616,6 +616,9 @@ namespace DrvInstaller
                              Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
             SetBusy(true, T("다시 만드는 중..."));
             var took = System.Diagnostics.Stopwatch.StartNew();
+            var progress = new DriverService.PackProgress();
+            var window = new ProgressWindow(this, progress, Text, () => OpenLog(true));
+            window.Show();
             Action<string> log = line => BeginInvoke((Action)(() => Log(line)));
             var sources = new Dictionary<string, List<InfRecord>>(StringComparer.OrdinalIgnoreCase);
             var stale = new List<string>();
@@ -626,6 +629,8 @@ namespace DrvInstaller
                 var m = set.First(p => ResultOf(p) != null && ResultOf(p).Updates.Any(u => u.Newer));
                 string src = ResultOf(m).Source, ext = Path.GetExtension(m.File).ToLowerInvariant();
                 _summary.Text = string.Format(T("다시 만드는 중 ({0}/{1}): {2}"), t + 1, targets.Count, label(set));
+                progress.Start(0, 0);   // the bar slides while this set's INFs are picked
+                lock (progress) progress.Step = _summary.Text;
                 Log(T("다시 만들기: ") + label(set));
                 try
                 {
@@ -656,7 +661,7 @@ namespace DrvInstaller
                     var jobs = m.Split == 0 ? new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase) { { m.File, list } }
                         : list.GroupBy(p => m.Split == 1 ? info[p].Class : DriverService.SourcePackOf(p, src), StringComparer.OrdinalIgnoreCase)
                               .ToDictionary(g => Path.Combine(dir, m.Set + "_" + DriverService.SafeName(g.Key) + ext), g => g.ToList(), StringComparer.OrdinalIgnoreCase);
-                    var counts = await DriverService.BuildPacks(src, jobs, info, pcs, m.Split, m.Split == 0 ? null : m.Set, _packWindow.LevelFor(ext), log);
+                    var counts = await DriverService.BuildPacks(src, jobs, info, pcs, m.Split, m.Split == 0 ? null : m.Set, _packWindow.LevelFor(ext), log, progress);
                     failed += counts[0];
                     skipped += counts[1];
                     made += jobs.Count - counts[0] - counts[1];
@@ -664,6 +669,7 @@ namespace DrvInstaller
                 }
                 catch (Exception ex) { failed++; Log(label(set) + T(": 다시 만들지 못했습니다: ") + ex.Message); }
             }
+            window.Dispose();
             SetBusy(false, "");
             string result = string.Format(T("새 버전 모두 다시 만들기: 팩 {0}개 만듦"), made)
                 + (skipped > 0 ? string.Format(T(", 바뀌지 않아 건너뜀 {0}개"), skipped) : "") + (failed > 0 ? string.Format(T(", 실패 {0}개"), failed) : "");
