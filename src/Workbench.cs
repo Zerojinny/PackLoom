@@ -569,10 +569,11 @@ namespace DrvInstaller
         }
     }
     // A small window beside a long job (making packs): its progress bar, the packs being made, the time taken and left.
-    // Not modal: closing it only hides it, the job goes on (and ends in its own box, with the log).
+    // Not modal: closing it only hides it, the job goes on (and ends in its own box, with the log). It shows itself.
     sealed class ProgressWindow : Form
     {
         readonly DriverService.PackProgress _p;
+        public DriverService.PackProgress Progress { get { return _p; } }
         readonly Label _step = new Label { AutoSize = true }, _count = new Label { AutoSize = true }, _running = new Label { AutoEllipsis = true, Dock = DockStyle.Fill },
                        _time = new Label { AutoSize = true };
         readonly Bar _bar = new Bar();
@@ -602,7 +603,8 @@ namespace DrvInstaller
             _running.ForeColor = _time.ForeColor = _count.ForeColor = Dark.Muted;
             // Bottom right of the owner, where it hides the least of the list.
             Location = new Point(owner.Right - Width - (int)(24 * k), owner.Bottom - Height - (int)(24 * k));
-            _tick.Tick += delegate { Fill(); };
+            // Shown by the timer, a second in: a job that ends sooner (a list read from its index) doesn't flash a window.
+            _tick.Tick += delegate { if (!Visible) Show(); Fill(); };
             Fill();
             _tick.Start();
         }

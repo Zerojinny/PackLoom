@@ -315,6 +315,18 @@ namespace DrvInstaller
         void Log(string text) { _log.AppendText(string.Format("[{0:HH:mm:ss}] {1}\r\n", DateTime.Now, text)); }
 
         // Opens or closes the log row (open: true/false; null: the other way).
+        // A progress window for reading a source, which can take minutes the first time.
+        ProgressWindow Reading() { return new ProgressWindow(this, new DriverService.PackProgress { Step = T("소스를 읽는 중") }, Text, () => OpenLog(true)); }
+
+        // Runs off the UI thread; the packs it couldn't read go to the log.
+        List<InfRecord> ReadSource(string src, DriverService.PackProgress progress)
+        {
+            var errors = new List<string>();
+            var records = DriverService.ListRecords(src, errors, progress);
+            if (errors.Count > 0) BeginInvoke((Action)(() => { foreach (var e in errors) Log(T("소스를 읽지 못함: ") + e); }));
+            return records;
+        }
+
         void OpenLog(bool? open)
         {
             var rows = ((TableLayoutPanel)_log.Parent).RowStyles;
@@ -530,12 +542,14 @@ namespace DrvInstaller
             if (!DriverService.SourceExists(src)) { Log(T("비교할 소스가 없습니다: ") + src); OpenLog(true); return; }
             SetBusy(true, T("소스와 비교하는 중... (소스를 처음 읽으면 오래 걸릴 수 있습니다)"));
             Log(string.Format("{0} ↔ {1}", Path.GetFileName(m.File), src));
-            try
-            {
-                var updates = await Task.Run(() => DriverService.CheckPack(m, src, line => BeginInvoke((Action)(() => Log("  " + line)))));
-                _results[m.File] = new Result { Updates = updates, Source = src, At = DateTime.Now };
-            }
-            catch (Exception ex) { Log(T("비교하지 못했습니다: ") + ex.Message); OpenLog(true); }
+            using (var progress = Reading())
+                try
+                {
+                    var records = await Task.Run(() => ReadSource(src, progress.Progress));
+                    var updates = await Task.Run(() => DriverService.CheckPack(m, src, line => BeginInvoke((Action)(() => Log("  " + line))), records));
+                    _results[m.File] = new Result { Updates = updates, Source = src, At = DateTime.Now };
+                }
+                catch (Exception ex) { Log(T("비교하지 못했습니다: ") + ex.Message); OpenLog(true); }
             SetBusy(false, "");
         }
 
@@ -550,16 +564,19 @@ namespace DrvInstaller
             Log(string.Format(T("모든 팩 {0}개 ↔ {1}"), packs.Count, src));
             Action<string> log = line => BeginInvoke((Action)(() => Log("  " + line)));
             int newer = 0, failed = 0;
+            using (var reading = Reading())
             try
             {
-                var errors = new List<string>();
-                var records = await Task.Run(() => DriverService.ListRecords(src, errors));
-                foreach (var e in errors) Log(T("소스를 읽지 못함: ") + e);
+                var progress = reading.Progress;
+                var records = await Task.Run(() => ReadSource(src, progress));
+                progress.Start(packs.Count, packs.Count);
+                lock (progress) progress.Step = T("소스와 비교하는 중");
                 for (int i = 0; i < packs.Count; i++)
                 {
                     var m = packs[i];
                     string name = Path.GetFileName(m.File);
                     _summary.Text = string.Format(T("소스와 비교하는 중 ({0}/{1}): {2}"), i + 1, packs.Count, name);
+                    progress.Begin(name);
                     Log(name);
                     try
                     {
@@ -569,6 +586,7 @@ namespace DrvInstaller
                         _packs.Invalidate();
                     }
                     catch (Exception ex) { failed++; Log(name + T(": 비교하지 못했습니다: ") + ex.Message); }
+                    progress.End(name, 1, true);
                 }
             }
             catch (Exception ex) { failed = packs.Count; Log(T("비교하지 못했습니다: ") + ex.Message); }
@@ -618,7 +636,6 @@ namespace DrvInstaller
             var took = System.Diagnostics.Stopwatch.StartNew();
             var progress = new DriverService.PackProgress();
             var window = new ProgressWindow(this, progress, Text, () => OpenLog(true));
-            window.Show();
             Action<string> log = line => BeginInvoke((Action)(() => Log(line)));
             var sources = new Dictionary<string, List<InfRecord>>(StringComparer.OrdinalIgnoreCase);
             var stale = new List<string>();
@@ -710,7 +727,9 @@ namespace DrvInstaller
                     SetBusy(true, T("한 벌의 다른 팩을 소스와 비교하는 중: ") + Path.GetFileName(p.File));
                     try
                     {
-                        var updates = await Task.Run(() => DriverService.CheckPack(p, r.Source, line => BeginInvoke((Action)(() => Log("  " + line)))));
+                        List<InfRecord> records;
+                        using (var reading = Reading()) records = await Task.Run(() => ReadSource(r.Source, reading.Progress));
+                        var updates = await Task.Run(() => DriverService.CheckPack(p, r.Source, line => BeginInvoke((Action)(() => Log("  " + line))), records));
                         _results[p.File] = pr = new Result { Updates = updates, Source = r.Source, At = DateTime.Now };
                     }
                     catch (Exception ex) { Log(Path.GetFileName(p.File) + T(": 비교하지 못했습니다: ") + ex.Message); OpenLog(true); SetBusy(false, ""); return; }

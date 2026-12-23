@@ -750,6 +750,8 @@ namespace DrvInstaller
                 return;
             }
             SetBusy(true, savedOnly ? T("저장한 목록 여는 중...") : T("INF 목록 읽는 중..."));
+            var progress = new DriverService.PackProgress { Step = T("INF 목록 읽는 중") };
+            var window = new ProgressWindow(this, progress, Text, ShowLog);
             try
             {
                 var errors = new List<string>();
@@ -762,18 +764,21 @@ namespace DrvInstaller
                     saved = records != null;
                     if (records == null && !savedOnly)
                     {
-                        records = DriverService.ListRecords(src, errors);
+                        records = DriverService.ListRecords(src, errors, progress);
                         // A list missing an unreadable pack is not kept: it would open without that pack next time.
                         if (errors.Count == 0) try { DriverService.SaveSourceList(src); } catch (Exception ex) { saveFailed = ex.Message; }
                     }
+                    if (records != null) progress.Start(1, 0);   // sorting the rows: nothing to count
                     return records == null ? null : records.AsParallel().Select(DriverService.Summarize).OrderBy(s => s.Record.Path, StringComparer.OrdinalIgnoreCase).ToList();
                 });
                 if (rows == null)
                 {
+                    window.Dispose();
                     Log(src + T(": 저장한 목록이 없거나 그 뒤 소스가 바뀌었습니다. '불러오기'를 누르면 읽습니다."));
                     SetBusy(false, "");
                     return;
                 }
+                window.Dispose();
                 foreach (var e in errors) Log(T("건너뜀(읽을 수 없는 팩): ") + e);
                 if (saveFailed != null) Log(T("목록을 저장하지 못했습니다(다음 실행 때 다시 읽어야 함): ") + saveFailed);
                 else if (errors.Count > 0) Log(T("읽지 못한 팩이 있어 목록을 저장하지 않았습니다."));
@@ -806,6 +811,7 @@ namespace DrvInstaller
             }
             catch (Exception ex)
             {
+                window.Dispose();
                 Log(T("목록을 읽지 못했습니다: ") + ex.Message);
                 SetBusy(false, "");
             }
@@ -1412,9 +1418,8 @@ namespace DrvInstaller
             var took = System.Diagnostics.Stopwatch.StartNew();
             var progress = new DriverService.PackProgress();
             int[] counts;
-            using (var window = new ProgressWindow(this, progress, Text, ShowLog))
+            using (new ProgressWindow(this, progress, Text, ShowLog))
             {
-                window.Show();
                 counts = await DriverService.BuildPacks(src, jobs, info, pcs, mode, mode == 0 ? null : Path.GetFileNameWithoutExtension(file), level,
                                                         line => BeginInvoke((Action)(() => Log(line))), progress);
             }
@@ -1688,9 +1693,8 @@ namespace DrvInstaller
             SetBusy(true, T("드라이버팩 병합 중... (팩을 모두 풀어야 해서 오래 걸릴 수 있습니다)"));
             Log(string.Format(T("[드라이버팩 병합] {0} -> {1}"), string.Join(", ", packs.Select(Path.GetFileName)), outFile));
             var progress = new DriverService.PackProgress();
-            using (var window = new ProgressWindow(this, progress, Text, ShowLog))
+            using (new ProgressWindow(this, progress, Text, ShowLog))
             {
-                window.Show();
                 try { await Task.Run(() => DriverService.MergePacks(packs, outFile, line => BeginInvoke((Action)(() => Log("  " + line))), progress)); }
                 catch (Exception ex) { Log(T("드라이버팩을 병합하지 못했습니다: ") + ex.Message); }
             }
@@ -1705,7 +1709,6 @@ namespace DrvInstaller
             Log(T("색인 만들기: ") + src + " → " + outDir);
             var progress = new DriverService.PackProgress { Step = T("색인 만드는 중") };
             var window = new ProgressWindow(this, progress, Text, ShowLog);
-            window.Show();
             try
             {
                 int failed = await Task.Run(() => DriverService.BuildIndexes(src, outDir,

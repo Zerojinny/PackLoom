@@ -1113,10 +1113,10 @@ namespace DrvInstaller
         }
 
         // Every INF in a source, PC-independent, paths as ListMatchingInfs gives them.
-        public static List<InfRecord> ListRecords(string path, List<string> errors)
+        public static List<InfRecord> ListRecords(string path, List<string> errors, PackProgress progress = null)
         {
             string how;
-            if (!Directory.Exists(path)) return PackRecords(path, true, out how);
+            if (!Directory.Exists(path)) { if (progress != null) progress.Start(1, 0); return PackRecords(path, true, out how); }
             string root = Path.GetFullPath(path).TrimEnd('\\');
             var folders = new List<string>();
             var files = SourceFiles(root, folders);
@@ -1125,10 +1125,15 @@ namespace DrvInstaller
             var packs = PacksOf(files, folders);
             var parts = new List<InfRecord>[packs.Count];
             var fails = new Exception[packs.Count];
+            var weight = Weights(packs);
+            if (progress != null) progress.Start(packs.Count, packs.Sum(weight));
             System.Threading.Tasks.Parallel.For(0, packs.Count, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Workers }, i =>
             {
+                string name = Path.GetFileName(packs[i]);
+                if (progress != null) progress.Begin(name);
                 try { string h; parts[i] = PackRecords(packs[i], true, out h); }
                 catch (Exception ex) { fails[i] = ex; }
+                if (progress != null) progress.End(name, weight(packs[i]), true);
             });
             for (int i = 0; i < packs.Count; i++)
             {

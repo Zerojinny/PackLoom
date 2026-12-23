@@ -1422,3 +1422,9 @@
 >Step 2/2: compressing the merged pack
 <색인 만드는 중
 >Building indexes
+<INF 목록 읽는 중
+>Reading the INF list
+<소스를 읽는 중
+>Reading the source
+<소스와 비교하는 중
+>Comparing with the source
