@@ -3,7 +3,7 @@ title: "Set the version, rebuild everything, then zip the programs with the manu
 author: Zerojinny
 date: 2026-12-23
 branch: master
-cost: { minutes: 16, tokens: 180670 }
+cost: { minutes: 28, tokens: 206126 }
 id: l-530e2e6c
 scope: repo
 status: active
@@ -27,6 +27,7 @@ Before tagging, set the version in src\Version.cs and native\src\version.h. Then
 사용자 요청으로 팩 만들기와 내 팩 다시 만들기에 작은 진행 창을 띄운다. 진행률은 팩 수가 아니라 원본 크기로 잰다. 비디오 팩 하나가 시간의 큰 몫을 차지하기 때문이다. 남은 시간은 팩이 하나 만들어질 때 정하고 다음 팩까지 1초씩 줄여 나간다. 매초 다시 계산하면 큰 팩이 도는 동안 오히려 늘어난다. 건너뛴 팩은 속도 계산에서 뺀다.
 병합 진행 창은 두 단계로 나눈다. 압축 단계는 7-Zip이 진행을 알려 주지 않고 푸는 속도와 비율도 일정하지 않아 막대만 움직이고 남은 시간은 보이지 않는다. 소스에 풀어 둔 팩 폴더가 섞이면 진행을 크기 대신 팩 개수로 잰다. SDIO 팩 폴더는 파일이 50만 개라 크기를 더하는 데만 몇 초씩 걸리기 때문이다.
 진행 창은 작업을 시작하고 1초 뒤에 스스로 뜬다. 저장한 목록 열기처럼 금방 끝나는 작업에서 창이 번쩍이지 않게 하려는 것이다. 설치 창(drvsetup 포함)에는 넣지 않는다. 장치마다 단계가 이미 보이고, 바꾸면 drvsetupxp도 함께 고쳐야 하기 때문이다. SDIO base 창도 창 안에 막대가 있어서 뺐다.
+사용자 요청(2026-12-23): v0.9.1 다음 릴리스부터 lang\ko.txt를 zip의 lang\ko.txt(driverpack_creator, drvsetup 옆)에 넣는다. 그 자리에 두면 바로 쓰이고, 고치지 않은 줄은 원래 문구 그대로 나와서 그대로 넣어도 화면은 바뀌지 않는다. 사용자는 받은 그대로 고쳐 쓰면 된다.
 
 ## Watch out
 Never ship bin\*.ini (drvcollect.ini can hold an FTP password), bin\selections or bin\dev\drvinst.exe.
@@ -41,3 +42,6 @@ In the code: src/DriverPack.cs (Weights, MergePacks), src/DriverService.cs (Buil
 내 팩 비교는 소스를 먼저 진행 창과 함께 읽고, 읽은 목록을 CheckPack에 넘긴다. CheckPack이 소스를 직접 읽으면 진행이 보이지 않는다.
 
 In the code: src/Workbench.cs (ProgressWindow), src/MyPacksForm.cs (Reading, ReadSource), src/DriverService.cs (ListRecords).
+xp\x86, xp\x64의 drvsetupxp는 자기 exe 옆 lang 폴더를 읽는다. 루트의 lang\ko.txt는 drvsetupxp에 쓰이지 않는다.
+
+In the code: lang/ko.txt, src/Lang.cs.
