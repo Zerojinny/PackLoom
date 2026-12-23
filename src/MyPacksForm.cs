@@ -781,14 +781,22 @@ namespace DrvInstaller
             else src = "";
             SetBusy(true, T("팩에 기록을 넣는 중..."));
             int made = 0;
-            foreach (var f in files)
-                try
+            var progress = new DriverService.PackProgress { Step = T("팩에 기록을 넣는 중") };
+            var weight = DriverService.Weights(files);
+            progress.Start(files.Length, files.Sum(weight));
+            using (new ProgressWindow(this, progress, Text, () => OpenLog(true)))
+                foreach (var f in files)
                 {
-                    int n = await Task.Run(() => DriverService.AddRecord(f, src, line => BeginInvoke((Action)(() => Log("  " + line)))));
-                    Log(string.Format(T("기록을 만들었습니다: {0} (INF {1}개)"), Path.GetFileName(f), n));
-                    made++;
+                    progress.Begin(Path.GetFileName(f));
+                    try
+                    {
+                        int n = await Task.Run(() => DriverService.AddRecord(f, src, line => BeginInvoke((Action)(() => Log("  " + line)))));
+                        Log(string.Format(T("기록을 만들었습니다: {0} (INF {1}개)"), Path.GetFileName(f), n));
+                        made++;
+                    }
+                    catch (Exception ex) { Log(Path.GetFileName(f) + T(": 기록을 만들지 못했습니다: ") + ex.Message); OpenLog(true); }
+                    progress.End(Path.GetFileName(f), weight(f), true);
                 }
-                catch (Exception ex) { Log(Path.GetFileName(f) + T(": 기록을 만들지 못했습니다: ") + ex.Message); OpenLog(true); }
             SetBusy(false, "");
             if (made == 0) return;
             _dir = Path.GetDirectoryName(files[0]);

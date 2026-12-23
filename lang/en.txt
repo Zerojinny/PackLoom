@@ -1428,3 +1428,5 @@
 >Reading the source
 <소스와 비교하는 중
 >Comparing with the source
+<팩에 기록을 넣는 중
+>Adding records to the packs
