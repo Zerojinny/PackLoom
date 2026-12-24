@@ -126,7 +126,7 @@ The pack is made as `<name>.building.<ext>` and then swapped in. The existing pa
 Split packs carry `split=` (1 device class, 2 source pack) and `set=` (the name's prefix) in the record; for older records without them, `GuessSplit` works it out from the file name
 `<set>_<key>` and the INFs' source packs (or Class). `SetOf` (same folder, set, split and extension) is one set, and opening one of its packs opens the whole set.
 The source is not compared, because a skipped pack keeps the path the source had before it moved. It asks whether to delete old packs that were not rewritten (`DeleteStale`).
-A pack whose record would be the same is skipped: made from the same versioned SDIO packs (`DP_..._26111`) with the same INFs. The source path, the date and the class and device names (written in the language of that time) are not compared, so a moved source or another language still skips (`SameAsMade`).
+A pack whose record would be the same is skipped: made from the same versioned SDIO packs (`DP_..._26111`) with the same INFs. INFs are compared by their path in the pack and DriverVer, not by their path in the source, their order, the date, or the class and device names (written in the language of that time). So a moved source, SDIO's `drivers` folder in place of the SDIO base (WIM) or the other way round, or another language still skips (`SameAsMade`).
 The **Packs to make** view uses the same comparison (`WouldSkip`) to show beforehand which packs are made and which are skipped.
 
 **Create driver pack** (the first window of driverpack_creator.exe): lists every INF in a folder or pack file and makes a new pack from only the checked drivers.

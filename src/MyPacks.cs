@@ -179,13 +179,15 @@ namespace DrvInstaller
 
         // A pack already made from the same versioned SDIO packs (DP_..._26111: one version never changes) with the same
         // record but its date holds the same drivers, so it isn't compressed again. Loose INFs or PC lists (their content
-        // isn't in the record) are always made again. The source path is not compared: a moved SDIO holds the same packs. Nor are the
-        // class and device names: they are in the language the pack was made in.
+        // isn't in the record) are always made again. Not compared: the source's path (a moved SDIO holds the same packs), the INFs' paths
+        // in it and their order (DP_X_26111.7z|a.inf in SDIO's folder is DP_X_26111/a.inf in the SDIO base; both have that path in the
+        // pack), and the class and device names (in the language the pack was made in).
         static bool SameAsMade(Func<string> old, string text, IEnumerable<string> infs, PackPcs pcs)
         {
             if (pcs != null || !infs.All(p => PackFolderName.IsMatch(SourcePackName(p) ?? p.Split('/')[0]))) return false;
-            Func<string, string> body = t => Regex.Replace(Regex.Replace(t.Replace("\r\n", "\n"), "^(created|source)=.*\n", "", RegexOptions.Multiline),
-                                                           "^(inf=[^\t\n]*\t[^\t\n]*\t[^\t\n]*)\t[^\t\n]*\t[^\t\n]*", "$1", RegexOptions.Multiline);
+            Func<string, string> body = t => string.Join("\n", Regex.Replace(Regex.Replace(t.Replace("\r\n", "\n"), "^(created|source)=.*\n", "", RegexOptions.Multiline),
+                                                           "^inf=[^\t\n]*\t([^\t\n]*\t[^\t\n]*)\t[^\t\n]*\t[^\t\n]*", "inf=$1", RegexOptions.Multiline)
+                                                           .Split('\n').OrderBy(l => l, StringComparer.Ordinal));
             string was = old();
             return was != null && body(was) == body(text);
         }
@@ -706,6 +708,9 @@ namespace DrvInstaller
                 || BuildDriverPack(s5, twoInfs, samePack, x => { })) return "skipping foretold";
             Func<string, bool> otherWords = ver => WouldSkip(sameNow, s5, twoInfs.ToList(), twoInfs.ToDictionary(p => p, p => new InfSummary { Class = "Network", Device = "Other language", DriverVer = ver }), null, 0, null, -1);
             if (!otherWords("") || otherWords("01/01/2026,9.9")) return "skipping in another language";
+            // The same SDIO pack unpacked (as in the SDIO base), its INFs in another order: left as it was; fewer INFs or the next version: made.
+            var unpacked = new[] { "DP_C_26111/c/w.inf", "DP_C_26111/c/z.inf" };
+            if (!skips(unpacked, null, -1) || skips(new[] { unpacked[0] }, null, -1) || skips(unpacked.Select(p => p.Replace("26111", "26112")).ToArray(), null, -1)) return "skipping from an unpacked pack";
             if (string.Join(",", builtAgain) != "True,False,True,True") return "unchanged packs skipped: " + string.Join(",", builtAgain);
             // A .wim (written by wimlib) carries its record too: read back, skipped when unchanged, made again at another level.
             if (Find7z() != null)
