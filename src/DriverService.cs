@@ -1621,9 +1621,9 @@ namespace DrvInstaller
             return failed;
         }
 
-        // A source read by the pack window's 불러오기 is opened again on the next start while its packs,
+        // A source read by the pack window is opened again on the next start while its packs,
         // INFs and catalogs keep their paths and sizes. Only that stamp is saved: the list itself comes
-        // from the packs' cached indexes, which 불러오기 just wrote. One file of the whole list was slower
+        // from the packs' cached indexes, which that reading just wrote. One file of the whole list was slower
         // on SDIO (52,758 INFs: 11 s to open, 8.5 s to save) than those indexes read side by side (8 s).
         static string SavedListFile(string source)
         {
@@ -1719,12 +1719,18 @@ namespace DrvInstaller
             File.WriteAllText(SavedListFile(source), SourceStamp(source).ToString(CultureInfo.InvariantCulture));
         }
 
-        // Null when the source was not read by 불러오기, or changed since.
+        // Null when the source was not read by the pack window, or changed since.
         public static List<InfRecord> LoadSourceList(string source, List<string> errors)
         {
-            if (IndexCacheDir.Length == 0) return null;
+            return SourceListSaved(source) ? ListRecords(source, errors) : null;
+        }
+
+        // Read by the pack window before and unchanged since: it opens from its indexes.
+        public static bool SourceListSaved(string source)
+        {
+            if (IndexCacheDir.Length == 0) return false;
             string file = SavedListFile(source);
-            return File.Exists(file) && File.ReadAllText(file) == SourceStamp(source).ToString(CultureInfo.InvariantCulture) ? ListRecords(source, errors) : null;
+            return File.Exists(file) && File.ReadAllText(file) == SourceStamp(source).ToString(CultureInfo.InvariantCulture);
         }
 
         // Our index: gzip'd UTF-8 lines of tab-separated fields. The header holds the pack's size

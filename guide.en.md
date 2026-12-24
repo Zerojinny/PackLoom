@@ -30,8 +30,8 @@ This page walks through it step by step, with screenshots.
 ## 1. Load the SDIO drivers
 
 1. Run `driverpack_creator.exe`. Its first window is the Create driver pack window.
-2. In the top bar, choose **Source ▾ → Folder...** and pick `C:\SDIO\drivers`.
-3. Click **Load**. It reads the INF list of every SDIO pack.
+2. In the top bar, choose **Source ▾ → Folder...** (or **Choose folder** in the middle) and pick `C:\SDIO\drivers`.
+3. It reads the INF list of every SDIO pack right away.
    The first time takes a few minutes (about 4 minutes for 110 packs). The list is saved, so the next time it opens at once if the packs haven't changed.
 
 ![The Create driver pack window with SDIO loaded](docs/guide/en-01-loaded.png)
@@ -49,15 +49,14 @@ The window has four parts.
 
 Make a pack to use when you reinstall this PC.
 
-1. Choose **Lists ▾ → Save this PC's list...** to save this PC's device list (`.drvlist`).
-   To ask someone else to make the pack, save it with **Save this PC's list for sharing...** and send it (section 4).
-2. Choose **Ticks ▾ → Add PC list files...** and pick the file you just saved.
-3. The middle switches to the **PC devices** view, and the INF picked for each device is ticked.
+1. Choose **Pick for PCs ▾ → For this PC**.
+   To ask someone else to make the pack, save a list with **Save this PC's list for sharing...** in the same menu and send it (section 4).
+2. The middle switches to the **PC devices** view, and the INF picked for each device is ticked.
 
 ![Picked with this PC's device list](docs/guide/en-02-this-pc.png)
 
-- **Best one / Installed / All matches** in the top bar is how drivers are picked.
-  - **Best one** (default): the one best driver for each device, by the same rules as installing
+- **How to pick** in **Pick for PCs ▾** sets the rule. Changing it picks again at once; ticks you changed by hand stay.
+  - **Best one per device** (default): the one best driver for each device, by the same rules as installing
   - **Installed**: the version installed on that PC now if the source has it, otherwise the best one
   - **All matches**: every matching driver (several versions)
 - Click a device to see its **Candidate INFs** on the right, best first. Click another candidate to use it instead. **Reason** says why the first one was picked.
@@ -75,7 +74,7 @@ With many PCs, such as a computer lab, collect only each PC's device list, then 
 
 1. **Collect the device lists**: run `drvcollect.exe` on each PC to gather their device lists in one folder.
    A shared folder, FTP, or a USB drive all work. See [user manual section 6](manual.en.md#6-making-a-driver-pack-for-several-pcs) for how.
-2. Choose **Ticks ▾ → Add PC list folder...** and pick that folder.
+2. Choose **Pick for PCs ▾ → From a PC list folder...** and pick that folder.
 3. The PC button in the top bar shows the number of PCs and models, as in "12 · models: 4". The same device on many PCs is shown as one line and picked once.
 
 ![Picked with the lists of 12 PCs](docs/guide/en-03-pcs.png)
@@ -85,9 +84,9 @@ With many PCs, such as a computer lab, collect only each PC's device list, then 
   (The device classes in this screenshot are in Korean because the lists were collected on Korean Windows.)
 - To add more drivers, tick them by hand in the **All INFs** view.
   Turn on **Hide classes the PCs lack** at the bottom left to hide classes these PCs don't have, so there is less to look through.
-- Save what you ticked with **Lists ▾ → Save ticks as an INF list...** and open it again later.
+- Save what you ticked with **INF lists ▾ → Save as an INF list...** and open it again later.
 
-You can share the selection you picked and fine-tuned with others through **Lists ▾ → Export ticks to file...** (section 4).
+You can share the selection you picked and fine-tuned with others through **INF lists ▾ → Export to a file...** (section 4).
 
 Then click **Create pack** as in section 2. The PC lists go into the pack too, so a later rebuild (section 6) picks again for the same PCs.
 
@@ -97,25 +96,25 @@ Apart from SDIO, making a pack takes only two small files. You can send them by 
 
 | File | What it holds | Size | What the receiver does |
 |---|---|---|---|
-| PC device list `.drvlist` | One PC's devices and current drivers | about 12 KB per PC | **Ticks ▾ → Add PC list files...** |
-| INF list `.drvsel` | The selected INFs' versions and hardware IDs | about 800 KB for 1,000-odd INFs | **Ticks ▾ → Open INF list file...** |
+| PC device list `.drvlist` | One PC's devices and current drivers | about 12 KB per PC | **Pick for PCs ▾ → From PC list files...** |
+| INF list `.drvsel` | The selected INFs' versions and hardware IDs | about 800 KB for 1,000-odd INFs | **INF lists ▾ → Open INF list ▸ → Choose a file...** |
 
 **Share device lists**: make a pack for a PC without going to it, and without SDIO on that PC.
 
-- The person who needs the pack: in `driverpack_creator.exe`, save with **Lists ▾ → Save this PC's list for sharing...** and send it.
-  For many PCs, pick the lists collected with `drvcollect.exe` in **Lists ▾ → Manage PC lists (merge, delete)...** and click **Save for sharing**; they are saved for sharing in the `shared` folder.
+- The person who needs the pack: in `driverpack_creator.exe`, save with **Pick for PCs ▾ → Save this PC's list for sharing...** and send it.
+  For many PCs, pick the lists collected with `drvcollect.exe` in **Pick for PCs ▾ → Manage PC lists (merge, delete)...** and click **Save for sharing**; they are saved for sharing in the `shared` folder.
 - A list saved for sharing leaves out the PC name, serial numbers, Bluetooth addresses, and names people gave their devices (Bluetooth, phones, printers and so on). The drivers picked are the same.
 - The person who makes the pack: pick with the list as in section 2 or 3, make the pack, and send it back.
 
 **Share INF lists**: a list one person picked from device lists and fine-tuned by hand can be used by others as it is. Another school or a colleague with the same models takes it and makes the same pack from their own SDIO, without picking again.
 
-- The sender: when the selection is done, save it with **Lists ▾ → Export ticks to file...** and send it.
-- The receiver: load SDIO as in section 1, then open it with **Ticks ▾ → Open INF list file...**. Then click **Create pack**.
+- The sender: when the selection is done, save it with **INF lists ▾ → Export to a file...** and send it.
+- The receiver: load SDIO as in section 1, then open it with **INF lists ▾ → Open INF list ▸ → Choose a file...**. Then click **Create pack**.
 - The exported file holds each INF's version and hardware IDs, not source paths, so it works even if the receiver's SDIO release differs.
   The same INF is ticked if it is there; otherwise the newest driver that supports the same hardware IDs (a Windows 11-only driver does not replace one for Windows 10).
   The status line shows "INFs in the list: n, as they are: n, similar: n, not found: n", and the log lists the replaced INFs.
-- If a list you got is big, keep only what you need with **Ticks ▾ → Keep only what this PC needs** or **Keep only what PC lists need...**.
-- Combine lists from several people into one with **Lists ▾ → Merge several INF lists...**, or add them to the ticks one by one with **Ticks ▾ → Add INF list file...**.
+- If a list you got is big, keep only what you need with **Pick for PCs ▾ → Keep only what this PC needs** or **Keep only what PC lists need...**.
+- Combine lists from several people into one with **INF lists ▾ → Merge several INF lists...**, or add them to the ticks one by one with **INF lists ▾ → Add INF list ▸ → Choose a file...**.
 - PackLoom 0.9.0 or later can open them (programs from before 2026-12-20 can't).
 
 See [user manual section 7](manual.en.md#7-saving-driver-lists-drvsel) for details.
@@ -144,25 +143,21 @@ Packs are made 4 at a time, biggest first.
 
 ## 6. After an SDIO update: rebuild your packs
 
-An SDIO update brings new driver versions. Check each of your packs for them in **My packs** and rebuild.
+An SDIO update brings new driver versions. Open a pack you made before, compare it with the new versions, and make it again.
 This works because a pack made with PackLoom carries a record (`drvpack.txt`) of which drivers it took and from where.
 
 1. Run SDIO and update its driver packs.
-2. In the driver pack window, open **Tools ▾ → My packs...**.
-3. Use the **Folder** button to pick the folder with your packs. Packs with a record show as cards on the left.
-4. Click **Check all** at the top left. Every pack is compared with **Compare with** on the right (default: the source the pack was made from).
+2. In the driver pack window, read the updated SDIO with **Source ▾ → Read again**.
+3. Click **Open a made pack...** in the top bar and choose the pack. For split packs, choosing one opens the whole set.
+4. In the **In the pack** table, check the version **In the pack** against the **New version**.
+   - A driver **Not in source** is left out of the new pack.
+   - A pack made with PC lists is picked again with the same PC lists. To add drivers, add PC lists with **Pick for PCs ▾**.
+   - For split packs, the **Packs to make** view shows which packs will be made and which skipped.
 
-![My packs after Check all](docs/guide/en-05-mypacks.png)
+![A split set opened in the Packs to make view](docs/guide/en-05-made.png)
 
-- A pack with newer drivers gets **New: n** on its card. Click a pack to see **New version / Same / Not in source** for each INF in the middle.
-- A new version must support the same hardware IDs on the same Windows. A Windows 11-only driver does not replace one for Windows 10.
-- An INF **Not in source** is left out when the pack is rebuilt.
-
-5. Click **Rebuild all with new versions** in the bottom bar to rebuild every pack with newer drivers at once.
-   To rebuild one pack, choose it and click **Rebuild**. Then check the selection in the driver pack window and click **Create pack**.
-   - A pack made with PC lists is picked again from the new source with the same PC lists.
-   - Split packs are picked again as a set, and only the packs whose contents changed are made again.
-   - A result box appears at the end, and you are asked whether to delete old packs not made this time (for example ones SDIO renamed).
+5. Click **Create pack** and save under the original name.
+   You are asked at the end whether to delete old packs not made this time (for example ones SDIO renamed).
 
 ## 7. Faster: the SDIO base
 
@@ -180,7 +175,7 @@ After an SDIO update, open this window again and click **Update**. Only new and 
 When the WIM matches the SDIO folder, it says "Up to date" as above, and **Update** can't be clicked.
 Turn on **Also remove packs that the SDIO folder no longer has** to take old packs that SDIO deleted out of the WIM as well.
 
-In My packs, set **Compare with** to this WIM too, so checking and rebuilding are faster.
+Use this WIM as the source when you open a made pack too, so making it again is faster.
 
 ## More
 

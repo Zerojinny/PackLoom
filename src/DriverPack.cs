@@ -583,11 +583,10 @@ namespace DrvInstaller
         {
             CheckPackFormat(outFile);
             var infs = infList.ToList();
-            // A level other than the default (.7z 7, SDIO's; .wim 2, LZX) goes in the record, so making the same pack at
-            // another level isn't skipped.
             string packExt = Path.GetExtension(outFile).ToLowerInvariant();
-            string levelLine = level >= 0 && (packExt == ".7z" ? level != 7 : packExt == ".wim" && level != 2) ? "level=" + level + Environment.NewLine : "";
-            if (SameAsMade(outFile, ManifestText(source, infs, info, pcs, null, split, set) + levelLine, infs, pcs))
+            Func<string> recordNow = () => RecordOf(source, infs, info, pcs, split, set, packExt, level);
+            Func<string> oldRecord = () => { try { return File.Exists(outFile) ? ManifestTextOf(outFile) : null; } catch (Exception) { return null; } };   // unreadable: make it again
+            if (SameAsMade(oldRecord, recordNow(), infs, pcs))
             {
                 log(Lang.T("바뀌지 않아 건너뜀"));
                 return false;
@@ -638,7 +637,7 @@ namespace DrvInstaller
                 string full = Path.GetFullPath(outFile), part = Path.Combine(Path.GetDirectoryName(full), Path.GetFileNameWithoutExtension(full) + ".building" + Path.GetExtension(full));
                 try
                 {
-                    string record = ManifestText(source, infs, info, pcs, null, split, set) + levelLine;
+                    string record = recordNow();
                     if (packExt == ".wim") WriteManifestFiles(stage, record, pcs);   // a WIM gets it with the drivers: no second write
                     PackFolder(stage, part, say, threads, level);
                     if (packExt != ".wim") AddManifest(part, record, pcs, say);

@@ -400,6 +400,13 @@ namespace DrvInstaller
 
         public override Size GetPreferredSize(Size proposed)
         {
+            var size = FullSize();
+            return MaximumSize.Width > 0 && size.Width > MaximumSize.Width ? new Size(MaximumSize.Width, size.Height) : size;   // the text then ends in "..."
+        }
+
+        // The size that shows the whole text, whatever MaximumSize is.
+        public Size FullSize()
+        {
             float k = Wb.K(this);
             int h = (int)(Px * k);
             if (Kind == Look.Icon) return new Size(h, h);

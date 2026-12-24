@@ -13,7 +13,7 @@ However, **disk drivers are never picked automatically.** Disks run on Windows' 
 | File | Use | Administrator rights |
 |---|---|---|
 | `drvsetup.exe` | A small install-only window. Take only this to the PC you install on. | Asked for at start |
-| `driverpack_creator.exe` | The full window: create driver packs (first window), install (**Install drivers** button), indexes, device list management | Only for installing |
+| `driverpack_creator.exe` | The full window: create driver packs (first window), install (**Install** button), indexes, device list management | Only for installing |
 | `drvcollect.exe` | Collects each PC's device list and uploads it to FTP or a shared folder | Not needed |
 | `drvsetupxp.exe` | A C++ installer for Windows XP and 7. Install only (chapter 11) | Asked for at start (Vista and later) |
 
@@ -77,8 +77,9 @@ and the **Source ▾** (Folder... / Pack file...) and **Extract to ▾** (Choose
 Click **Log ▸** at the bottom to open the log. The checkbox in the list header checks or clears every device shown (except disks).
 Devices appear under device classes (bold rows) as in Device Manager. A class row's checkbox checks or clears every device in that class that has a driver to install (no class rows when one class is chosen on the left).
 The sun/moon button switches between light and dark mode (drvsetup.exe has it too).
-The **Tools ▾** menu (My packs, merge driver packs or folders, indexes) is at the top right of the Create driver pack window.
-Saving this PC's device list and managing PC lists are in the **Lists ▾** menu of the same window.
+Choosing a source finds its drivers right away. When the window opens, it finds them by itself if the driver pack window has read that source before; for a new source click **Find drivers**.
+The **Open a made pack...** button and the **Tools ▾** menu (merge driver packs or folders, indexes) are at the top right of the Create driver pack window.
+Saving this PC's device list and managing PC lists are in the **Pick for PCs ▾** menu of the same window.
 Without administrator rights only finding drivers works; click **Restart as administrator** to install (the whole driverpack_creator.exe restarts as administrator and opens the install window right away).
 
 > An administrator window does not accept files dragged from a normal Explorer (a Windows limit).
@@ -162,11 +163,12 @@ The result is `<computer name>.drvlist`, overwritten on each run. No administrat
 **② Pick drivers**: open driverpack_creator.exe (its first window is Create driver pack).
 
 1. In **Source ▾**, choose the big source (e.g. SDIO's `drivers` folder).
-   Opening the window does not read the packs. **Load** reads the whole source and saves that list,
-   and at the next start, if the source is the same (the names and sizes of the packs, INFs and catalog files are unchanged), the saved list opens right away.
-   If the source changed, nothing is read and the log tells you to click **Load**.
-2. Choose the collected lists with **Ticks ▾ → Add PC list folder... / Add PC list files...**. Drivers are checked to fit each PC's Windows version.
-3. In **Pick ▾**, choose how to pick.
+   This reads the whole source and saves that list. Opening the window does not read the packs:
+   at the next start, if the source is the same (the names and sizes of the packs, INFs and catalog files are unchanged), the saved list opens right away.
+   If the source changed, nothing is read and the middle shows a **Read last source again** button. To read an open source again, click **Source ▾ → Read again**.
+2. Choose the collected lists with **Pick for PCs ▾ → From a PC list folder... / From PC list files...**. Drivers are checked to fit each PC's Windows version.
+   For the PC you are using, click **For this PC**; no list has to be saved.
+3. Under **How to pick** in the same menu, choose how to pick. Changing it later picks again at once for the same PCs; ticks and candidates you changed by hand stay.
    - Best one per device: the best by the same rules as installing (default)
    - Installed version: the version installed on that PC if the source has it, else the best
    - All matches: every INF that fits (several versions)
@@ -182,9 +184,9 @@ The result is `<computer name>.drvlist`, overwritten on each run. No administrat
   The same format menu also sets the compression level: `.7z` faster / **high compression** (default, the same settings as SDIO's packs with 512 MB blocks),
   `.wim` not compressed / XPRESS / **LZX** (default) / LZMS.
 `.7z` compresses the way SDIO does and is the smallest. `.zip` is fast but can be several times bigger.
-While it works, a small progress window at the bottom right shows the packs made, the ones being made, the time taken and an estimate of the time left. The time left is worked out from the unpacked size and appears once the first pack is made. Closing the progress window does not stop the job. **Rebuild all with new versions**, merging packs or folders, building indexes, a first **Load** of a source and comparing with the source and **+ Create record** in My packs show the same window. It does not appear for a job that ends within a second. A merge shows progress and the time left only in step 1 (unpacking); in step 2 (compressing) the bar just moves.
+While it works, a small progress window at the bottom right shows the packs made, the ones being made, the time taken and an estimate of the time left. The time left is worked out from the unpacked size and appears once the first pack is made. Closing the progress window does not stop the job. Merging packs or folders, building indexes, a first reading of a source and opening a made pack show the same window. It does not appear for a job that ends within a second. A merge shows progress and the time left only in step 1 (unpacking); in step 2 (compressing) the bar just moves.
 
-- **Merging lists**: with many device lists, merge them with **Merge and save** in **Lists ▾ → Manage PC lists (merge, delete)...**. Lists of the same model and the same Windows are merged into one file in the `merged` folder.
+- **Merging lists**: with many device lists, merge them with **Merge and save** in **Pick for PCs ▾ → Manage PC lists (merge, delete)...**. Lists of the same model and the same Windows are merged into one file in the `merged` folder.
 - **Merging packs**: in **Tools ▾ → Merge driver packs...**, choose two or more packs and the file to save.
   They are merged by driver folder (a folder with an INF): folders with the same content go in once, and when the path is the same but the content differs, both are kept as `<folder>~2`.
   **Tools ▾ → Merge driver folders...** makes one pack the same way from several driver folders (select with Ctrl or Shift+click).
@@ -193,81 +195,62 @@ While it works, a small progress window at the bottom right shows the packs made
 - **Picking by filter**: even without device lists, you can filter by OS, architecture, device class and provider in the **All INFs** view and check drivers.
   **Ctrl+Shift+click** checks a range at once.
 
-### My packs: rebuilding a pack with new versions
+### Continuing from a made pack: updating it or adding drivers
 
 Every `.7z`/`.zip`/`.wim` pack made in this window carries a `drvpack.txt` (date made, source, and for each INF its source path, version and device).
-It has no effect on installing or on other programs.
+It has no effect on installing or on other programs. With this record, a pack made before can be opened again and changed.
 
-The window looks like the driver pack window: a top bar (folder, refresh, search, **+ Create record**, theme), your pack cards on the left,
-the pack's INF table in the middle, the chosen pack and source on the right, and a bottom bar (comparison result, log, **Rebuild**).
+1. Read the source to compare with (a new SDIO folder, for example), then choose the pack with **Open a made pack...** in the top bar.
+   With no source read, the source the pack was made from is read, or the last source if that is gone. If you change the source later, the pack is compared again with the new one.
+2. **Continuing pack** appears below the top bar, and the pack's drivers are ticked in the source now open.
+   The **In the pack** view shows the version **In the pack** beside the **New version**. The buttons above the table filter by state.
+   - **New version**: the source has a newer driver, which replaces it. For INFs picked by hand, only drivers for the same hardware IDs on the same architecture and Windows are taken.
+   - **Added**: a driver for a device the pack had none for.
+   - **Same**: the same version. Even when SDIO renames a pack in a new release, it is found by hardware ID.
+   - **Older version**: the source has only an older version than the pack.
+   - **Partly missing** / **Not in source**: the source lacks some or all of the devices the INF served. They are left out of the new pack.
+   - **None**: neither the pack nor the source has a driver for the device.
+3. To add drivers, add PC lists with **Pick for PCs ▾**, tick them under **All INFs**, or use **INF lists ▾ → Add INF list**.
+4. **Create pack** offers to save under the original name. The pack is swapped in only when finished, so if making it fails, the original pack stays.
 
-1. In **Tools ▾ → My packs...**, choose the folder holding your packs with the **Folder** button; packs with a record appear as cards, in order of the date made
-   (name, size, time made, INF count, "New: n" for checked packs). **Search** (Ctrl+F) filters packs and the table by pack name and by the devices and INFs inside.
-2. Choose a pack, check **Compare with** on the right (default: the source the pack was made from; its button switches to a folder, a pack file, or Use its own source), and click **Check for new versions**.
-   Each INF gets a colored status, and the number cards on the right and the bottom bar show counts. Filter with **All / New version / Same / Not in source** above the table.
-   Hover a row for the details (split into several INFs, number of missing IDs) and the source INFs that rebuilding would use.
-   Results stay per pack, so they are still there when you come back from another pack (Refresh clears them).
-   **Check all** above the pack list compares every pack in the list with the one source now in **Compare with**. Packs with newer versions get "New: n" on their card,
-   and the bottom bar shows how many packs were checked and how many have newer versions.
-   Then **Rebuild all with new versions** in the bottom bar rebuilds every pack with newer versions, one after another, without the driver pack window. If part of the source (a pack, folder or INF) cannot be read, the packs made from it are not rebuilt and count as failed; the existing packs are kept.
-   It asks once with the list of packs to rebuild, picks for each pack as **Rebuild** in step 3 does (a split pack with its whole set),
-   and uses the compression level chosen in the driver pack window's format menu. A box shows the result at the end, and old packs not made this time are offered for deletion.
-   - **New version** (blue): the source has a newer driver that supports the same hardware IDs on the same architecture.
-     Only drivers that also run on the Windows the old one ran on are picked (the model section's minimum Windows version, the catalog signature OS).
-     If the IDs are split across several INFs, all of those INFs are used.
-   - **Same**: the source has the same version. Even when a pack is renamed in a new release, as SDIO does, it is found by hardware ID (**Same (source path changed)**).
-   - **Not in source** (orange; **Partly missing** if only some IDs are missing): the source has no driver for those IDs, or only older ones. Rebuilding leaves it out.
-3. **Rebuild** makes the driver pack window read that source and check the new-version and same-version INFs.
-   After reviewing the checks, clicking **Create** offers to save under the original pack name. The pack is swapped in only when finished, so if making it fails, the original pack stays.
-   A pack whose record would be the same (made from the same versioned SDIO packs with the same INFs) is skipped and left as it is, even if the source has moved to another folder or drive.
+Click **Close** to stop. The ticks stay.
 
-**Packs picked with PC lists**: if PC device lists were in use when the pack was made, those lists (`drvpack.pcs\pcN.drvlist`) and the pick mode go into the pack too.
-"PC lists: n · mode" appears under the chosen pack. When rebuilding, those INFs are picked again from the new source with the PC lists
-(the same mode) instead of the new-version results, and only INFs you checked by hand follow the new-version results. Candidates you switched by hand in the PC devices view go back to the default rules when picked again.
+**Packs picked with PC lists**: the PC device lists used and the pick mode are in the pack too, so opening it picks again from the source with the same lists.
+Candidates you switched by hand go back to the default rules when picked again.
 
-**Split packs** (the `<name>_<key>` packs made in the driver pack window with the format set to "Split by device class/Split by source pack"): handled as one set.
-**Rebuild** on any of them shows the whole set and asks to confirm, picks again with the PC lists at once (INFs picked by hand follow each pack's
-new-version results), and sets up the driver pack window with the same split mode and name. Rebuilding one pack alone would let the PC lists pick drivers that belong in other packs too.
-After making them, it asks whether to delete old packs that were not rebuilt this time (such as those whose source pack was renamed in a new release).
-Newly made packs record the split mode; packs made earlier are recognized as a set when the file name and the INFs' source packs (or device classes) match.
+**Split packs** (the `<name>_<key>` packs): opening one opens the whole set in the same folder. Making one pack alone would let the PC lists pick drivers that belong in other packs too.
+The **Packs to make** view shows what happens to each pack before you start.
+- **Create**: its contents changed, so it is made again.
+- **Skipped**: its contents are the same, so it stays as it is. Only packs picked by hand from SDIO's own packs (`DP_name_number`) are skipped. Packs picked with PC lists are always made again.
+- **Dropped**: an old pack not made this time (one SDIO renamed, for example). You are asked at the end whether to delete it.
 
-**Packs without a record** (made before records existed, etc.): choose `.7z`/`.zip` packs (several at once) with **+ Create record** in the top bar to build a record from the INFs inside and add it.
-It asks for the source (the 'Compare with' source on the right, or the last source if empty) and looks up each INF's original path in it. You can also make it without a source.
-INFs not found keep their path in the pack; the new-version check finds drivers by hardware ID, so it still works. The date made is the pack file's modified time.
-Which PC lists were used cannot be known and is not stored, so rebuilding treats every INF as checked by hand.
-Packs that already have a record, `.wim` packs and source packs inside the source folder get no record.
+**Size**: INFs picked by hand are replaced by the newest INF for each hardware ID, so when one INF becomes several, the pack can grow.
+**Untick all and pick for PCs ▾**, on the right of the **Packs to make** view, picks afresh only the drivers the PC devices need.
 
-**Add drivers ▾**: a menu in the bottom bar. It opens the driver pack window with the chosen pack's INFs (a split pack: its whole set) ticked at their versions.
-It needs no new-version check. Press **Create pack** to make it again under the same name.
-- **Pick in the driver pack window**: add PC lists or tick more INFs in the window.
-- **Add PC list files...**: opens it with the drivers picked for the chosen `.drvlist` files (several allowed) added. These PC lists go into the pack's record too, so the next **Rebuild** picks for them again.
-- **Add INF list file...**: opens it with the chosen `.drvsel`'s INFs added. When rebuilt, they follow the new-version check like INFs ticked by hand.
-  If the list comes from another source, its own source is not read; the same or similar drivers in this source are added.
-The source is the 'Compare with' source on the right. Only INFs whose recorded path is not in that source (a new SDIO release, etc.) are looked up as the new-version check does and replaced; the log lists them.
-Those not found are left out, and the bottom bar shows how many with a red dot. INFs picked by PC lists are picked again with those PC lists, as **Rebuild** does.
+**Packs without a record** open as if all their INFs were picked by hand. Making the pack again adds a record. Original packs inside the source folder are not opened.
 
-The folder last opened is remembered as `MyPackFolder` in the ini.
+The folder a pack was last opened from or made in is remembered as `MyPackFolder` in the ini.
 
 ## 7. Saving driver lists (.drvsel)
 
 You can keep the INFs checked in the driver pack window as a list and check them again later.
-**Ticks ▾** in the top bar holds what changes the ticks (Add / Replace (clears the ticks) / Narrow), and **Lists ▾** holds saving and sharing files. **Lists ▾** never changes the ticks.
+**INF lists ▾** in the top bar holds everything that loads and saves the ticks. What concerns PCs and PC lists is in **Pick for PCs ▾**.
 
-- **Lists ▾ → Save ticks as an INF list...**: saves under a name to `selections\<name>.drvsel`. It appears in **Ticks ▾** under **Open saved INF list / Add saved INF list ▸**.
-- **Lists ▾ → Export ticks to file... / Ticks ▾ → Open INF list file...**: exchange lists with another PC or another person.
-- **Ticks ▾ → Replace: Open saved INF list ▸ / Open INF list file...**: clears the ticks and ticks the list's INFs.
-- **Ticks ▾ → Add: Add saved INF list ▸ / Add INF list file...**: keeps the ticks and ticks the list's INFs as well; the count newly ticked is shown. A list from another source is matched to this source without asking.
+- **INF lists ▾ → Save as an INF list...**: saves under a name to `selections\<name>.drvsel`. It appears in the same menu under **Open INF list ▸** and **Add INF list ▸**.
+- **INF lists ▾ → Export to a file... / Open INF list ▸ → Choose a file...**: exchange lists with another PC or another person.
+- **INF lists ▾ → Open INF list (replaces the ticks) ▸**: clears the ticks and ticks the list's INFs.
+- **INF lists ▾ → Add INF list ▸**: keeps the ticks and ticks the list's INFs as well; the count newly ticked is shown. A list from another source is matched to this source without asking.
   The exported file holds each INF's version and hardware IDs, so similar drivers can be found even if the receiver's source differs. Source paths are not included.
   Versions of the program from before 2026-12-20 cannot open it.
 - **INFs missing from the current source** are replaced with the newest driver that supports the same hardware IDs. A Windows 11-only driver does not replace one for Windows 10. One for a later Windows 10 build (for example 1809 and up instead of 1709) does.
   If there are only older versions, the older one is checked and the count is reported. The status line shows "unchanged, similar, not found" counts, and the log shows the replaced INFs.
-- **Lists ▾ → Merge several INF lists...** (the ticks stay as they are): choose several `.drvsel` files to merge them into one without duplicates under a new name.
+- **INF lists ▾ → Merge several INF lists...** (the ticks stay as they are): choose several `.drvsel` files to merge them into one without duplicates under a new name.
   It warns when the lists come from different sources. INF paths are relative to the source, so they only fit when the packs are the same.
   A source with the same content at a different path (a folder copied to another drive or USB, etc.) counts as the same source and gives no warning.
   Folders are the same source when the relative paths and sizes of the packs, INFs and catalog files in them are the same; pack files, when their names and sizes are the same.
   Both paths must exist on this PC to compare them.
-- **Ticks ▾ → Narrow: Keep only what this PC needs**: keeps only the checked INFs that fit this PC's devices and unchecks the rest. Use it to take just your PC's drivers from a big list you received.
-  **Keep only what PC lists need...** does the same with saved PC device lists (`.drvlist`). It follows the pick mode in the top bar (best one, etc.).
+- **Pick for PCs ▾ → Keep only what this PC needs**: keeps only the checked INFs that fit this PC's devices and unchecks the rest. Use it to take just your PC's drivers from a big list you received.
+  **Keep only what PC lists need...** does the same with saved PC device lists (`.drvlist`). It follows **How to pick** in the same menu (best one, etc.).
   Drivers whose (catalog) signature does not fit that PC's Windows are not kept. The count left out is on the status line and the file names in the log.
   To use one anyway, choose that device in the **PC devices** view and click that INF among the candidates on the right.
   Devices that run well on a driver that comes with Windows are not included. Devices with no matching INF appear in the **PC devices** view.
@@ -276,9 +259,9 @@ You can keep the INFs checked in the driver pack window as a list and check them
   Even if an SDIO update changed some packs, it does not ask when the source the list was made from lacks those packs too. INFs not found are in the log.
   A saved list holds only paths, so if the source it was made from is not on this PC, it looks for the same path whose pack name differs only by date.
   A one-folder difference (e.g. the list was made from `F:\SDIO\drivers`, the current source is `F:\SDIO`) also counts as the same source.
-  My packs' new-version check works the same way, so comparing with the folder above or below the one the pack was made from still shows **Same**.
+  Opening a made pack works the same way, so comparing with the folder above or below the one the pack was made from still shows **Same**.
 
-**To give a PC device list (`.drvlist`) to someone else**, use **Save this PC's list for sharing...** in **Lists ▾**. For a list already saved, choose it in **Manage PC lists**
+**To give a PC device list (`.drvlist`) to someone else**, use **Save this PC's list for sharing...** in **Pick for PCs ▾**. For a list already saved, choose it in **Manage PC lists**
 and click **Save for sharing** to save it under a new name in the `shared` folder. The PC name, serial numbers, Bluetooth addresses and device names you gave (Bluetooth, phones, printers, etc.) are removed, and the drivers picked are the same.
 
 ## 8. Indexes for speed
@@ -291,7 +274,7 @@ Big packs take time to read. With an index, the list is read without opening the
 - **Unpacked SDIO pack folders** (`DP_..._26111`) are also treated as one pack each and get an index per folder. When the names and sizes right under the folder change, they are read again.
   If you changed only something deeper, delete that folder's `.drvidx` and load again. Zips that drivers carry inside these folders are not treated as packs.
 - A pack without an index is saved automatically to `%LOCALAPPDATA%\drvinst\indexes` once read, and is faster from then on.
-- A source read with **Load** in the driver pack window leaves a `source_<hash>.txt` (a hash of the source files' names and sizes) in the same folder,
+- A source read in the driver pack window leaves a `source_<hash>.txt` (a hash of the source files' names and sizes) in the same folder,
   and at the next start, if the source is unchanged, the list opens from these indexes.
 
 ### SDIO base: one WIM with the packs extracted
@@ -336,7 +319,7 @@ driverpack_creator.exe uses only its own `driverpack_creator.ini` (same keys). S
 | `SdioIndexFolder` | folder | The location when `SdioIndex=Folder` |
 | `SdioFolder`, `BaseWim` | folder, file | The SDIO folder and WIM file of the SDIO base window (driverpack_creator.exe) |
 | `LastListFolder` | folder | The folder the device list window opens in |
-| `MyPackFolder` | folder | The folder the My packs window opens |
+| `MyPackFolder` | folder | The folder where opening and saving made packs starts |
 
 - Paths may be **relative**. They are resolved from the folder holding the ini, so they point to the same place when run from Task Scheduler or remote deployment.
   Relative paths stay relative when the GUI saves the ini again (so it works even when the drive letter changes, as with USB).
@@ -430,6 +413,16 @@ vs_BuildTools.exe --add Microsoft.VisualStudio.Component.VC.v141.x86.x64 --add M
 If the build prints `Toolset: v141_xp ...`, it is for XP. If it prints `WARNING: XP toolset not installed`, the exe runs only on Windows 7 and later.
 
 ## 12. What's new
+
+### 2026-12-24
+
+- The driver pack window's menus are now **Pick for PCs ▾** (PCs and PC lists) and **INF lists ▾** (the ticks as lists). **Ticks ▾** and **Lists ▾** are gone.
+- **Pick for PCs ▾ → For this PC** picks right away without saving a list first (chapter 6).
+- Changing how to pick picks again at once for the PCs already picked for. Ticks you changed by hand stay (chapter 6).
+- **Load** became **Source ▾ → Read again**, and until a source is read the middle shows buttons to choose one.
+- The **My packs** window is gone. Instead, **Open a made pack...** continues a pack in the driver pack window. It shows the version in the pack beside the new one, and for a split set which packs will be made or skipped (chapter 6).
+  Checking and rebuilding many packs at once and **+ Create record** are gone too. Packs without a record can be opened as they are.
+- The install window finds drivers by itself when it opens if the driver pack window has read that source before (chapter 4).
 
 ### 2026-12-20
 

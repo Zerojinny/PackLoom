@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 namespace DrvInstaller
 {
     // A pack made here keeps a record at its root (drvpack.txt): when, from which source, and each INF
-    // with where it came from. My packs are listed from it and checked against a newer source.
+    // with where it came from. 만든 팩 열기 reads it to compare the pack with a newer source.
     public sealed class PackManifest
     {
         public string File;              // the pack
@@ -20,6 +20,7 @@ namespace DrvInstaller
         public int PcLists;              // device lists it was picked with, kept in the pack (drvpack.pcs\)
         public PickMode PickMode;
         public int Split;                // made as one of a set split by class (1) or source pack (2), as the pack window's split choices
+        public string Text;              // the record as it is in the pack; null when it has none
         public string Set = "";          // the set's name: "drivers" of drivers_DP_LAN_26111.7z
     }
 
@@ -60,7 +61,7 @@ namespace DrvInstaller
         public const string ManifestName = "drvpack.txt", PcListsDir = "drvpack.pcs";
         const string ManifestHeader = "# drvinst my pack 1";
 
-        // The folder "내 팩 관리" lists (setting "MyPackFolder").
+        // Where 만든 팩 열기 and saving a pack start (setting "MyPackFolder").
         public static string MyPackFolder = "";
 
         public static void RememberMyPackFolder(string dir)
@@ -138,48 +139,13 @@ namespace DrvInstaller
             return files;
         }
 
-        // A record for a pack made without one (before records, or elsewhere), from the INFs in it, dated by the file.
-        // With a source, each INF's source path is found by where a build would put it (PackPathOf); else, or
-        // not found, it is left as its pack path: the update check follows hardware IDs, not paths.
-        // Its PC lists are not known, so a rebuild takes all its INFs as ticked by hand. Returns the INF count.
-        public static int AddRecord(string pack, string source, Action<string> say)
+        // A pack made without a record (before records, or elsewhere) as if all its INFs were ticked by hand. Their source
+        // paths are not known: CheckPack follows hardware IDs, not paths.
+        public static PackManifest ManifestOf(string pack, IEnumerable<InfRecord> records)
         {
-            string ext = Path.GetExtension(pack).ToLowerInvariant();
-            if (ext != ".7z" && ext != ".zip") throw new NotSupportedException(Lang.T(".7z나 .zip 팩에만 기록을 넣을 수 있습니다"));
-            if (ReadManifest(pack) != null) throw new InvalidOperationException(Lang.T("이미 기록이 있습니다"));
-            if (!string.IsNullOrEmpty(source) && Directory.Exists(source)
-                && Path.GetFullPath(pack).StartsWith(Path.GetFullPath(source).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException(Lang.T("소스 안의 팩입니다 (원본 팩은 바꾸지 않습니다)"));
-            string how;
-            var recs = PackRecords(pack, true, out how).Where(r => !r.Path.StartsWith(PcListsDir + "/", StringComparison.OrdinalIgnoreCase))
-                                                       .OrderBy(r => r.Path, StringComparer.OrdinalIgnoreCase).ToList();
-            if (recs.Count == 0) throw new InvalidOperationException(Lang.T("팩에 INF가 없습니다"));
-            var bySource = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // pack path -> source path
-            if (!string.IsNullOrEmpty(source))
-            {
-                var errors = new List<string>();
-                foreach (var s in ListRecords(source, errors)) bySource[PackPathOf(s.Path)] = s.Path;
-                foreach (var e in errors) say(Lang.T("소스를 읽지 못함: ") + e);
-            }
-            var paths = new List<string>();
-            var info = new Dictionary<string, InfSummary>(StringComparer.OrdinalIgnoreCase);
-            foreach (var r in recs)
-            {
-                string p;
-                if (!bySource.TryGetValue(r.Path, out p)) p = r.Path;
-                paths.Add(p);
-                info[p] = Summarize(r);
-            }
-            int found = recs.Count(r => bySource.ContainsKey(r.Path));
-            if (!string.IsNullOrEmpty(source))
-                say(string.Format(Lang.T("{0}: INF {1}개 중 {2}개를 소스에서 찾음{3}"), Path.GetFileName(pack), recs.Count, found,
-                                  found < recs.Count ? Lang.T(" (나머지는 새 버전 확인 때 하드웨어 ID로 찾습니다)") : ""));
-            var fi = new FileInfo(pack);
-            AddManifest(pack, ManifestText(found > 0 ? source : "", paths, info, null, fi.LastWriteTime), null, say);
-            // The drivers did not change: keep the pack's index cache good for the new file.
-            if (IndexCacheDir.Length > 0)
-                try { SaveIndex(CacheIndexFile(pack), new FileInfo(pack), recs); } catch (Exception) { }
-            return recs.Count;
+            var m = new PackManifest { File = pack, Created = File.GetLastWriteTime(pack) };
+            foreach (var r in records.OrderBy(r => r.Path, StringComparer.OrdinalIgnoreCase)) m.Infs.Add(new PackEntry { SourcePath = r.Path, PackPath = r.Path });
+            return m;
         }
 
         // The PC lists a pack keeps, extracted to files in the run's temp folder (none: empty).
@@ -202,17 +168,32 @@ namespace DrvInstaller
             return text == null ? null : ParseManifest(pack, text);
         }
 
+        // The record BuildDriverPack writes. A level other than the default (.7z 7, SDIO's; .wim 2, LZX) goes in it, so
+        // making the same pack at another level isn't skipped.
+        static string RecordOf(string source, IEnumerable<string> infs, IDictionary<string, InfSummary> info, PackPcs pcs, int split, string set, string ext, int level)
+        {
+            ext = ext.ToLowerInvariant();
+            return ManifestText(source, infs, info, pcs, null, split, set)
+                 + (level >= 0 && (ext == ".7z" ? level != 7 : ext == ".wim" && level != 2) ? "level=" + level + Environment.NewLine : "");
+        }
+
         // A pack already made from the same versioned SDIO packs (DP_..._26111: one version never changes) with the same
         // record but its date holds the same drivers, so it isn't compressed again. Loose INFs or PC lists (their content
-        // isn't in the record) are always made again. The source path is not compared: a moved SDIO holds the same packs.
-        static bool SameAsMade(string outFile, string text, IEnumerable<string> infs, PackPcs pcs)
+        // isn't in the record) are always made again. The source path is not compared: a moved SDIO holds the same packs. Nor are the
+        // class and device names: they are in the language the pack was made in.
+        static bool SameAsMade(Func<string> old, string text, IEnumerable<string> infs, PackPcs pcs)
         {
-            if (pcs != null || !File.Exists(outFile)
-                || !infs.All(p => PackFolderName.IsMatch(SourcePackName(p) ?? p.Split('/')[0]))) return false;
-            Func<string, string> body = t => Regex.Replace(t.Replace("\r\n", "\n"), "^(created|source)=.*\n", "", RegexOptions.Multiline);
-            string old;
-            try { old = ManifestTextOf(outFile); } catch (Exception) { return false; }   // unreadable: make it again
-            return old != null && body(old) == body(text);
+            if (pcs != null || !infs.All(p => PackFolderName.IsMatch(SourcePackName(p) ?? p.Split('/')[0]))) return false;
+            Func<string, string> body = t => Regex.Replace(Regex.Replace(t.Replace("\r\n", "\n"), "^(created|source)=.*\n", "", RegexOptions.Multiline),
+                                                           "^(inf=[^\t\n]*\t[^\t\n]*\t[^\t\n]*)\t[^\t\n]*\t[^\t\n]*", "$1", RegexOptions.Multiline);
+            string was = old();
+            return was != null && body(was) == body(text);
+        }
+
+        // Whether BuildDriverPack would leave this pack as it is, from its record already read (the pack window's 만들 팩).
+        public static bool WouldSkip(PackManifest old, string source, List<string> infs, IDictionary<string, InfSummary> info, PackPcs pcs, int split, string set, int level)
+        {
+            return SameAsMade(() => old.Text, RecordOf(source, infs, info, pcs, split, set, Path.GetExtension(old.File), level), infs, pcs);
         }
 
         static string ManifestTextOf(string pack)
@@ -244,7 +225,7 @@ namespace DrvInstaller
         {
             var lines = text.Replace("\r\n", "\n").Split('\n');
             if (lines.Length == 0 || lines[0].Trim() != ManifestHeader) return null;
-            var m = new PackManifest { File = pack };
+            var m = new PackManifest { File = pack, Text = text };
             foreach (var line in lines.Skip(1))
             {
                 int eq = line.IndexOf('=');
@@ -302,11 +283,12 @@ namespace DrvInstaller
             }
         }
 
-        // The packs made with m as one split set (same folder, set name, split, source, file type); m alone if not split.
+        // The packs made with m as one split set (same folder, set name, split, file type), newest first; m alone if not split.
+        // Not by source: a pack skipped as unchanged keeps the path the source had before it moved.
         public static List<PackManifest> SetOf(PackManifest m, IEnumerable<PackManifest> all)
         {
             if (m.Split == 0) return new List<PackManifest> { m };
-            Func<PackManifest, string> key = p => string.Join("|", Path.GetDirectoryName(p.File), p.Set, p.Split, p.Source, Path.GetExtension(p.File)).ToLowerInvariant();
+            Func<PackManifest, string> key = p => string.Join("|", Path.GetDirectoryName(p.File), p.Set, p.Split, Path.GetExtension(p.File)).ToLowerInvariant();
             var set = all.Where(p => key(p) == key(m)).ToList();
             if (!set.Contains(m)) set.Add(m);
             return set;
@@ -511,11 +493,11 @@ namespace DrvInstaller
         // from this source would drop them. Library INFs (no devices) are matched by file name and version.
         // Windows: the models sections' minimum versions (ArchIds), and when both INFs have signed catalogs,
         // the newer one must be signed for every Windows the old one is (CatOs).
-        // known: the source's records, read once when many packs are checked against it.
-        public static List<PackUpdate> CheckPack(PackManifest m, string source, Action<string> log, List<InfRecord> known = null)
+        // known, packRecs: the source's and the pack's records when already read (a split set as one record: all its packs').
+        public static List<PackUpdate> CheckPack(PackManifest m, string source, Action<string> log, IList<InfRecord> known = null, List<InfRecord> packRecs = null)
         {
             string how;
-            var packRecs = PackRecords(m.File, true, out how);   // our index cache: a pack is read once
+            if (packRecs == null) packRecs = PackRecords(m.File, true, out how);
             var inPack = new Dictionary<string, InfRecord>(StringComparer.OrdinalIgnoreCase);
             foreach (var r in packRecs) inPack[r.Path] = r;
             var errors = new List<string>();
@@ -593,7 +575,7 @@ namespace DrvInstaller
             return result;
         }
 
-        // A my-pack's record and its check against the next release of its source.
+        // A pack's record and its check against the next release of its source.
         static string TestMyPack(string root)
         {
             string d = Path.Combine(root, "mypack");
@@ -646,27 +628,16 @@ namespace DrvInstaller
             bool goneFits = down != null && down[0] == "DP_T_1.zip|a/x.inf" && FitsHere(nest, down, inS1);
             File.WriteAllText(Path.Combine(nest, "drivers", "DP_GONE.zip"), "x");
             if (!goneFits || FitsHere(nest, down, inS1) || FitsHere(s1, new[] { "other.zip|g.inf" }, inS1)) return "list with a pack that is gone: " + goneFits;
-            // A pack made without a record gets one: with its source the same as a built one; without, the check still follows IDs.
-            string old1 = Path.Combine(d, "old", "o1.zip"), old2 = Path.Combine(d, "old", "o2.zip");
-            foreach (var o in new[] { old1, old2 })
-                zipOf(o, new[] { "DP_T_1/a/x.inf", inf("01/01/2020,1.0", "%D%=I, PCI\\VEN_1&DEV_1\r\n%D%=I, PCI\\VEN_1&DEV_2\r\n"), "DP_T_1/lib/l.inf", lib });
-            AddRecord(old1, s1, x => { });
-            AddRecord(old2, "", x => { });
-            var r1 = ReadManifest(old1);
-            var r2 = ReadManifest(old2);
-            if (r1 == null || r1.Source != s1 || string.Join(",", r1.Infs.Select(e => e.SourcePath)) != "DP_T_1.zip|a/x.inf,DP_T_1.zip|lib/l.inf" || r1.Infs[0].DriverVer.Length == 0)
-                return "added record: " + (r1 == null ? "none" : r1.Source + " " + string.Join(",", r1.Infs.Select(e => e.SourcePath)));
-            if (show(CheckPack(r1, s2, x => { })) != next) return "added record, next release: " + show(CheckPack(r1, s2, x => { }));
-            if (r2 == null || r2.Source != "" || r2.Infs.Count != 2 || !show(CheckPack(r2, s2, x => { })).StartsWith("새 버전=DP_T_2.zip|a/x.inf,DP_T_2.zip|b/y.inf; 같음"))
-                return "added record without source: " + (r2 == null ? "none" : show(CheckPack(r2, s2, x => { })));
-            try { AddRecord(old1, s1, x => { }); return "record added twice"; } catch (InvalidOperationException) { }
-            string selSource;
-            var sel = LoadSelection(RebuildSelection(s2, check(s2)), out selSource);
-            if (selSource != s2 || string.Join(",", sel) != "DP_T_2.zip|a/x.inf,DP_T_2.zip|b/y.inf,DP_T_2.zip|lib/l.inf") return "rebuild list: " + string.Join(",", sel);
+            // A pack made without a record: the check still follows its IDs.
+            string old1 = Path.Combine(d, "old", "o1.zip");
+            zipOf(old1, new[] { "DP_T_1/a/x.inf", inf("01/01/2020,1.0", "%D%=I, PCI\\VEN_1&DEV_1\r\n%D%=I, PCI\\VEN_1&DEV_2\r\n"), "DP_T_1/lib/l.inf", lib });
+            if (ReadManifest(old1) != null) return "a record out of nothing";
+            var r1 = ManifestOf(old1, ListRecords(old1, null));
+            if (r1.Infs.Count != 2 || !show(CheckPack(r1, s2, x => { })).StartsWith("새 버전=DP_T_2.zip|a/x.inf,DP_T_2.zip|b/y.inf; 같음")) return "pack without a record: " + show(CheckPack(r1, s2, x => { }));
 
             // Shared, then opened on the next release: x.inf's two IDs go to two INFs (not the Windows 11-only one), the library by its
             // name and version. The other way round: the older one, said so. Without the IDs: by the path, pack dates aside.
-            string sharedSel = Path.Combine(d, "shared" + SelectionExt);
+            string selSource, sharedSel = Path.Combine(d, "shared" + SelectionExt);
             var made = ListRecords(s1, null);
             SaveSharedSelection(sharedSel, made);
             var sharedRecs = LoadSelectionRecords(sharedSel, out selSource);
@@ -727,6 +698,14 @@ namespace DrvInstaller
                 BuildDriverPack(s5, new[] { "DP_C_26111.zip|c/z.inf" }, samePack, x => { }),
                 BuildDriverPack(s4, new[] { "DP_C_26111.zip|c/z.inf", "DP_C_26111.zip|c/w.inf" }, samePack, x => { }),
                 BuildDriverPack(s4, new[] { "DP_A.zip|a/x.inf" }, Path.Combine(sets, "whole.zip"), x => { }) };
+            // What the pack window says beforehand is what happens.
+            var sameNow = ReadManifest(samePack);
+            Func<string[], PackPcs, int, bool> skips = (infs, p, level) => WouldSkip(sameNow, s5, infs.ToList(), null, p, 0, null, level);
+            var twoInfs = new[] { "DP_C_26111.zip|c/z.inf", "DP_C_26111.zip|c/w.inf" };
+            if (!skips(twoInfs, null, -1) || skips(new[] { twoInfs[0] }, null, -1) || skips(twoInfs, new PackPcs { Pcs = new List<PcDevices>(), Paths = new HashSet<string>() }, -1)
+                || BuildDriverPack(s5, twoInfs, samePack, x => { })) return "skipping foretold";
+            Func<string, bool> otherWords = ver => WouldSkip(sameNow, s5, twoInfs.ToList(), twoInfs.ToDictionary(p => p, p => new InfSummary { Class = "Network", Device = "Other language", DriverVer = ver }), null, 0, null, -1);
+            if (!otherWords("") || otherWords("01/01/2026,9.9")) return "skipping in another language";
             if (string.Join(",", builtAgain) != "True,False,True,True") return "unchanged packs skipped: " + string.Join(",", builtAgain);
             // A .wim (written by wimlib) carries its record too: read back, skipped when unchanged, made again at another level.
             if (Find7z() != null)
@@ -741,19 +720,6 @@ namespace DrvInstaller
                     return "wim pack record: " + string.Join(",", wimAgain) + (wimRecord == null ? ", none" : ", INFs " + wimRecord.Infs.Count);
             }
             return null;
-        }
-
-        // The source INFs a rebuild takes, as a driver list (.drvsel) in the run's temp folder.
-        public static string RebuildSelection(string source, IEnumerable<PackUpdate> updates)
-        {
-            return RebuildSelection(source, updates.SelectMany(u => u.Paths));
-        }
-
-        public static string RebuildSelection(string source, IEnumerable<string> paths)
-        {
-            string file = Path.Combine(NewTempDir("drvinst_sel_"), "rebuild" + SelectionExt);
-            SaveSelection(file, source, paths.Distinct(StringComparer.OrdinalIgnoreCase));
-            return file;
         }
     }
 }

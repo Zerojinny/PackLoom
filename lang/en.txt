@@ -434,8 +434,6 @@
 >Install
 <이 PC에 드라이버를 설치하는 창을 엽니다.
 >Opens the window that installs drivers on this PC.
-<불러오기
->Load
 <소스의 드라이버를 모두 읽고, 그 목록을 저장해 다음 실행 때 바로 엽니다.
 >Reads all drivers in the source and saves the list, so the next start opens it at once.
 <드라이버 폴더 (안의 .zip/.7z/.wim 포함)
@@ -450,8 +448,6 @@
 >Opening the saved list...
 <INF 목록 읽는 중...
 >Reading INFs...
-<: 저장한 목록이 없거나 그 뒤 소스가 바뀌었습니다. '불러오기'를 누르면 읽습니다.
->: no saved list, or the source changed since. Click 'Load' to read it.
 <목록을 저장하지 못했습니다(다음 실행 때 다시 읽어야 함):
 >Unable to save the list (it must be read again next time):
 <읽지 못한 팩이나 폴더가 있어 목록을 저장하지 않았습니다.
@@ -460,8 +456,6 @@
 >{0}: INFs: {1}{2}
 <{0}: INF {1}개
 >{0}: INFs: {1}
-<(저장한 목록, 다시 읽으려면 '불러오기')
->(saved list; click 'Load' to read it again)
 <목록을 읽지 못했습니다:
 >Unable to read the list:
 <먼저 드라이버 목록을 읽으세요.
@@ -540,14 +534,10 @@
 >All INFs
 <모든 INF ({0:N0})
 >All INFs ({0:N0})
-<보기
->View
 <모두 펼치기
 >Expand all
 <모두 접기
 >Collapse all
-<보이는 것 모두 해제
->Untick all shown
 <전체
 >All
 <버전
@@ -680,12 +670,6 @@
 >Deleted:
 <지우지 못함:
 >Unable to delete:
-<다시 만들기: 체크를 살펴본 뒤 '팩 만들기'를 누르면 {0}로 저장을 권합니다.
->Rebuild: check the selection, then click 'Create pack'. The suggested name is {0}.
-<다시 만들기: 팩 {0}개 한 벌. 체크를 살펴본 뒤 '팩 만들기'를 누르면 {1}_<{2}>로 나눠 만듭니다.
->Rebuild: a set of packs ({0}). Check the selection, then click 'Create pack' to create them as {1}_<{2}>.
-<원본 팩
->source pack
 <폴더의 INF {0}개
 >INFs in folders: {0}
 <{0}: INF {1}개 ({2:0.0}초)
@@ -829,41 +813,18 @@
 <설정 저장: SDIO 색인 위치 =
 >Settings saved: SDIO index location =
 
-# ==== My packs ====
-<내 팩 관리...
->My packs...
-<PackLoom - 내 팩 관리
->PackLoom - My packs
 <폴더
 >Folder
-<내가 만든 드라이버팩이 있는 폴더
->Folder with the driver packs you made
-<고르기...
->Choose...
 <새로 고침
 >Refresh
-<+ 기록 만들기
->+ Create record
-<기록(drvpack.txt)이 없는 팩에 팩 안의 INF로 기록을 만들어 넣습니다.
->Adds a record (drvpack.txt), made from the INFs in the pack, to packs without one.
-<다크/라이트 모드 바꾸기
->Switch between dark and light mode
-<팩, 장치, INF
->Pack, device, INF
-<보기:
->View:
 <새 버전
 >New version
-<새 버전 {0}
->New: {0}
 <같음
 >Same
 <소스에 없음
 >Not in source
 <일부 없음
 >Partly missing
-<같음 · 경로 바뀜
->Same · path changed
 <같음 (소스 경로 바뀜)
 >Same (source path changed)
 <새 버전 (INF {0}개로 나뉨)
@@ -872,172 +833,10 @@
 >, IDs not in the source: {0}
 <팩에서 찾지 못함
 >Not found in the pack
-<지금 버전
->Current version
-<비교할 소스
->Compare with
-<비교할 드라이버 소스 (새 SDIO drivers 폴더 등)
->Driver source to compare with (such as a new SDIO drivers folder)
-<비교할 드라이버 팩
->Driver pack to compare with
-<만든 소스
->Made from
-<만든 소스로
->Use its own source
-<새 버전 확인
->Check for new versions
-<모두 확인
->Check all
-<목록의 모든 팩을 비교할 소스와 비교해 새 버전을 찾습니다.
->Compares every pack in the list with the source to compare with and finds newer versions.
-<소스를 읽는 중... (처음 읽으면 오래 걸릴 수 있습니다)
->Reading the source... (the first read can take a while)
-<모든 팩 {0}개 ↔ {1}
->All {0} packs ↔ {1}
-<소스와 비교하는 중 ({0}/{1}): {2}
->Comparing with the source ({0}/{1}): {2}
-<모든 팩 {0}개 확인 · 새 버전이 있는 팩 {1}개
->{0} packs checked · {1} with newer versions
-< · 비교하지 못함 {0}개 (로그 참고)
-> · {0} not compared (see the log)
-<새 버전 모두 다시 만들기
->Rebuild all with new versions
-<확인한 팩 중 새 버전이 있는 팩을 모두 다시 만듭니다. 나눠 만든 팩은 한 벌 통째로 만듭니다.
->Rebuilds every checked pack that has newer versions. A split pack is rebuilt with its whole set.
-<건너뜀: {0}: 한 벌의 다른 팩을 같은 소스로 확인하지 않았습니다('모두 확인').
->Skipped: {0}: the other packs of its set were not checked against the same source (Check all).
-<다시 만들 팩이 없습니다. 먼저 '모두 확인'으로 새 버전을 찾으세요.
->No packs to rebuild. Find newer versions with Check all first.
-<{0} (한 벌 {1}개)
->{0} (set of {1})
-<새 버전이 있는 팩 {0}개를 다시 만듭니다.
->Rebuilds the {0} packs that have newer versions.
-<\n나눠 만든 팩은 한 벌을 함께 다시 고르고, 내용이 바뀐 팩만 새로 만듭니다(원본 SDIO 팩의 버전이 바뀐 팩 포함). 나머지는 건너뜁니다.
->\nA split set is picked again as a whole, and only its packs whose contents changed are made again (including those whose SDIO pack has a new version). The rest are skipped.
-<{0}: 한 벌 {1}개 중 새 버전이 있는 팩 {2}개
->{0}: {2} of a set of {1} have newer versions
-<\n\nINF {0}개는 소스에 없어서 다시 만든 팩에서 빠집니다.
->\n\n{0} INFs are not in the source and will be left out of the rebuilt packs.
-<다시 만드는 중...
->Rebuilding...
-<다시 만드는 중 ({0}/{1}): {2}
->Rebuilding ({0}/{1}): {2}
-<다시 만들기: 
->Rebuild: 
-<  소스에 고를 INF가 없습니다.
->  The source has no INFs to pick.
-<: 다시 만들지 못했습니다: 
->: could not rebuild: 
-<새 버전 모두 다시 만들기: 팩 {0}개 만듦
->Rebuild all with new versions: {0} packs made
-<선택한 팩
->Selected pack
-<새 버전은 같은 하드웨어 ID를 같은 Windows에서 지원하는 드라이버만 고릅니다. 소스에 없는 INF는 다시 만들면 빠집니다.
->A new version must support the same hardware IDs on the same Windows. INFs not in the source are left out of a rebuilt pack.
-<다시 만들기
->Rebuild
-<(소스 없음)
->(no source)
-<팩의 기록을 읽는 중...
->Reading the pack records...
-<팩을 읽지 못했습니다:
->Unable to read the packs:
-<읽지 못함:
->Unable to read:
-<{0}: 내 팩 {1}개
->{0}: my packs: {1}
-<기록이 있는 팩 · {1}개 중 {0}개
->Packs with a record · {0} of {1}
-<기록이 있는 팩 · {0}개
->Packs with a record · {0}
-<만든 날 모름
->date unknown
-<· PC 목록
->· PC lists
-<PC 목록
->PC list
-<소스에 이 드라이버가 없습니다
->This driver is not in the source
-<다시 만들 때 쓸 소스 INF:
->Source INFs a rebuild would use:
-<폴더를 고르세요
->Choose a folder
-<팩을 고르세요
->Select a pack
-<INF {0}개
->INFs: {0}
-<INF {0}개 중 {1}개 표시
->INFs: {0}, shown: {1}
-<{0} · INF {1}개 · {2}{3}
->{0} · INFs: {1} · {2}{3}
-<PC 목록 {0}개 · {1}로 고름 (INF {2}개)
->PC lists: {0} · picked: {1} (INFs: {2})
-<'{0}' 한 벌 {1}개 중 하나 ({2}로 나눔)
->One of the set '{0}' (packs: {1}, split {2})
-<장치 종류별
->by device class
-<원본 팩별
->by source pack
-<(모름: 나중에 만든 기록)
->(unknown: the record was added later)
-<'새 버전 확인'을 누르면 비교할 소스에서 더 새 드라이버를 찾습니다.
->Click 'Check for new versions' to look for newer drivers in the source.
-<{0} 기준 · 새 버전 {1} · 같음 {2} · 없음 {3}
->Against {0} · new: {1} · same: {2} · missing: {3}
-<{0:HH:mm} 확인
->Checked {0:HH:mm}
-<비교할 소스가 없습니다:
->The source to compare with does not exist:
-<소스와 비교하는 중... (소스를 처음 읽으면 오래 걸릴 수 있습니다)
->Comparing with the source... (reading a source for the first time can take a while)
-<비교하지 못했습니다:
->Unable to compare:
-<: 비교하지 못했습니다:
->: unable to compare:
-<먼저 '새 버전 확인'으로 소스와 비교하세요.
->Click 'Check for new versions' first to compare with the source.
-<이 팩은 '{0}'으로 {1}로 나눠 만든 팩 {2}개 중 하나입니다.\n한 벌을 통째로 다시 고른 뒤 같은 방식으로 나눠 만듭니다.\n\n{3}{4}
->This pack is one of the set '{0}', split {1} (packs: {2}).\nThe whole set is picked again and split the same way.\n\n{3}{4}
-<한 벌의 다른 팩을 소스와 비교하는 중:
->Comparing the set's other packs with the source:
-<INF {0}개는 이 소스에 없어서 다시 만든 팩에서 빠집니다.\n(일부 ID만 없는 것은 남은 ID로 만듭니다)\n\n계속할까요?
->INFs not in this source, left out of the rebuilt pack: {0}.\n(Those missing only some IDs are kept for the other IDs.)\n\nContinue?
-<다시 만들 목록을 만들지 못했습니다:
->Unable to prepare the rebuild list:
-<다시 만들기{0}: {1}{2}
->Rebuild{0}: {1}{2}
-<(팩 {0}개 한 벌, {1})
->(a set of packs: {0}, {1})
-<PC 목록 {0}개로 새 소스에서 다시 고르고,
->picking again from the new source for the PC lists ({0});
-<손으로 고른 INF는 새 버전 확인 결과로 {0}개를 체크합니다
->INFs selected by hand, taken from the version check: {0}
-<기록을 만들 드라이버팩
->Driver packs to add a record to
-<드라이버 팩 (*.7z;*.zip)|*.7z;*.zip
->Driver packs (*.7z;*.zip)|*.7z;*.zip
-<팩을 만든 소스에서 각 INF의 원래 경로를 찾습니다.\n\n소스: {0}\n\n[예] 이 소스로 찾기   [아니요] 소스 없이 만들기\n(다른 소스는 취소하고 오른쪽 '비교할 소스'를 바꾸세요)
->The original path of each INF is looked up in the source the pack was made from.\n\nSource: {0}\n\n[Yes] Look in this source   [No] Continue without a source\n(For another source, cancel and change 'Compare with' on the right.)
-<팩에 기록을 넣는 중...
->Adding records to the packs...
-<기록을 만들었습니다: {0} (INF {1}개)
->Record created: {0} (INFs: {1})
-<: 기록을 만들지 못했습니다:
->: unable to create the record:
-<.7z나 .zip 팩에만 기록을 넣을 수 있습니다
->A record can be added only to a .7z or .zip pack
-<이미 기록이 있습니다
->It already has a record
-<소스 안의 팩입니다 (원본 팩은 바꾸지 않습니다)
->The pack is in the source (source packs are never changed)
 <팩에 INF가 없습니다
 >The pack has no INFs
 <소스를 읽지 못함:
 >Unable to read in the source:
-<{0}: INF {1}개 중 {2}개를 소스에서 찾음{3}
->{0}: INFs: {1}, found in the source: {2}{3}
-<(나머지는 새 버전 확인 때 하드웨어 ID로 찾습니다)
->(the rest are found by hardware ID when checking for new versions)
 <팩 INF {0}개, 소스 INF {1}개
 >INFs in the pack: {0}, in the source: {1}
 <만든 소스와 폴더 한 단계 다른 같은 소스로 봅니다: 경로를 맞춰 찾음
@@ -1372,8 +1171,6 @@
 >XPRESS (faster)
 <LZMS (가장 작게)
 >LZMS (smallest)
-<압축: {0}
->Compression: {0}
 
 # ---- Progress window
 <드라이버팩 만드는 중
@@ -1396,66 +1193,10 @@
 >Building indexes
 <INF 목록 읽는 중
 >Reading the INF list
-<소스를 읽는 중
->Reading the source
-<소스와 비교하는 중
->Comparing with the source
-<팩에 기록을 넣는 중
->Adding records to the packs
-<드라이버 추가
->Add drivers
-<팩의 드라이버를 버전 그대로 체크해 드라이버팩 창을 엽니다. PC 목록이나 INF를 더한 뒤 팩을 다시 만듭니다.
->Opens the driver pack window with the pack's drivers ticked at their versions. Add PC lists or INFs, then make the pack again.
-<드라이버를 찾을 소스가 없습니다:
->No source to find the drivers in:
-<팩의 드라이버를 소스에서 찾는 중...
->Finding the pack's drivers in the source...
-<드라이버 추가: {0} ↔ {1}
->Add drivers: {0} ↔ {1}
-<(팩 {0}개 한 벌)
->(set of {0} packs)
-<소스에 없어 빠짐:
->Left out, not in the source:
-<팩의 드라이버를 찾지 못했습니다:
->Couldn't find the pack's drivers:
-<그대로 {0}개, 소스에서 경로가 바뀌어 대신한 것 {1}개, 없어서 빠진 것 {2}개
->{0} as they are, {1} replaced (moved in the source), {2} left out (missing)
-<, PC 목록 {0}개로 다시 고름
->, picked again for {0} PC lists
-<드라이버 {0}개는 소스에 없어 빠집니다(로그 참고).
->{0} drivers aren't in the source and are left out (see the log).
-<드라이버팩 창에서 PC 목록이나 INF를 더한 뒤 '팩 만들기'를 누르세요.
->Add PC lists or INFs in the driver pack window, then press 'Create pack'.
 <지금 체크에 더할 드라이버 목록
 >Driver list to add to the ticks
 <· 새로 체크 {0}개
 >· {0} newly ticked
-<저장한 INF 목록 열기
->Open saved INF list
-<저장한 INF 목록 더하기
->Add saved INF list
-<지금 체크를 파일로 내보내기...
->Export ticks to file...
-<바꾸기 (지금 체크를 지움)
->Replace (clears the ticks)
-<더하기 (지금 체크는 그대로)
->Add (keeps the ticks)
-<줄이기
->Narrow
-<체크
->Ticks
-<목록
->Lists
-<PC 목록 파일 더하기...
->Add PC list files...
-<PC 목록 폴더 더하기...
->Add PC list folder...
-<INF 목록 파일 더하기...
->Add INF list file...
-<보이는 것 모두 체크
->Tick all shown
-<INF 목록 파일 열기...
->Open INF list file...
 <PC 장치 보기 비우기 (체크는 그대로)
 >Clear the PC devices view (ticks stay)
 <PC 목록 (.drvlist)
@@ -1466,19 +1207,193 @@
 >Save this PC's list for sharing...
 <PC 목록 관리 (합치기·지우기)...
 >Manage PC lists (merge, delete)...
-<INF 목록 (.drvsel)
->INF lists (.drvsel)
-<지금 체크를 INF 목록으로 저장...
->Save ticks as an INF list...
 <INF 목록 여러 개 합치기...
 >Merge several INF lists...
-<드라이버팩 창에서 고르기
->Pick in the driver pack window
-<더할 PC 목록 {0}개
->PC lists to add: {0}
-<더할 INF 목록:
->INF list to add:
 <목록의 소스({0})가 달라 지금 소스에서 같거나 비슷한 드라이버를 찾아 더합니다.
 >The list comes from another source ({0}); the same or similar drivers in this source are added.
-<소스를 다 읽지 못해 다시 만들지 않습니다. 기존 팩은 그대로 둡니다.
->Part of the source could not be read, so this is not rebuilt. The existing pack is kept.
+
+# ---- Driver pack window: menus and start page
+<PC로 고르기
+>Pick for PCs
+<INF 목록
+>INF lists
+<INF 목록 열기 (지금 체크를 바꿈)
+>Open INF list (replaces the ticks)
+<INF 목록 더하기
+>Add INF list
+<다시 읽기
+>Read again
+<맞는 드라이버 더하기 (지금 체크는 그대로)
+>Add matching drivers (keeps the ticks)
+<이 PC에 맞는 것
+>For this PC
+<PC 목록 파일...
+>From PC list files...
+<PC 목록 폴더...
+>From a PC list folder...
+<고르는 방식
+>How to pick
+<체크 줄이기
+>Reduce the ticks
+<체크 가져오기
+>Load ticks
+<체크 저장
+>Save ticks
+<INF 목록으로 저장...
+>Save as an INF list...
+<파일로 내보내기...
+>Export to a file...
+<폴더 고르기
+>Choose folder
+<팩 파일 고르기
+>Choose pack file
+<지난번 소스 다시 읽기
+>Read last source again
+<드라이버 소스를 고르세요
+>Choose a driver source
+<SDIO drivers 폴더, 드라이버 폴더, 팩 파일(.7z, .zip, .wim)을 쓸 수 있습니다.
+>Use an SDIO drivers folder, a driver folder or a pack file (.7z, .zip, .wim).
+<파일 형식
+>File format
+<나누기
+>Split
+<압축
+>Compression
+<지난번 소스: {0}
+>Last source: {0}
+<새 방식은 다음에 PC로 고를 때부터 씁니다. 필요한 것만 남긴 지금 체크는 그대로입니다.
+>The new way applies from the next pick for PCs. The ticks kept as needed stay as they are.
+<: 저장한 목록이 없거나 그 뒤 소스가 바뀌었습니다. '지난번 소스 다시 읽기'를 누르면 읽습니다.
+>: no saved list, or the source changed since. Click 'Read last source again' to read it.
+<(저장한 목록, 다시 읽으려면 '소스 ▾ → 다시 읽기')
+>(saved list; to read it again: 'Source ▾ → Read again')
+<'{0}' 방식으로 다시 골랐습니다: INF {1}개 (손으로 바꾼 체크는 그대로).
+>Picked again with '{0}': {1} INFs (ticks you changed by hand stay).
+<파일에서 고르기...
+>Choose a file...
+
+# ---- A pack made before (만든 팩 열기)
+<새로 더함
+>Added
+<이전 버전
+>Older version
+<그대로
+>Same
+<빠짐
+>Dropped
+<팩을 닫았습니다. 체크는 그대로입니다.
+>The pack is closed. The ticks stay.
+<이 팩과 견주기를 그만둡니다. 체크는 그대로 둡니다.
+>Stops comparing with this pack. The ticks stay.
+<이어서 하는 팩
+>Continuing pack
+<체크를 비우고 PC로 고르기
+>Untick all and pick for PCs
+<팩
+>Pack
+<새로 담을 INF
+>New INFs
+<지금 크기
+>Size now
+<할 일
+>To do
+<이어서 할 팩
+>Pack to continue
+<팩의 기록 읽는 중...
+>Reading the pack's record...
+<팩을 열지 못했습니다: 
+>Could not open the pack: 
+<팩을 만든 소스가 없습니다. 왼쪽 위 '소스'에서 견줄 소스를 고르면 이 팩을 이어서 엽니다.
+>The source this pack was made from is gone. Choose a source to compare with under 'Source' at the top left, and this pack opens.
+<소스 안에 있는 원본 팩입니다. PackLoom으로 만든 팩을 고르세요.
+>This is an original pack inside the source. Choose a pack made with PackLoom.
+<지금 체크한 INF {0}개를 '{1}'의 내용으로 바꿉니다.
+>The {0} INFs ticked now are replaced by the contents of '{1}'.
+<팩을 소스와 견주는 중...
+>Comparing the pack with the source...
+<팩의 INF 읽는 중
+>Reading the pack's INFs
+<팩을 소스와 견주지 못했습니다: 
+>Could not compare the pack with the source: 
+<{0:yyyy-MM-dd}에 만듦
+>Made on {0:yyyy-MM-dd}
+<한 벌 {0}개 · {1}
+>Set of {0} packs · {1}
+<기록이 없어 모두 직접 고른 것으로 봅니다
+>No record, so all its INFs count as picked by hand
+<PC 목록 없음
+>No PC lists
+<PC 목록 {0}개
+>PC lists: {0}
+<직접 고른 INF {0:N0}개
+>{0:N0} INFs picked by hand
+<. 소스에 없는 것은 새 팩에서 빠집니다.
+>. What is not in the source is left out of the new pack.
+<팩에 든 버전
+>In the pack
+<이번에 담을 버전
+>New version
+<저장
+>Saving
+<원래 이름으로 저장하기를 권합니다. 새 팩이 다 만들어진 뒤에 바꾸므로, 실패해도 원래 팩은 남습니다.
+>Its own name is offered. The old pack is replaced only when the new one is complete, so it stays if making fails.
+<이 한 벌
+>This set
+<시간
+>Time
+<PC 목록으로 고른 팩은 건너뛰지 않고 모두 다시 만듭니다.
+>Packs picked for PC lists are not skipped: all of them are made again.
+<팩의 내용이 지금 소스와 같아, 다시 만들 팩이 없습니다.
+>The packs match the source now, so there is nothing to make again.
+<모두 다시 만듭니다. 내용이 같은 팩은 SDIO 원본 팩(DP_이름_번호)에서 고른 것만 건너뜁니다.
+>All are made again. Unchanged packs are skipped only when picked from SDIO's own packs (DP_name_number).
+<바뀐 팩 {0}개만 만들고, 내용이 같은 {1}개는 그대로 둡니다.
+>Only the {0} changed packs are made. The {1} unchanged ones stay as they are.
+<용량
+>Size
+<직접 고른 INF는 하드웨어 ID마다 가장 새 INF로 바꾸므로, 여러 INF로 나뉘면 팩이 커질 수 있습니다. PC로 고르면 장치마다 필요한 것만 담습니다.
+>INFs picked by hand are replaced by the newest INF for each hardware ID, so one can become several and the pack can grow. Picking for PCs takes only what each device needs.
+<PC 목록의 장치에 필요한 드라이버만 담습니다.
+>Only the drivers the PC lists' devices need are taken.
+<이번에 만들지 않는 예전 팩 {0}개는 다 만든 뒤 지울지 묻습니다.
+>You are asked at the end whether to delete the {0} old packs not made this time.
+<팩을 만들 때 직접 고른 INF입니다. 같은 하드웨어 ID를 지원하는 가장 새 INF로 바꿉니다.
+>This INF was picked by hand when the pack was made. It is replaced by the newest INF for the same hardware IDs.
+<바뀌는 것
+>What changes
+<{0}에서 {1}로 올라갑니다.
+>Goes up from {0} to {1}.
+<{0}에서 {1}로 내려갑니다. 소스에 팩보다 새 드라이버가 없습니다.
+>Goes down from {0} to {1}. The source has nothing newer than the pack.
+<팩에 없던 드라이버입니다. {0}을 새로 담습니다.
+>The pack has no driver for it yet. {0} is added.
+<이 INF가 지원하던 장치 일부가 소스에 없어, 그 장치는 새 팩에서 빠집니다.
+>The source lacks some of the devices this INF served, so the new pack does not cover them.
+<이 소스에 없어 새 팩에서 빠집니다. 남기려면 이 드라이버가 있는 소스를 쓰세요.
+>Not in this source, so the new pack leaves it out. To keep it, use a source that has this driver.
+<팩에도 소스에도 담을 드라이버가 없습니다.
+>Neither the pack nor the source has a driver for it.
+<팩에 든 것과 버전이 같습니다.
+>The same version as in the pack.
+<만들 팩 ({0})
+>Packs to make ({0})
+< 외 {0}종
+> and {0} more
+<팩 {0}개 만들기 · {1}개 건너뜀
+>{0} packs to make · {1} skipped
+< · {0}개 빠짐
+> · {0} dropped
+<만든 팩 열기...
+>Open a made pack...
+<전에 만든 팩을 지금 소스와 견주어 새 버전으로 바꾸거나 드라이버를 더합니다.
+>Compares a pack made before with the source now, to update it or add drivers.
+<전에 만든 팩을 새 버전으로 바꾸거나 드라이버를 더할 때
+>To update a pack made before, or add drivers to it
+<이 장치들에 맞는 드라이버가 없어 체크를 그대로 두었습니다.
+>No driver fits these devices, so the ticks stay as they were.
+<팩 내용 ({0:N0})
+>In the pack ({0:N0})
+<{0:N0}개 중 {1:N0}개 선택
+>{1:N0} of {0:N0} picked
+< ({0:N0}개는 안 보임, 왼쪽 종류나 찾기로 좁히세요)
+> ({0:N0} not shown: narrow by class or search)

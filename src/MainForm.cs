@@ -470,6 +470,7 @@ namespace DrvInstaller
             try
             {
                 _scan = await Task.Run(() => DriverService.Scan());
+                if (IsDisposed) return;   // closed meanwhile
                 _choices.Clear();   // drivers may have changed; preview again to re-decide
                 _ticked.Clear();
                 _steps.Clear();
@@ -485,9 +486,16 @@ namespace DrvInstaller
                     if (src.Length > 0 && DriverService.SourceExists(src)) Preview(installed);
                     else if (_autoInstall) Fail(T("드라이버 소스를 찾을 수 없습니다"), src.Length > 0 ? src : T("지정한 소스가 없습니다."), T("설정에서 드라이버 소스를 고르세요."), 2);
                 }
+                else
+                {   // a source already read opens fast: search it at once; an unread one can take minutes and waits for 드라이버 찾기
+                    string src = _source.Text.Trim().Trim('"');
+                    bool read = await Task.Run(() => { try { return DriverService.SourceExists(src) && DriverService.SourceListSaved(src); } catch (Exception) { return false; } });
+                    if (read && !UseWaitCursor && !IsDisposed) Preview(installed);
+                }
             }
             catch (Exception ex)
             {
+                if (IsDisposed) return;
                 Fail(T("장치를 검색하지 못했습니다"), ex.Message,
                      _installOnly ? T("창을 닫고 관리자로 다시 실행해 보세요.") : T("'장치 다시 검색'을 누르세요."));
             }
@@ -515,6 +523,7 @@ namespace DrvInstaller
                     matching = h.Count;
                     return DriverService.ChooseDrivers(present.Devices, h);
                 });
+                if (IsDisposed) return;   // closed meanwhile
                 Log(string.Format(T("[드라이버 찾기] {0}  (기준: {1})"), src, present.Os));
                 foreach (var e in errors) Log(T("  건너뜀(읽을 수 없음): ") + e);
                 foreach (var c in choices.OrderBy(c => !c.Install).ThenBy(c => c.Inf.Path))
@@ -539,7 +548,7 @@ namespace DrvInstaller
                 if (NothingLeft() && choices.Any(c => c.Install)) summary = T("더 설치할 드라이버가 없습니다. 장치를 체크하면 설치합니다.");
                 else if (choices.Any(c => c.Install)) summary += T(". 체크한 장치만 설치합니다.");
                 SetBusy(false, (installed != null ? T("설치 결과: ") + installed + " · " : "") + summary, installed != null && _installFailed);
-                if (installed != null && !_all.Checked && _ticked.Count > 0)
+                if (_installOnly && installed != null && !_all.Checked && _ticked.Count > 0)
                 {   // a driver just installed brought up devices or drivers that weren't there before; _seen grows each time, so this ends
                     Log(string.Format(T("새로 찾은 장치 {0}개를 이어서 설치합니다."), _ticked.Count));
                     Install(_autoRun, true);
@@ -564,6 +573,7 @@ namespace DrvInstaller
             }
             catch (Exception ex)
             {
+                if (IsDisposed) return;
                 Fail(T("드라이버를 찾지 못했습니다"), ex.Message,
                      _installOnly ? T("설정에서 드라이버 소스를 확인하세요.") : T("드라이버 소스 경로를 확인하고 '드라이버 찾기'를 다시 누르세요."));
             }
@@ -1047,7 +1057,7 @@ namespace DrvInstaller
         void BrowseFolder()
         {
             var picked = Dark.PickFolder(this, T("드라이버(.inf)가 들어 있는 폴더를 고르세요"), DriverService.BrowseStart(_source.Text));
-            if (picked != null) { _source.Text = picked; DriverService.RememberSource(picked); }
+            if (picked != null) { _source.Text = picked; DriverService.RememberSource(picked); Preview(); }
         }
 
         void BrowseFile()
@@ -1058,7 +1068,7 @@ namespace DrvInstaller
                 Filter = T("드라이버 팩 (*.zip;*.7z;*.wim)|*.zip;*.7z;*.wim|모든 파일 (*.*)|*.*"),
                 InitialDirectory = DriverService.BrowseStart(_source.Text)
             })
-                if (dlg.ShowDialog(this) == DialogResult.OK) { _source.Text = dlg.FileName; DriverService.RememberSource(dlg.FileName); }
+                if (dlg.ShowDialog(this) == DialogResult.OK) { _source.Text = dlg.FileName; DriverService.RememberSource(dlg.FileName); Preview(); }
         }
 
         // Ctrl+C on the device list copies name + all hardware IDs (handy for checking INFs).

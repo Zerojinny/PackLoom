@@ -80,7 +80,7 @@ namespace DrvInstaller
             if (c is IOwnPaint) { }   // paints from the palette itself
             else if (c is Button) ColorButton((Button)c);
             else if (c is ButtonBase) ((ButtonBase)c).FlatAppearance.BorderColor = Border2;
-            if (c.IsHandleCreated && (c is TextBox || c is ListBox || c is ListView || c is ComboBox)) DarkWindow(c.Handle, NativeTheme(c));
+            if (c.IsHandleCreated && (c is TextBox || c is ListBox || c is ListView || c is ComboBox || Scrolls(c))) DarkWindow(c.Handle, NativeTheme(c));
             var list = c as ListView;
             if (list != null)
             {
@@ -168,7 +168,17 @@ namespace DrvInstaller
         public static void MenuButton(Button b, ContextMenuStrip menu)
         {
             b.AutoSize = true;
-            b.Click += delegate { menu.Show(b, new Point(0, b.Height)); };
+            // A press on the button of an open menu closes it before the button gets its Click: that click must not open it again.
+            bool justClosed = false, closing = false;
+            menu.Closed += (s, e) =>
+            {
+                if (e.CloseReason != ToolStripDropDownCloseReason.AppClicked || !b.IsHandleCreated) return;
+                justClosed = true;   // until this press has been handled: only the button it lands on sees it
+                b.BeginInvoke((Action)(() => justClosed = false));
+            };
+            b.MouseDown += delegate { closing = justClosed; };
+            b.Click += delegate { if (!closing) menu.Show(b, new Point(0, b.Height)); };
+            b.MouseUp += delegate { closing = false; };   // raised after Click
         }
 
         // A dialog's buttons, right-aligned on a bar along its bottom; the first is the accent.
@@ -289,10 +299,18 @@ namespace DrvInstaller
                 }
             }
             else if (root is ProgressBar) Progress((ProgressBar)root);
+            else if (Scrolls(root))
+            {
+                if (root.IsHandleCreated) DarkWindow(root.Handle, NativeTheme(root));
+                else root.HandleCreated += (s, e) => DarkWindow(((Control)s).Handle, NativeTheme((Control)s));
+            }
             else if (root is ButtonBase) { ((ButtonBase)root).FlatStyle = FlatStyle.Flat; ((ButtonBase)root).FlatAppearance.BorderColor = Border2; root.Paint += PaintDisabled; }   // check and radio boxes
 
             foreach (Control c in root.Controls) Apply(c);
         }
+
+        // A panel with scroll bars of its own.
+        static bool Scrolls(Control c) { return c is Panel && ((Panel)c).AutoScroll; }
 
         // A button's colors: the accent one filled, the rest a field with a border.
         static void ColorButton(Button b)
