@@ -3,7 +3,7 @@ title: "Set the version, rebuild everything, then zip the programs with the manu
 author: Zerojinny
 date: 2026-12-23
 branch: master
-cost: { minutes: 29, tokens: 206581 }
+cost: { minutes: 35, tokens: 469469 }
 id: l-530e2e6c
 scope: repo
 status: active
@@ -31,6 +31,7 @@ Before tagging, set the version in src\Version.cs and native\src\version.h. Then
 사용자 요청(2026-12-23): ko.txt를 zip 맨 위 lang\ko.txt와 함께 xp\x86\lang\ko.txt, xp\x64\lang\ko.txt에도 넣는다. drvsetupxp는 자기 exe 옆 lang 폴더만 읽기 때문이다. 세 파일은 같은 lang\ko.txt를 복사한다.
 
 In the code: lang/ko.txt.
+사용자 PC에서 필터를 바꿀 때 ListView.set_TopItem에서 NullReferenceException이 나며 프로그램이 죽었다. 원인: 목록이 스크롤된 상태에서 VirtualListSize를 바꾸면 .NET이 맨 위 줄을 직접 지키려 한다. 그때 Windows 목록이 맨 위 줄이 없다(-1)고 답하면 죽는다. 설치 창에서 본 것과 같은 Windows 목록의 문제다. 그래서 줄 수를 바꾸기 전에 맨 위로 올려 .NET의 그 코드가 돌지 않게 하고, 바꾼 뒤 EnsureVisible로 원래 위치를 되돌린다.
 
 ## Watch out
 Never ship bin\*.ini (drvcollect.ini can hold an FTP password), bin\selections or bin\dev\drvinst.exe.
@@ -48,3 +49,9 @@ In the code: src/Workbench.cs (ProgressWindow), src/MyPacksForm.cs (Reading, Rea
 xp\x86, xp\x64의 drvsetupxp는 자기 exe 옆 lang 폴더를 읽는다. 루트의 lang\ko.txt는 drvsetupxp에 쓰이지 않는다.
 
 In the code: lang/ko.txt, src/Lang.cs.
+이 수정이 실제로 막았는지는 사용자 PC에서만 확인할 수 있다. 같은 오류가 다시 나오면 그때의 스크롤 위치와 필터를 물어본다.
+
+In the code: src/PackForm.cs (BuildDisplay, LVM_GETTOPINDEX 0x1027).
+
+## Tried and ruled out
+재현: 보통 가상 목록, 소유자 그리기, 40px 행, 어두운 테마, 숨김, 높이 0, 최소화, 실제 드라이버팩 창(INF 53,829개, 검색어 10개 × 스크롤 위치 3개)에서 모두 재현되지 않았다. 그래서 조건을 찾는 대신 문제가 되는 코드 경로를 아예 피했다.

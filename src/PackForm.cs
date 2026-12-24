@@ -1051,7 +1051,13 @@ namespace DrvInstaller
             _heads = heads;
             _display = display.ToArray();
             _anchor = -1;   // its line number means another line now
+            // At the top before the size changes, then back: .NET keeps the top line itself when the list is scrolled, and that
+            // threw in the field (NullReferenceException in ListView.set_TopItem, the Windows list reporting no top line, as in
+            // the install window when its lines fit one page). At the top it does nothing.
+            int top = _list.IsHandleCreated && _list.VirtualListSize > 0 ? (int)Dark.SendMessage(_list.Handle, 0x1027 /* LVM_GETTOPINDEX */, IntPtr.Zero, IntPtr.Zero) : 0;
+            if (top > 0) _list.EnsureVisible(0);
             _list.VirtualListSize = _display.Length;
+            if (top > 0 && _display.Length > 0) { _list.EnsureVisible(_display.Length - 1); _list.EnsureVisible(Math.Min(top, _display.Length - 1)); }
             _list.Invalidate();
         }
 
