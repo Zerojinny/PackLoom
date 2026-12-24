@@ -26,7 +26,7 @@ namespace DrvInstaller
         readonly PackForm _packWindow;
         readonly WbButton _folderBtn = new WbButton { Prefix = T("폴더") }, _refresh = new WbButton(), _addRecord = new WbButton(WbButton.Look.Dashed),
                           _themeBtn = new WbButton(WbButton.Look.Icon), _sourceBtn = new WbButton { Arrow = true, Px = 36 }, _check = new WbButton { Px = 36 },
-                          _rebuild = new WbButton(WbButton.Look.Accent), _addDrivers = new WbButton(), _logBtn = new WbButton(WbButton.Look.Ghost),
+                          _rebuild = new WbButton(WbButton.Look.Accent), _addDrivers = new WbButton { Arrow = true }, _logBtn = new WbButton(WbButton.Look.Ghost),
                           _checkAll = new WbButton(WbButton.Look.Ghost), _rebuildAll = new WbButton();
         readonly WbButton[] _filterBtns = FilterNames.Select(n => new WbButton(WbButton.Look.Segment)).ToArray();
         readonly TextBox _search = new TextBox(), _log = new TextBox();
@@ -35,7 +35,7 @@ namespace DrvInstaller
         readonly Label _packsCap = new Label(), _title = new Label(), _count = new Label(), _inName = new Label(), _inSub = new Label(),
                        _inSource = new Label(), _note = new Label(), _summary = new Label(), _checkedAt = new Label();
         readonly StatCard[] _stats = { new StatCard(T("새 버전"), 0), new StatCard(T("같음"), 1), new StatCard(T("소스에 없음"), 2) };
-        readonly ContextMenuStrip _sourceMenu = new ContextMenuStrip();
+        readonly ContextMenuStrip _sourceMenu = new ContextMenuStrip(), _addMenu = new ContextMenuStrip();
         readonly ToolTip _tips = new ToolTip();
         readonly Dictionary<string, Result> _results = new Dictionary<string, Result>(StringComparer.OrdinalIgnoreCase);
         List<PackManifest> _all = new List<PackManifest>();
@@ -252,7 +252,12 @@ namespace DrvInstaller
 
             // ---- bottom bar: status dot, the check's summary and time, the log; 다시 만들기 ----
             Setup(_rebuild, T("다시 만들기"), Rebuild);
-            Setup(_addDrivers, T("드라이버 추가"), AddDrivers);
+            _addDrivers.Text = T("드라이버 추가");
+            Dark.AddMenu(_addMenu, T("드라이버팩 창에서 고르기"), () => AddDrivers());
+            _addMenu.Items.Add(new ToolStripSeparator());
+            Dark.AddMenu(_addMenu, T("PC 목록 파일 더하기..."), () => AddDrivers(pcs: true));
+            Dark.AddMenu(_addMenu, T("INF 목록 파일 더하기..."), () => AddDrivers(infs: true));
+            Dark.MenuButton(_addDrivers, _addMenu);
             _tips.SetToolTip(_addDrivers, T("팩의 드라이버를 버전 그대로 체크해 드라이버팩 창을 엽니다. PC 목록이나 INF를 더한 뒤 팩을 다시 만듭니다."));
             Setup(_rebuildAll, T("새 버전 모두 다시 만들기"), RebuildAll);
             _tips.SetToolTip(_rebuildAll, T("확인한 팩 중 새 버전이 있는 팩을 모두 다시 만듭니다. 나눠 만든 팩은 한 벌 통째로 만듭니다."));
@@ -288,6 +293,7 @@ namespace DrvInstaller
             Controls.Add(root);
             Dark.Apply(this);
             Dark.Apply(_sourceMenu);
+            Dark.Apply(_addMenu);
             // The mock's surfaces: bars and the right panel on Panel, the pack cards and the table on the page color.
             top.BackColor = bottom.BackColor = right.BackColor = Dark.Panel;
             _packs.BackColor = _infs.BackColor = Dark.Back;
@@ -709,10 +715,29 @@ namespace DrvInstaller
         // lists or INFs to be added, then made again under its name. No update check: an INF still at its path in the source
         // (a copy elsewhere too) is ticked as it is; only those the source no longer has there (another SDIO release) are
         // looked for as 새 버전 확인 does. INFs picked for the pack's PC lists are picked again for them, as 다시 만들기 does.
-        async void AddDrivers()
+        // pcs / infs: PC lists (.drvlist) or an INF list (.drvsel) chosen first, added on top of the pack's ticks
+        // in the pack window (new PC lists go into the pack's record with its own).
+        async void AddDrivers(bool pcs = false, bool infs = false)
         {
             var m = Selected();
             if (m == null) return;
+            string[] morePcs = null;
+            string moreInfs = null;
+            if (pcs)
+                using (var dlg = new OpenFileDialog { Title = T("PC 장치 목록 (여러 개 고를 수 있음)"), Multiselect = true,
+                                                     Filter = string.Format(T("장치 목록 (*{0})|*{0}"), DriverService.DeviceListExt), InitialDirectory = DriverService.LastListFolder })
+                {
+                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                    morePcs = dlg.FileNames;
+                    DriverService.RememberListFolder(morePcs[0]);
+                }
+            if (infs)
+                using (var dlg = new OpenFileDialog { Title = T("지금 체크에 더할 드라이버 목록"), Filter = string.Format(T("드라이버 목록 (*{0})|*{0}"), DriverService.SelectionExt),
+                                                     InitialDirectory = DriverService.SelectionFolder })
+                {
+                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                    moreInfs = dlg.FileName;
+                }
             string src = _src.Trim().Trim('"');
             if (!DriverService.SourceExists(src)) { _summary.Text = T("드라이버를 찾을 소스가 없습니다: ") + src; _dot.Failed = true; return; }
             var set = DriverService.SetOf(m, _all);
@@ -760,7 +785,9 @@ namespace DrvInstaller
             _summary.Text = missing > 0 ? string.Format(T("드라이버 {0}개는 소스에 없어 빠집니다(로그 참고)."), missing) : T("드라이버팩 창에서 PC 목록이나 INF를 더한 뒤 '팩 만들기'를 누르세요.");
             _dot.Failed = missing > 0;
             string target = m.Split > 0 ? Path.Combine(Path.GetDirectoryName(m.File), m.Set + Path.GetExtension(m.File)) : m.File;
-            _packWindow.Rebuild(sel, target, pcFiles, withPcs != null ? withPcs.PickMode : m.PickMode, m.Split, m.Split > 0 ? set.Select(p => p.File).ToArray() : null);
+            if (morePcs != null) { pcFiles = (pcFiles ?? new string[0]).Concat(morePcs).ToArray(); Log(string.Format(T("  더할 PC 목록 {0}개"), morePcs.Length)); }
+            if (moreInfs != null) Log(T("  더할 INF 목록: ") + Path.GetFileName(moreInfs));
+            _packWindow.Rebuild(sel, target, pcFiles, withPcs != null ? withPcs.PickMode : m.PickMode, m.Split, m.Split > 0 ? set.Select(p => p.File).ToArray() : null, moreInfs);
         }
 
         async void Rebuild()

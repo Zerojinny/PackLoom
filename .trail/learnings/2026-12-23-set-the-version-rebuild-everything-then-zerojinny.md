@@ -3,7 +3,7 @@ title: "Set the version, rebuild everything, then zip the programs with the manu
 author: Zerojinny
 date: 2026-12-23
 branch: master
-cost: { minutes: 80, tokens: 635898 }
+cost: { minutes: 115, tokens: 844561 }
 id: l-530e2e6c
 scope: repo
 status: active
@@ -37,6 +37,8 @@ v0.9.2 릴리스 때 사용자가 driverpack_creator.exe를 열어 두어 bin에
 사용자 요청: 내 팩에 PC 목록이나 INF를 더해 같은 이름으로 다시 만든다. 새 버전 확인을 거치면 더하려던 것과 상관없이 버전이 바뀌기 때문에, 기록 경로가 지금 소스에 있으면 그 INF를 그대로 체크한다. 경로가 없는 INF(SDIO 새 판)만 CheckPack처럼 찾아 대신하고 로그에 남긴다. 드라이버 목록을 지금 체크에 더하는 가져오기도 둔다. 더하기는 체크를 잃지 않으므로 묻지 않는다.
 사용자가 메뉴에서 기능을 찾기 어렵다고 했다. 예전에는 프로그램 안 목록과 바깥 파일로 나눠서 바꾸기와 더하기가 섞였기 때문이다. 그래서 저장 / 바꾸기(지금 체크를 지움) / 더하기(지금 체크는 그대로) / 줄이기로 나누고, 묶음마다 회색 머리글(ToolStripLabel, Tag=CaptionTag, 렌더러가 Muted로 칠함)을 단다. 합치기는 체크를 건드리지 않으므로 맨 아래에 따로 둔다. 저장한 목록은 열기와 더하기 하위 메뉴 두 곳에 나온다.
 사용자가 메뉴가 난잡하다고 했다. 같은 일(체크 바꾸기, 합치기)이 PC, 고른 INF, 보기 메뉴에 흩어져 있었고, 이름이 동작을 말하지 않았기 때문이다. 그래서 PC ▾와 고른 INF ▾를 없앴다. 체크 ▾에는 지금 체크를 바꾸는 것을 모두 더하기 / 바꾸기 / 줄이기로 둔다. 목록 ▾에는 PC 목록과 INF 목록 파일 저장·관리·합치기를 두며, 이 메뉴는 체크를 바꾸지 않는다. 보기 ▾에는 펼치기와 접기만 남긴다. 사용자는 써 본 뒤 다시 의견을 주기로 했다.
+사용자 요청: 내 팩 관리에서 .drvlist와 .drvsel을 불러와 팩에 더한다. 드라이버 추가 단추를 메뉴로 바꿨다. 파일을 먼저 고르고, 팩의 체크를 버전 그대로 둔 위에 더한 뒤 드라이버팩 창을 연다. 곧바로 만들지 않는 것은 무엇이 더해졌는지 보고 고칠 수 있게 하려는 것이다. 더한 PC 목록은 팩의 PC 목록에 이어 붙여 기록에 들어간다.
+pnputil, shutdown, dism, tar는 이름만으로 부르지 않고 System32 경로를 붙여 실행한다. Windows는 exe가 있는 폴더를 먼저 찾으므로, 관리자 권한 drvsetup 옆에 놓인 가짜 pnputil.exe가 실행될 수 있었다(리뷰에서 재현).
 
 ## Watch out
 Never ship bin\*.ini (drvcollect.ini can hold an FTP password), bin\selections or bin\dev\drvinst.exe.
@@ -68,6 +70,11 @@ PC 목록으로 고른 INF는 다시 만들기처럼 PC 목록으로 다시 고�
 In the code: MyPacksForm.AddDrivers, PackForm.OpenSelection(add), DriverService.RebuildSelection(source, paths).
 driverpack_creator.exe가 실행 중이면 bin에 빌드되지 않으므로 임시 폴더에 빌드해 메뉴를 화면 밖에서 찍어 확인했다.
 PC 장치 지우기는 체크를 그대로 두고 PC 장치 보기만 비운다. 그래서 이름을 "PC 장치 보기 비우기 (체크는 그대로)"로 바꿨다. 보이는 것 모두 체크/해제는 INF 보기에서만 켠다. 장치 보기에서는 _visible이 화면에 없는 INF 줄이기 때문이다.
+INF 목록을 더할 때 목록의 소스가 다르면 "원래 소스 읽기"를 고를 수 없게 했다. 그 소스를 읽으면 팩의 체크가 모두 사라지기 때문이다. 대신 지금 소스에서 비슷한 드라이버를 찾는다. 소스를 읽는 중이면 _pendingAdd로 미뤘다가 _pendingSel 다음에 더한다.
+- 예전 러닝의 "exe 사본 옆에 가짜 pnputil.exe를 두고 설치 시험" 방법은 이제 통하지 않는다. 진짜 pnputil이 불려 드라이버가 실제로 설치된다. 설치 과정을 시험하려면 시험용 빌드에서 Run을 바꾸거나 .sys 없는 INF만 쓴다.
+- Claude 세션은 관리자라 거부 폴더도 읽히는 경우가 있다. 읽기 실패 시험은 상속을 끊거나 Everyone 거부(icacls /deny *S-1-1-0:(RD))로 만든다.
+
+In the code: src/DriverService.cs Run (bare name → Environment.SystemDirectory). drvsetupxp는 DiInstallDriver를 직접 불러 해당 없음.
 
 ## Tried and ruled out
 재현: 보통 가상 목록, 소유자 그리기, 40px 행, 어두운 테마, 숨김, 높이 0, 최소화, 실제 드라이버팩 창(INF 53,829개, 검색어 10개 × 스크롤 위치 3개)에서 모두 재현되지 않았다. 그래서 조건을 찾는 대신 문제가 되는 코드 경로를 아예 피했다.

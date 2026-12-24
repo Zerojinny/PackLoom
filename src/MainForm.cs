@@ -516,7 +516,7 @@ namespace DrvInstaller
                     return DriverService.ChooseDrivers(present.Devices, h);
                 });
                 Log(string.Format(T("[드라이버 찾기] {0}  (기준: {1})"), src, present.Os));
-                foreach (var e in errors) Log(T("  건너뜀(읽을 수 없는 팩): ") + e);
+                foreach (var e in errors) Log(T("  건너뜀(읽을 수 없음): ") + e);
                 foreach (var c in choices.OrderBy(c => !c.Install).ThenBy(c => c.Inf.Path))
                     Log(string.Format("  {0} {1}\r\n      ← {2}: {3}", c.Install ? T("설치") : T("유지"), c.Inf, c.Device.Name.Trim(), c.Reason));
                 int infs = choices.Where(c => c.Install).Select(c => c.Inf.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();

@@ -54,7 +54,8 @@ namespace DrvInstaller
         // 내 팩 관리's 다시 만들기: tick the drivers to build the pack from (a driver list, its source read
         // first when it is another), and offer the pack's own name when it is made.
         // pcFiles: the pack's own PC lists (null: none), picked again with its pick mode after the ticks.
-        internal async void Rebuild(string selectionFile, string pack, string[] pcFiles, PickMode mode, int split = 0, string[] set = null)
+        // addSelection: an INF list ticked as well (내 팩 관리's 드라이버 추가).
+        internal async void Rebuild(string selectionFile, string pack, string[] pcFiles, PickMode mode, int split = 0, string[] set = null, string addSelection = null)
         {
             _rebuildTarget = pack;
             _rebuildSet = set;
@@ -63,13 +64,13 @@ namespace DrvInstaller
             if (f >= 0) _format.SelectedIndex = f;
             _split.SelectedIndex = split;
             Activate();
-            if (pcFiles != null)
-            {
-                if (_pcs.Count > 0) ClearPcDevices();
-                SetMode(mode);
-            }
+            // An earlier pack's PC lists would go into this pack's record: cleared even when this one has none.
+            if (_pcs.Count > 0) ClearPcDevices();
+            _pendingAdd = null; _pendingPcs = null;
+            if (pcFiles != null) SetMode(mode);
             if (!await OpenSelection(selectionFile, false)) { _rebuildTarget = null; _rebuildSet = null; return; }
-            // OpenSelection replaces the ticks and PickForPcs adds to them, so the PC lists go second.
+            // OpenSelection replaces the ticks; the added list and PickForPcs add to them, so they go after it.
+            if (addSelection != null) { if (_pendingSel != null) _pendingAdd = addSelection; else await OpenSelection(addSelection, false, true); }
             if (pcFiles != null) { if (_pendingSel != null) _pendingPcs = pcFiles; else PickForPcs(pcFiles); }
             Log(set == null ? string.Format(T("다시 만들기: 체크를 살펴본 뒤 '팩 만들기'를 누르면 {0}로 저장을 권합니다."), Path.GetFileName(pack))
                             : string.Format(T("다시 만들기: 팩 {0}개 한 벌. 체크를 살펴본 뒤 '팩 만들기'를 누르면 {1}_<{2}>로 나눠 만듭니다."),
@@ -86,6 +87,7 @@ namespace DrvInstaller
         readonly ContextMenuStrip _listsMenu = new ContextMenuStrip();
         readonly ToolStripMenuItem _savedMenu = new ToolStripMenuItem(T("저장한 INF 목록 열기")), _savedAddMenu = new ToolStripMenuItem(T("저장한 INF 목록 더하기"));
         string _pendingSel;   // driver list to tick once the driver list is read
+        string _pendingAdd;   // and one to add to those ticks
         readonly HashSet<string> _pcPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // INFs picked for _pcs
         PickMode _pcMode;     // the mode they were picked with (the last pick's)
         readonly ToolStripDropDown _filterDrop = new ToolStripDropDown { Padding = Padding.Empty };
@@ -763,6 +765,7 @@ namespace DrvInstaller
             if (!DriverService.SourceExists(src))
             {
                 Notice(T("드라이버 폴더나 팩 파일(.zip/.7z/.wim)을 고르세요."));
+                ClearPending();
                 return;
             }
             SetBusy(true, savedOnly ? T("저장한 목록 여는 중...") : T("INF 목록 읽는 중..."));
@@ -795,9 +798,9 @@ namespace DrvInstaller
                     return;
                 }
                 window.Dispose();
-                foreach (var e in errors) Log(T("건너뜀(읽을 수 없는 팩): ") + e);
+                foreach (var e in errors) Log(T("건너뜀(읽을 수 없음): ") + e);
                 if (saveFailed != null) Log(T("목록을 저장하지 못했습니다(다음 실행 때 다시 읽어야 함): ") + saveFailed);
-                else if (errors.Count > 0) Log(T("읽지 못한 팩이 있어 목록을 저장하지 않았습니다."));
+                else if (errors.Count > 0) Log(T("읽지 못한 팩이나 폴더가 있어 목록을 저장하지 않았습니다."));
                 _visible = _visibleAll = new int[0];
                 BuildDisplay();   // empty the list before its rows change under it
                 _rows = rows;
@@ -823,6 +826,7 @@ namespace DrvInstaller
                 Log(string.Format(T("{0}: INF {1}개{2}"), src, rows.Count, saved ? T(" (저장한 목록, 다시 읽으려면 '불러오기')") : ""));
                 SetBusy(false, "");
                 if (_pendingSel != null) { var f = _pendingSel; _pendingSel = null; await OpenSelection(f, true); }
+                if (_pendingAdd != null) { var f = _pendingAdd; _pendingAdd = null; await OpenSelection(f, true, true); }
                 if (_pendingPcs != null) { var p = _pendingPcs; _pendingPcs = null; PickForPcs(p); }
             }
             catch (Exception ex)
@@ -830,8 +834,12 @@ namespace DrvInstaller
                 window.Dispose();
                 Log(T("목록을 읽지 못했습니다: ") + ex.Message);
                 SetBusy(false, "");
+                ClearPending();
             }
         }
+
+        // Lists waiting for a source that failed to read: left, they would be ticked in the next source read.
+        void ClearPending() { _pendingSel = _pendingAdd = null; _pendingPcs = null; }
 
         // Tick the drivers for the devices in some PCs' device lists (drvinst collect / 이 PC 장치
         // 목록 저장), each PC matched against its own Windows; adds to the ticks already there.
@@ -1614,7 +1622,9 @@ namespace DrvInstaller
             }
             int now = _ticked.Count(t => t);
             other = other && DriverService.SourceExists(source);
-            if (other)
+            // Adding keeps the ticks here, so it never reads the list's own source instead: similar drivers are ticked.
+            if (other && add) Log(string.Format(T("목록의 소스({0})가 달라 지금 소스에서 같거나 비슷한 드라이버를 찾아 더합니다."), source));
+            if (other && !add)
             {
                 var answer = _rows.Count == 0 ? DialogResult.No
                     : Dark.Message(this, string.Format(T("이 목록은 다른 소스에서 만들었습니다:\n{0}\n\n지금 소스에서 같거나 비슷한 드라이버를 찾아 체크할 수 있습니다."), source)

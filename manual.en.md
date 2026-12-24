@@ -237,8 +237,12 @@ INFs not found keep their path in the pack; the new-version check finds drivers 
 Which PC lists were used cannot be known and is not stored, so rebuilding treats every INF as checked by hand.
 Packs that already have a record, `.wim` packs and source packs inside the source folder get no record.
 
-**Add drivers**: **Add drivers** in the bottom bar opens the driver pack window with the chosen pack's INFs (a split pack: its whole set) ticked at their versions.
-It needs no new-version check. Add PC lists or tick more INFs there and press **Create pack** to make it again under the same name.
+**Add drivers ▾**: a menu in the bottom bar. It opens the driver pack window with the chosen pack's INFs (a split pack: its whole set) ticked at their versions.
+It needs no new-version check. Press **Create pack** to make it again under the same name.
+- **Pick in the driver pack window**: add PC lists or tick more INFs in the window.
+- **Add PC list files...**: opens it with the drivers picked for the chosen `.drvlist` files (several allowed) added. These PC lists go into the pack's record too, so the next **Rebuild** picks for them again.
+- **Add INF list file...**: opens it with the chosen `.drvsel`'s INFs added. When rebuilt, they follow the new-version check like INFs ticked by hand.
+  If the list comes from another source, its own source is not read; the same or similar drivers in this source are added.
 The source is the 'Compare with' source on the right. Only INFs whose recorded path is not in that source (a new SDIO release, etc.) are looked up as the new-version check does and replaced; the log lists them.
 Those not found are left out, and the bottom bar shows how many with a red dot. INFs picked by PC lists are picked again with those PC lists, as **Rebuild** does.
 
@@ -252,7 +256,7 @@ You can keep the INFs checked in the driver pack window as a list and check them
 - **Lists ▾ → Save ticks as an INF list...**: saves under a name to `selections\<name>.drvsel`. It appears in **Ticks ▾** under **Open saved INF list / Add saved INF list ▸**.
 - **Lists ▾ → Export ticks to file... / Ticks ▾ → Open INF list file...**: exchange lists with another PC or another person.
 - **Ticks ▾ → Replace: Open saved INF list ▸ / Open INF list file...**: clears the ticks and ticks the list's INFs.
-- **Ticks ▾ → Add: Add saved INF list ▸ / Add INF list file...**: keeps the ticks and ticks the list's INFs as well; the count newly ticked is shown.
+- **Ticks ▾ → Add: Add saved INF list ▸ / Add INF list file...**: keeps the ticks and ticks the list's INFs as well; the count newly ticked is shown. A list from another source is matched to this source without asking.
   The exported file holds each INF's version and hardware IDs, so similar drivers can be found even if the receiver's source differs. Source paths are not included.
   Versions of the program from before 2026-12-20 cannot open it.
 - **INFs missing from the current source** are replaced with the newest driver that supports the same hardware IDs. A Windows 11-only driver does not replace one for Windows 10. One for a later Windows 10 build (for example 1809 and up instead of 1709) does.

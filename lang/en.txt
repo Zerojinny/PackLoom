@@ -239,8 +239,8 @@
 >[Find drivers] {0}  (for: {1})
 <[드라이버 찾기]
 >[Find drivers]
-<건너뜀(읽을 수 없는 팩):
->Skipped (unreadable pack):
+<건너뜀(읽을 수 없음):
+>Skipped (unreadable):
 <건너뜀:
 >Skipped:
 <이 소스에 .inf가 없습니다
@@ -454,8 +454,8 @@
 >: no saved list, or the source changed since. Click 'Load' to read it.
 <목록을 저장하지 못했습니다(다음 실행 때 다시 읽어야 함):
 >Unable to save the list (it must be read again next time):
-<읽지 못한 팩이 있어 목록을 저장하지 않았습니다.
->The list was not saved because some packs could not be read.
+<읽지 못한 팩이나 폴더가 있어 목록을 저장하지 않았습니다.
+>The list was not saved because some packs or folders could not be read.
 <{0}: INF {1}개{2}
 >{0}: INFs: {1}{2}
 <{0}: INF {1}개
@@ -1472,3 +1472,11 @@
 >Save ticks as an INF list...
 <INF 목록 여러 개 합치기...
 >Merge several INF lists...
+<드라이버팩 창에서 고르기
+>Pick in the driver pack window
+<더할 PC 목록 {0}개
+>PC lists to add: {0}
+<더할 INF 목록:
+>INF list to add:
+<목록의 소스({0})가 달라 지금 소스에서 같거나 비슷한 드라이버를 찾아 더합니다.
+>The list comes from another source ({0}); the same or similar drivers in this source are added.

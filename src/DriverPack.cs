@@ -945,7 +945,17 @@ namespace DrvInstaller
                 }
                 // Nothing to count while 7-Zip compresses: the bar slides.
                 if (progress != null) { progress.Start(1, 0); lock (progress) progress.Step = Lang.T("2/2단계: 합친 팩 압축 중"); progress.Begin(Path.GetFileName(outFile)); }
-                PackFolder(stage, outFile, log);
+                // Built under another name and swapped in: a failed merge keeps the file it would have replaced.
+                string full = Path.GetFullPath(outFile), part = Path.Combine(Path.GetDirectoryName(full), Path.GetFileNameWithoutExtension(full) + ".building" + Path.GetExtension(full));
+                try
+                {
+                    PackFolder(stage, part, log);
+                    SwapIn(part, full);
+                }
+                finally
+                {
+                    if (File.Exists(part)) File.Delete(part);
+                }
             }
             finally
             {
@@ -1019,8 +1029,17 @@ namespace DrvInstaller
         static void MoveInto(string from, string to)
         {
             Directory.CreateDirectory(to);
-            foreach (var d in Directory.GetDirectories(from)) Directory.Move(d, Path.Combine(to, Path.GetFileName(d)));
-            foreach (var f in Directory.GetFiles(from)) File.Move(f, Path.Combine(to, Path.GetFileName(f)));
+            // A name taken already (folder Intel\net and Intel.zip's net, or X.7z beside X.zip) gets ~2, ~3, as in a merge,
+            // so neither driver gets the other's files.
+            Func<string, string> free = name =>
+            {
+                string t = Path.Combine(to, name);
+                for (int n = 2; Directory.Exists(t) || File.Exists(t); n++)
+                    t = Path.Combine(to, Path.GetFileNameWithoutExtension(name) + "~" + n + Path.GetExtension(name));
+                return t;
+            };
+            foreach (var d in Directory.GetDirectories(from)) Directory.Move(d, free(Path.GetFileName(d)));
+            foreach (var f in Directory.GetFiles(from)) File.Move(f, free(Path.GetFileName(f)));
         }
 
         // Puts part in place of full. The old file is only moved aside until then, so a failure leaves it as it was.

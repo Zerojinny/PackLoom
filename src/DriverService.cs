@@ -880,20 +880,26 @@ namespace DrvInstaller
 
         // What counts in a folder source: INFs, catalogs and pack files, in one walk. Pack folders go to packFolders
         // without looking into them (SDIO: half a million files); null: they are folders like any other.
-        static List<FileInfo> SourceFiles(string folder, List<string> packFolders)
+        // A folder that can't be read (System Volume Information at a drive's root) is skipped and named in errors.
+        static List<FileInfo> SourceFiles(string folder, List<string> packFolders, List<string> errors = null)
         {
             var found = new List<FileInfo>();
             Action<DirectoryInfo> walk = null;
             walk = dir =>
             {
                 var subs = new List<DirectoryInfo>();
-                foreach (var e in dir.EnumerateFileSystemInfos())
+                try
                 {
-                    var f = e as FileInfo;
-                    if (f != null) { if (HasExt(f.Name, ".inf", ".cat", ".zip", ".7z", ".wim")) found.Add(f); }
-                    else if (packFolders != null && PackFolderName.IsMatch(e.Name)) packFolders.Add(e.FullName);
-                    else subs.Add((DirectoryInfo)e);
+                    foreach (var e in dir.EnumerateFileSystemInfos())
+                    {
+                        var f = e as FileInfo;
+                        if (f != null) { if (HasExt(f.Name, ".inf", ".cat", ".zip", ".7z", ".wim")) found.Add(f); }
+                        else if (packFolders != null && PackFolderName.IsMatch(e.Name)) packFolders.Add(e.FullName);
+                        else subs.Add((DirectoryInfo)e);
+                    }
                 }
+                catch (UnauthorizedAccessException ex) { if (errors != null) errors.Add(ex.Message); }   // the message names the folder
+                catch (IOException ex) { if (errors != null) errors.Add(dir.FullName + ": " + ex.Message); }
                 subs.ForEach(walk);
             };
             walk(new DirectoryInfo(Path.GetFullPath(folder).TrimEnd('\\') + "\\"));
@@ -1119,8 +1125,8 @@ namespace DrvInstaller
             if (!Directory.Exists(path)) { if (progress != null) progress.Start(1, 0); return PackRecords(path, true, out how); }
             string root = Path.GetFullPath(path).TrimEnd('\\');
             var folders = new List<string>();
-            var files = SourceFiles(root, folders);
-            var records = RecordsOf(root, files.Select(f => f.FullName));
+            var files = SourceFiles(root, folders, errors);
+            var records = RecordsOf(root, files.Select(f => f.FullName), errors);
             // Packs are read side by side (7-Zip runs, index parsing); results keep pack order.
             var packs = PacksOf(files, folders);
             var parts = new List<InfRecord>[packs.Count];
@@ -1255,16 +1261,23 @@ namespace DrvInstaller
             return RecordsOf(root, Directory.EnumerateFiles(root, "*.inf", SearchOption.AllDirectories));
         }
 
-        static List<InfRecord> RecordsOf(string root, IEnumerable<string> files)
+        // An INF that can't be read is left out and named in errors (null: not reported).
+        static List<InfRecord> RecordsOf(string root, IEnumerable<string> files, List<string> errors = null)
         {
             var records = new List<InfRecord>();
             foreach (var inf in files)
             {
                 if (!inf.EndsWith(".inf", StringComparison.OrdinalIgnoreCase)) continue; // *.inf also hits .info
-                var rec = InfRecord.Parse(inf.Substring(root.Length + 1).Replace('\\', '/'), File.ReadAllText(inf));
+                string text;
+                try { text = File.ReadAllText(inf); }
+                catch (UnauthorizedAccessException ex) { if (errors != null) errors.Add(ex.Message); continue; }
+                catch (IOException ex) { if (errors != null) errors.Add(inf + ": " + ex.Message); continue; }
+                var rec = InfRecord.Parse(inf.Substring(root.Length + 1).Replace('\\', '/'), text);
                 foreach (var cat in rec.CatalogFiles)
                 {
-                    string p = Path.Combine(Path.GetDirectoryName(inf), cat);
+                    string p;
+                    try { p = Path.Combine(Path.GetDirectoryName(inf), cat); }
+                    catch (ArgumentException) { continue; }   // a name with | or similar: no catalog of its own, as SDIO sees it
                     if (File.Exists(p)) rec.Cats[cat] = HwidSet.OsAttrOf(File.ReadAllBytes(p));
                 }
                 records.Add(rec);
@@ -2235,6 +2248,9 @@ namespace DrvInstaller
 
         static int Run(string exe, string args, out string output, int timeoutMs = 0)
         {
+            // A bare name (pnputil, shutdown, dism, tar) runs from System32: Windows looks in the exe's own folder first,
+            // so a planted pnputil.exe beside this admin program would run instead.
+            if (Path.GetFileName(exe) == exe) exe = Path.Combine(Environment.SystemDirectory, exe);
             var psi = new ProcessStartInfo(exe, args);
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
