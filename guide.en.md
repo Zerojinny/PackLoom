@@ -75,7 +75,7 @@ With many PCs, such as a computer lab, collect only each PC's device list, then 
 1. **Collect the device lists**: run `drvcollect.exe` on each PC to gather their device lists in one folder.
    A shared folder, FTP, or a USB drive all work. See [user manual section 6](manual.en.md#6-making-a-driver-pack-for-several-pcs) for how.
 2. Choose **Pick for PCs ▾ → From a PC list folder...** and pick that folder.
-3. The PC button in the top bar shows the number of PCs and models, as in "12 · models: 4". The same device on many PCs is shown as one line and picked once.
+3. The bottom bar shows the number of PCs and devices, as in "PCs: 12 · devices: 106 · found: 94 · missing: 12". The same device on many PCs is shown as one line and picked once.
 
 ![Picked with the lists of 12 PCs](docs/guide/en-03-pcs.png)
 
