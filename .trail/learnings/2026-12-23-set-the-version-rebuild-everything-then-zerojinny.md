@@ -3,7 +3,7 @@ title: "Set the version, rebuild everything, then zip the programs with the manu
 author: Zerojinny
 date: 2026-12-23
 branch: master
-cost: { minutes: 120, tokens: 911645 }
+cost: { minutes: 170, tokens: 1690552 }
 id: l-530e2e6c
 scope: repo
 status: active
@@ -41,6 +41,9 @@ v0.9.2 릴리스 때 사용자가 driverpack_creator.exe를 열어 두어 bin에
 pnputil, shutdown, dism, tar는 이름만으로 부르지 않고 System32 경로를 붙여 실행한다. Windows는 exe가 있는 폴더를 먼저 찾으므로, 관리자 권한 drvsetup 옆에 놓인 가짜 pnputil.exe가 실행될 수 있었다(리뷰에서 재현).
 - 색인은 팩 이름으로만 찾으므로, 이름이 같은 두 번째 팩부터 <팩이 든 폴더>_<팩>.drvidx로 만든다. C#과 drvsetupxp가 두 이름을 모두 찾는다. 이름 규칙을 통째로 바꾸지 않은 것은 기존 색인을 그대로 쓰기 위해서다.
 - 새 버전 모두 다시 만들기는 소스 읽기 오류가 하나라도 있으면 그 소스의 팩을 실패로 세고 기존 팩을 둔다. 빠진 드라이버로 덮어쓰는 것보다 낫다.
+사용자 요청: SDIO base(WIM)로 만든 팩을 SDIO drivers 폴더로 열어도 건너뛴다. 같은 INF라도 소스 쪽 경로가 WIM은 DP_X_26111/..., 폴더는 DP_X_26111.7z|...로 달라서 58개를 모두 다시 만들려고 했다. 팩 안 경로는 두 소스에서 같고 SDIO 팩의 버전 번호도 들어 있으므로, 이것과 DriverVer만 비교한다. INF 순서도 소스마다 다를 수 있어 보지 않는다.
+v0.9.4를 올린 뒤에야 가이드 그림에 옛 메뉴가 있는 것을 알아 zip을 두 번 바꿨다. 메뉴가 바뀐 릴리스는 zip을 만들기 전에 docs/guide 그림을 연다. 그림은 모두 어두운 테마로 맞춘다(사용자 요청).
+사용자 요청으로 v0.9.2~v0.9.4를 태그까지 지우고 v0.9.5 하나로 합쳤다. 새 릴리스를 올려 내려받아 확인한 뒤에 지워, 최신 릴리스가 비는 때가 없게 했다. 노트는 남은 이전 버전(v0.9.1) 기준으로 쓰고, 중간에 생겼다 없어진 기능은 뺀다.
 
 ## Watch out
 Never ship bin\*.ini (drvcollect.ini can hold an FTP password), bin\selections or bin\dev\drvinst.exe.
@@ -81,6 +84,13 @@ In the code: src/DriverService.cs Run (bare name → Environment.SystemDirectory
 - 늘 읽을 수 없는 폴더(관리자가 아닐 때 드라이브 맨 위의 System Volume Information)가 있는 소스는 모두 다시 만들기가 매번 건너뛴다.
 
 In the code: SameNameIndex, IndexCandidates (src/DriverService.cs, native/src/engine.cpp), RebuildAll (src/MyPacksForm.cs).
+PC 목록으로 고른 팩과 버전 번호가 없는 소스의 팩은 전처럼 항상 다시 만든다.
+
+In the code: src/MyPacks.cs SameAsMade, WouldSkip.
+- 화면 밖 촬영 프로그램을 창 숨김(-WindowStyle Hidden)으로 실행하면 빈 그림이 나온다. -NoNewWindow로 실행한다.
+- 05 그림은 소스를 SDIO.wim으로 열고 드라이버 몇 개를 더 체크해야 만들기와 건너뜀이 함께 보인다.
+
+In the code: docs/guide/, guide.ko.md, guide.en.md.
 
 ## Tried and ruled out
 재현: 보통 가상 목록, 소유자 그리기, 40px 행, 어두운 테마, 숨김, 높이 0, 최소화, 실제 드라이버팩 창(INF 53,829개, 검색어 10개 × 스크롤 위치 3개)에서 모두 재현되지 않았다. 그래서 조건을 찾는 대신 문제가 되는 코드 경로를 아예 피했다.
