@@ -832,8 +832,8 @@ namespace DrvInstaller
             catch (Exception ex)
             {
                 window.Dispose();
-                Log(T("목록을 읽지 못했습니다: ") + ex.Message);
                 SetBusy(false, "");
+                Notice(T("목록을 읽지 못했습니다: ") + ex.Message);   // after SetBusy, which would put the status back
                 ClearPending();
             }
         }
@@ -1693,6 +1693,7 @@ namespace DrvInstaller
                 DriverService.RememberListFolder(file);
             }
             SetBusy(true, T("장치 목록 저장 중..."));
+            string failed = null;
             try
             {
                 var pc = await Task.Run(() => DriverService.CollectDevices());
@@ -1700,8 +1701,9 @@ namespace DrvInstaller
                 DriverService.SaveDeviceList(file, pc);
                 Log(string.Format(T("장치 목록 저장: {0} ({1}), OEM 드라이버·드라이버 없는 장치 {2}개 -> {3}"), pc.Computer, pc.Os, pc.Devices.Count, file));
             }
-            catch (Exception ex) { Log(T("장치 목록을 저장하지 못했습니다: ") + ex.Message); }
+            catch (Exception ex) { failed = T("장치 목록을 저장하지 못했습니다: ") + ex.Message; }
             SetBusy(false, "");
+            if (failed != null) Notice(failed);
         }
 
         // Driver packs into one: the same driver folders once (DriverService.MergePacks).
@@ -1736,12 +1738,14 @@ namespace DrvInstaller
             SetBusy(true, T("드라이버팩 병합 중... (팩을 모두 풀어야 해서 오래 걸릴 수 있습니다)"));
             Log(string.Format(T("[드라이버팩 병합] {0} -> {1}"), string.Join(", ", packs.Select(Path.GetFileName)), outFile));
             var progress = new DriverService.PackProgress();
+            string failed = null;
             using (new ProgressWindow(this, progress, Text, ShowLog))
             {
                 try { await Task.Run(() => DriverService.MergePacks(packs, outFile, line => BeginInvoke((Action)(() => Log("  " + line))), progress)); }
-                catch (Exception ex) { Log(T("드라이버팩을 병합하지 못했습니다: ") + ex.Message); }
+                catch (Exception ex) { failed = T("드라이버팩을 병합하지 못했습니다: ") + ex.Message; }
             }
             SetBusy(false, "");
+            if (failed != null) Notice(failed);
         }
 
         async void BuildIndex()
@@ -1758,14 +1762,15 @@ namespace DrvInstaller
                     line => BeginInvoke((Action)(() => Log("  " + line))), progress));
                 window.Dispose();
                 if (!DriverService.IndexDirs.Contains(outDir, StringComparer.OrdinalIgnoreCase)) DriverService.IndexDirs.Add(outDir);
-                Log(failed == 0 ? T("색인 만들기 완료") : string.Format(T("색인 만들기 완료 (팩 {0}개 실패, 위 로그 참고)"), failed));   // this window's status line shows its own summary
                 SetBusy(false, "");
+                if (failed == 0) Log(T("색인 만들기 완료"));
+                else Notice(string.Format(T("색인 만들기 완료 (팩 {0}개 실패, 위 로그 참고)"), failed));
             }
             catch (Exception ex)
             {
                 window.Dispose();
-                Log(T("색인 만들기 실패: ") + ex.Message);
                 SetBusy(false, "");
+                Notice(T("색인 만들기 실패: ") + ex.Message);
             }
         }
 

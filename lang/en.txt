@@ -1480,3 +1480,5 @@
 >INF list to add:
 <목록의 소스({0})가 달라 지금 소스에서 같거나 비슷한 드라이버를 찾아 더합니다.
 >The list comes from another source ({0}); the same or similar drivers in this source are added.
+<소스를 다 읽지 못해 다시 만들지 않습니다. 기존 팩은 그대로 둡니다.
+>Part of the source could not be read, so this is not rebuilt. The existing pack is kept.

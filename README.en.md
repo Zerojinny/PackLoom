@@ -107,7 +107,7 @@ INF data (models, HWIDs, section decorations, FeatureScore, CatalogFile, `.cat` 
   only `indexes\` in the pack's folder / a chosen folder / off. Saved in `drvinst.ini` next to the exe (`SdioIndex=Auto|Same|Folder|Off`, `SdioIndexFolder=`) (the GUI uses driverpack_creator.ini).
 
 **Own indexes (`.drvidx`)**: `drvinst index <folder|pack> [<save folder>]` or **Tools ▾ → Create indexes...** in the GUI.
-Makes `<save folder>\<pack name>.drvidx` (gzip, tab-separated text) per pack. The default save folder is `<source>\indexes`.
+Makes `<save folder>\<pack name>.drvidx` (gzip, tab-separated text) per pack. The default save folder is `<source>\indexes`. When the source has another pack of the same name, the later ones get `<folder holding the pack>_<pack name>.drvidx`, and every program looks for both names (`SameNameIndex`).
 - An existing index is kept when the pack's size is unchanged (the modified time is ignored, so indexes still work after copying to another PC); only missing, stale or broken ones are remade.
 - When remaking, an SDIO index (`.bin`) is used as the base if present, and only the INFs SDIO could not parse are read from the pack. Without one, all INFs in the pack are read.
 - Preview and install use own index → SDIO index → pack, in that order. Indexes are looked for in `pack folder\indexes` and in `indexes\` of the folders above it;

@@ -209,7 +209,7 @@ the pack's INF table in the middle, the chosen pack and source on the right, and
    Results stay per pack, so they are still there when you come back from another pack (Refresh clears them).
    **Check all** above the pack list compares every pack in the list with the one source now in **Compare with**. Packs with newer versions get "New: n" on their card,
    and the bottom bar shows how many packs were checked and how many have newer versions.
-   Then **Rebuild all with new versions** in the bottom bar rebuilds every pack with newer versions, one after another, without the driver pack window.
+   Then **Rebuild all with new versions** in the bottom bar rebuilds every pack with newer versions, one after another, without the driver pack window. If part of the source (a pack, folder or INF) cannot be read, the packs made from it are not rebuilt and count as failed; the existing packs are kept.
    It asks once with the list of packs to rebuild, picks for each pack as **Rebuild** in step 3 does (a split pack with its whole set),
    and uses the compression level chosen in the driver pack window's format menu. A box shows the result at the end, and old packs not made this time are offered for deletion.
    - **New version** (blue): the source has a newer driver that supports the same hardware IDs on the same architecture.

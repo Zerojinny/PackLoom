@@ -107,7 +107,7 @@ drvinst selftest                               INF 매처(섹션 장식 포함) 
   팩과 같은 폴더의 `indexes\`만 / 지정한 폴더 / 사용 안 함. exe 옆 `drvinst.ini`(`SdioIndex=Auto|Same|Folder|Off`, `SdioIndexFolder=`)에 저장된다(GUI는 driverpack_creator.ini).
 
 **자체 색인(`.drvidx`)**: `drvinst index <폴더|팩> [<저장 폴더>]` 또는 GUI의 **도구 ▾ → 색인 만들기...**.
-팩마다 `<저장 폴더>\<팩 이름>.drvidx`(gzip, 탭 구분 텍스트)를 만든다. 기본 저장 폴더는 `<소스>\indexes`.
+팩마다 `<저장 폴더>\<팩 이름>.drvidx`(gzip, 탭 구분 텍스트)를 만든다. 기본 저장 폴더는 `<소스>\indexes`. 소스에 이름이 같은 팩이 또 있으면 두 번째부터 `<팩이 든 폴더 이름>_<팩 이름>.drvidx`로 만들고, 모든 프로그램이 두 이름을 모두 찾는다(`SameNameIndex`).
 - 이미 있는 색인은 팩의 크기가 같으면 그대로 두고(수정 시각은 보지 않음: 다른 PC로 복사해도 색인을 씀), 없거나 낡았거나 깨진 것만 다시 만든다.
 - 다시 만들 때 SDIO 색인(`.bin`)이 있으면 그것을 바탕으로 하고 SDIO가 해석하지 못한 INF만 팩에서 읽는다. 없으면 팩의 INF를 모두 읽는다.
 - 미리보기·설치는 자체 색인 → SDIO 색인 → 팩 순으로 쓴다. 색인은 `팩 폴더\indexes`와 그 위 폴더들의 `indexes\`에서 찾고,

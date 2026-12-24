@@ -1546,8 +1546,15 @@ namespace DrvInstaller
             string name = Path.GetFileNameWithoutExtension(pack) + IndexExt;
             var dirs = new List<string>(IndexDirs);
             for (var d = new FileInfo(pack).Directory; d != null; d = d.Parent) dirs.Add(Path.Combine(d.FullName, "indexes"));
-            foreach (var f in dirs.Select(d => Path.Combine(d, name)).Concat(IndexCacheDir.Length > 0 ? new[] { CacheIndexFile(pack) } : new string[0]))
+            string other = SameNameIndex(pack);
+            foreach (var f in dirs.SelectMany(d => new[] { Path.Combine(d, name), Path.Combine(d, other) }).Concat(IndexCacheDir.Length > 0 ? new[] { CacheIndexFile(pack) } : new string[0]))
                 if (File.Exists(f)) yield return Path.GetFullPath(f);
+        }
+
+        // The index name of a pack whose name another pack in the source has already: <its folder>_<pack>.drvidx.
+        static string SameNameIndex(string pack)
+        {
+            return Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(pack))) + "_" + Path.GetFileNameWithoutExtension(pack) + IndexExt;
         }
 
         // Every pack read without a fresh index of ours is indexed here, so listing it again is
@@ -1577,10 +1584,15 @@ namespace DrvInstaller
             Directory.CreateDirectory(outDir);
             int failed = 0, built = 0;
             var weight = Weights(packs);
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (progress != null) progress.Start(packs.Count, packs.Sum(weight));
             foreach (var pack in packs)
             {
-                string target = Path.Combine(outDir, Path.GetFileNameWithoutExtension(pack) + IndexExt);
+                // Two packs of one name (sub1\DP_LAN.7z, sub2\DP_LAN.7z): the later one's index gets its folder's name in front
+                // (IndexCandidates looks for both), so neither overwrites the other.
+                string name = Path.GetFileNameWithoutExtension(pack) + IndexExt;
+                if (!names.Add(name)) names.Add(name = SameNameIndex(pack));
+                string target = Path.Combine(outDir, name);
                 int before = built;
                 if (progress != null) progress.Begin(Path.GetFileName(pack));
                 try

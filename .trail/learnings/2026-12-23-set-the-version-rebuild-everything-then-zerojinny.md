@@ -3,7 +3,7 @@ title: "Set the version, rebuild everything, then zip the programs with the manu
 author: Zerojinny
 date: 2026-12-23
 branch: master
-cost: { minutes: 115, tokens: 844561 }
+cost: { minutes: 120, tokens: 911645 }
 id: l-530e2e6c
 scope: repo
 status: active
@@ -39,6 +39,8 @@ v0.9.2 릴리스 때 사용자가 driverpack_creator.exe를 열어 두어 bin에
 사용자가 메뉴가 난잡하다고 했다. 같은 일(체크 바꾸기, 합치기)이 PC, 고른 INF, 보기 메뉴에 흩어져 있었고, 이름이 동작을 말하지 않았기 때문이다. 그래서 PC ▾와 고른 INF ▾를 없앴다. 체크 ▾에는 지금 체크를 바꾸는 것을 모두 더하기 / 바꾸기 / 줄이기로 둔다. 목록 ▾에는 PC 목록과 INF 목록 파일 저장·관리·합치기를 두며, 이 메뉴는 체크를 바꾸지 않는다. 보기 ▾에는 펼치기와 접기만 남긴다. 사용자는 써 본 뒤 다시 의견을 주기로 했다.
 사용자 요청: 내 팩 관리에서 .drvlist와 .drvsel을 불러와 팩에 더한다. 드라이버 추가 단추를 메뉴로 바꿨다. 파일을 먼저 고르고, 팩의 체크를 버전 그대로 둔 위에 더한 뒤 드라이버팩 창을 연다. 곧바로 만들지 않는 것은 무엇이 더해졌는지 보고 고칠 수 있게 하려는 것이다. 더한 PC 목록은 팩의 PC 목록에 이어 붙여 기록에 들어간다.
 pnputil, shutdown, dism, tar는 이름만으로 부르지 않고 System32 경로를 붙여 실행한다. Windows는 exe가 있는 폴더를 먼저 찾으므로, 관리자 권한 drvsetup 옆에 놓인 가짜 pnputil.exe가 실행될 수 있었다(리뷰에서 재현).
+- 색인은 팩 이름으로만 찾으므로, 이름이 같은 두 번째 팩부터 <팩이 든 폴더>_<팩>.drvidx로 만든다. C#과 drvsetupxp가 두 이름을 모두 찾는다. 이름 규칙을 통째로 바꾸지 않은 것은 기존 색인을 그대로 쓰기 위해서다.
+- 새 버전 모두 다시 만들기는 소스 읽기 오류가 하나라도 있으면 그 소스의 팩을 실패로 세고 기존 팩을 둔다. 빠진 드라이버로 덮어쓰는 것보다 낫다.
 
 ## Watch out
 Never ship bin\*.ini (drvcollect.ini can hold an FTP password), bin\selections or bin\dev\drvinst.exe.
@@ -75,6 +77,10 @@ INF 목록을 더할 때 목록의 소스가 다르면 "원래 소스 읽기"를
 - Claude 세션은 관리자라 거부 폴더도 읽히는 경우가 있다. 읽기 실패 시험은 상속을 끊거나 Everyone 거부(icacls /deny *S-1-1-0:(RD))로 만든다.
 
 In the code: src/DriverService.cs Run (bare name → Environment.SystemDirectory). drvsetupxp는 DiInstallDriver를 직접 불러 해당 없음.
+- 이름과 크기가 모두 같은 두 팩은 첫 색인을 서로 쓸 수 있다(LoadIndex는 크기만 본다).
+- 늘 읽을 수 없는 폴더(관리자가 아닐 때 드라이브 맨 위의 System Volume Information)가 있는 소스는 모두 다시 만들기가 매번 건너뛴다.
+
+In the code: SameNameIndex, IndexCandidates (src/DriverService.cs, native/src/engine.cpp), RebuildAll (src/MyPacksForm.cs).
 
 ## Tried and ruled out
 재현: 보통 가상 목록, 소유자 그리기, 40px 행, 어두운 테마, 숨김, 높이 0, 최소화, 실제 드라이버팩 창(INF 53,829개, 검색어 10개 × 스크롤 위치 3개)에서 모두 재현되지 않았다. 그래서 조건을 찾는 대신 문제가 되는 코드 경로를 아예 피했다.

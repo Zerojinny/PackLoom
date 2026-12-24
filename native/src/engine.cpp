@@ -1346,7 +1346,11 @@ static vector<wstring> IndexCandidates(const wstring& pack)
         if (up == d || up.empty()) break;
         d = up;
     }
-    for (auto& d : dirs) if (IsFile(Join(d, name))) out.push_back(FullPath(Join(d, name)));
+    // A pack named as another in its source has its folder's name in front (SameNameIndex in the C# version).
+    wstring other = NameOf(DirOf(FullPath(pack))) + L"_" + name;
+    for (auto& d : dirs)
+        for (auto& n : { name, other })
+            if (IsFile(Join(d, n))) out.push_back(FullPath(Join(d, n)));
     wstring lad = LocalAppData();
     if (!lad.empty()) {
         unsigned h = 2166136261u;   // FNV-1a over the lower-case full path, as CacheIndexFile

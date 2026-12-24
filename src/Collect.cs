@@ -69,7 +69,14 @@ namespace DrvInstaller
             var ren = Ftp(dir + tmp, WebRequestMethods.Ftp.Rename, cred);
             ren.RenameTo = name;
             try { using (ren.GetResponse()) { } }
-            catch (WebException) { return "uploaded as " + tmp + " (the server refused to rename it)"; }   // the list is there; not lost
+            catch (WebException)
+            {   // The old list is gone and nothing reads .tmp: written under its own name instead; failing that, the run fails.
+                var direct = Ftp(dir + name, WebRequestMethods.Ftp.UploadFile, cred);
+                using (var s = direct.GetRequestStream()) s.Write(data, 0, data.Length);
+                using (direct.GetResponse()) { }
+                try { using (Ftp(dir + tmp, WebRequestMethods.Ftp.DeleteFile, cred).GetResponse()) { } } catch (WebException) { }
+                return "uploaded to " + dir + " (the server refused to rename, written directly)";
+            }
             return "uploaded to " + dir;
         }
 

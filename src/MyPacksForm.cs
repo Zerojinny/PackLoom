@@ -665,8 +665,10 @@ namespace DrvInstaller
                         var errors = new List<string>();
                         records = await Task.Run(() => DriverService.ListRecords(src, errors));
                         foreach (var e in errors) Log(T("소스를 읽지 못함: ") + e);
-                        sources[src] = records;
+                        // Part of the source unread: a pack made from the rest would lose its INFs there. null: every set on it fails.
+                        sources[src] = records = errors.Count > 0 ? null : records;
                     }
+                    if (records == null) { failed++; Log(T("  소스를 다 읽지 못해 다시 만들지 않습니다. 기존 팩은 그대로 둡니다.")); continue; }
                     var paths = new HashSet<string>(set.SelectMany(manualOf).SelectMany(u => u.Paths), StringComparer.OrdinalIgnoreCase);
                     PackPcs pcs = null;
                     var withPcs = set.FirstOrDefault(p => p.PcLists > 0);
