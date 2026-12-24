@@ -229,7 +229,7 @@ drvcollect            (uses drvcollect.ini)
   Checked with a local FTP server: upload, overwrite on re-run, wrong password (exit code 2). Merging the Daegu computer lab's 19 lists: 30 of 40 distinct devices found
   (the rest were software components, firmware and Citrix), 25 best INFs.
 - Format: `.7z` (default, recommended), `.zip`, `.wim` (.7z and .zip use 7-Zip, with a built-in fallback for .zip; .wim uses wimlib).
-  - **.7z is compressed the way SDIO does it**: solid, 128 MB dictionary, blocks of up to 512 MB before compression (`-ms=512m`), files sorted by type and name (`-mqs`, so the same file of several versions sits side by side), BCJ2. Compression levels: faster (`-mx=5`) / high compression (`-mx=7`, default).
+  - **.7z is compressed the way SDIO does it**: solid, blocks of up to 512 MB before compression (`-ms=512m`), each block compressed on several cores in 64 MB chunks (`-m0=LZMA2:c=64m`, which also makes the dictionary 64 MB; 2.6x faster than whole-block chunks and 5-8% bigger), files sorted by type and name (`-mqs`, so the same file of several versions sits side by side), BCJ2. Compression levels: faster (`-mx=5`) / high compression (`-mx=7`, default).
     SDIO's Synaptics touchpad selection (8.4 GB): 7z defaults 3.4 GB → these settings 239 MB (the source pack is 393 MB).
   - In a .7z the INFs and catalogs go in **a block of their own**, without BCJ2 (the same structure as SDIO's packs). Reading the INFs then does not unpack the drivers into memory.
     With a single block, 32-bit SDIO could not read big packs. 8.1 GB test: size 425 MB → 410 MB, extracting only INFs 9.8 s → 1.2 s, 32-bit SDIO indexing 2.7 s.

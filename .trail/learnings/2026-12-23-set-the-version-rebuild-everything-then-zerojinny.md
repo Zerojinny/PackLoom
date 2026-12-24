@@ -3,7 +3,7 @@ title: "Set the version, rebuild everything, then zip the programs with the manu
 author: Zerojinny
 date: 2026-12-23
 branch: master
-cost: { minutes: 35, tokens: 469469 }
+cost: { minutes: 46, tokens: 486012 }
 id: l-530e2e6c
 scope: repo
 status: active
@@ -32,6 +32,7 @@ Before tagging, set the version in src\Version.cs and native\src\version.h. Then
 
 In the code: lang/ko.txt.
 사용자 PC에서 필터를 바꿀 때 ListView.set_TopItem에서 NullReferenceException이 나며 프로그램이 죽었다. 원인: 목록이 스크롤된 상태에서 VirtualListSize를 바꾸면 .NET이 맨 위 줄을 직접 지키려 한다. 그때 Windows 목록이 맨 위 줄이 없다(-1)고 답하면 죽는다. 설치 창에서 본 것과 같은 Windows 목록의 문제다. 그래서 줄 수를 바꾸기 전에 맨 위로 올려 .NET의 그 코드가 돌지 않게 하고, 바꾼 뒤 EnsureVisible로 원래 위치를 되돌린다.
+증상(사용자): 1.75 GB 팩 하나(압축 전 10.3 GB, NVIDIA 드라이버 6개 버전)를 만드는 데 18분 47초가 걸렸다. 7-Zip은 512 MB 블록을 차례로 압축하고, 블록 하나는 덩어리 수만큼만 스레드를 쓴다. 블록 전체가 한 덩어리라 16스레드 중 약 2.7개만 썼다. 사용자가 고른 64 MB 덩어리: 1.95 GB 표본에서 215초 → 82초(2.6배), 크기 +5~8%. 7-Zip이 사전을 64 MB로 줄인다. 최대 메모리는 모든 스레드에서 5.6 GB, 팩당 4스레드에서 1.5 GB였다. 32비트와 64비트 SDIO R891의 -7z x로 풀어 1,470개 파일이 모두 원본과 같았다.
 
 ## Watch out
 Never ship bin\*.ini (drvcollect.ini can hold an FTP password), bin\selections or bin\dev\drvinst.exe.
@@ -52,6 +53,10 @@ In the code: lang/ko.txt, src/Lang.cs.
 이 수정이 실제로 막았는지는 사용자 PC에서만 확인할 수 있다. 같은 오류가 다시 나오면 그때의 스크롤 위치와 필터를 물어본다.
 
 In the code: src/PackForm.cs (BuildDisplay, LVM_GETTOPINDEX 0x1027).
+블록 배치처럼 덩어리 크기도 팩 기록에 남지 않는다. 예전 팩은 "바뀌지 않아 건너뜀"이 되므로, 새 설정으로 바꾸려면 지우고 다시 만든다.
+
+In the code: src/DriverPack.cs (PackFolder, -m0=LZMA2:c=64m), README.md, README.en.md.
 
 ## Tried and ruled out
 재현: 보통 가상 목록, 소유자 그리기, 40px 행, 어두운 테마, 숨김, 높이 0, 최소화, 실제 드라이버팩 창(INF 53,829개, 검색어 10개 × 스크롤 위치 3개)에서 모두 재현되지 않았다. 그래서 조건을 찾는 대신 문제가 되는 코드 경로를 아예 피했다.
+128 MB 덩어리: 1.6배 빠르고 +1.7%. 사용자가 64 MB를 골랐다. 블록을 따로 압축해 .7z 헤더를 직접 써서 잇기: 크기 손해가 없지만 큰 작업이고 SDIO 호환을 깰 위험이 있어 하지 않았다. -mmt만 늘리기: 덩어리가 하나면 스레드가 늘지 않는다.

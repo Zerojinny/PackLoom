@@ -848,7 +848,7 @@ namespace DrvInstaller
                 Directory.CreateDirectory(Path.GetDirectoryName(full));
                 if (File.Exists(full)) File.Delete(full);
                 var zipTime = System.Diagnostics.Stopwatch.StartNew();
-                // .7z as SDIO packs its own: solid, 128 MB dictionary, files sorted by type and name
+                // .7z as SDIO packs its own: solid, 512 MB blocks (in 64 MB chunks, below), files sorted by type and name
                 // (-mqs: the same file of each driver version sits side by side), BCJ2 for executables.
                 // On SDIO's Synaptics touchpad set (8.4 GB): 7z defaults 3.4 GB, these 239 MB, zip 4.3 GB.
                 // .zip is multithreaded too. .wim is written by wimlib: 7-Zip only stores a WIM, uncompressed.
@@ -861,7 +861,10 @@ namespace DrvInstaller
                 }
                 string mmt = "-mmt=" + (threads > 0 ? threads.ToString(CultureInfo.InvariantCulture) : "on");
                 // -ms=512m: solid blocks of at most 512 MB unpacked, as in SDIO's packs.
-                string options = ext == ".7z" ? "-mx=" + (level < 0 ? 7 : level) + " -md=128m -ms=512m -mqs=on -mf=BCJ2 " + mmt : mmt;
+                // -m0=LZMA2:c=64m: 7-Zip compresses the 512 MB blocks one after another and gives a block one thread pair per
+                // chunk, so whole-block chunks left a single pack on ~3 threads (10.3 GB of NVIDIA drivers: 18:47 on 16 threads).
+                // 64 MB chunks: 2.6x faster, 5-8% bigger; 7-Zip then keeps the dictionary at 64 MB. 32-bit SDIO unpacks it.
+                string options = ext == ".7z" ? "-mx=" + (level < 0 ? 7 : level) + " -md=128m -m0=LZMA2:c=64m -ms=512m -mqs=on -mf=BCJ2 " + mmt : mmt;
                 string add = string.Format("a -t{0} {1} \"{2}\" ", ext.Substring(1), options, full), rest = "";
                 if (ext == ".7z")
                 {   // INF and CAT in a block of their own, as in SDIO's packs: reading them then doesn't unpack
