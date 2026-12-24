@@ -26,7 +26,7 @@ The version number lives in two places, `src\Version.cs` (the C# programs) and `
 (`cmd //c build.cmd` in Git Bash does not work.)
 
 ## GUI (`driverpack_creator.exe`)
-- The first window is **Create driver pack**. At the top are **PC ▾** (save this PC's device list, pick for PC lists, manage device lists), **INF lists ▾** (.drvsel), **Tools ▾** (My packs, merge driver packs or folders, create indexes, SDIO index location) and the **Install drivers** button. **Install drivers** opens the install window described below as a separate window (with the `/install` argument it opens right at start; the install window's Restart as administrator uses this).
+- The first window is **Create driver pack**. At the top are **Ticks ▾** (add, replace or narrow with PC lists and INF lists), **Lists ▾** (save this PC's list, manage PC lists, save, export and merge INF lists), **Tools ▾** (My packs, merge driver packs or folders, create indexes, SDIO index location) and the **Install drivers** button. **Install drivers** opens the install window described below as a separate window (with the `/install` argument it opens right at start; the install window's Restart as administrator uses this).
 - Settings are kept separately in `driverpack_creator.ini` next to the exe (same keys as drvinst.ini; not shared with drvinst.exe or drvsetup.exe). Where this document says drvinst.ini, read driverpack_creator.ini for this GUI and drvsetup.ini for drvsetup.exe (or drvinst.ini if there is no drvsetup.ini but there is a drvinst.ini).
 - **Install-only `drvsetup.exe`**: a small window with only the source, the **Needs a driver** device list, the status, Extract all and Install (no **Find drivers** button). It has no device class list on the left, no details or log on the right, no search and no **Tools ▾** (indexes, SDIO index location, driver packs, device lists).
   Take only this to a PC you just want to install on (7-Zip is built in, so there is nothing else to install; settings are in drvsetup.ini next to it, or drvinst.ini if there is none). The source can also be given as an argument.
@@ -141,16 +141,16 @@ Rebuilding skips a pack whose record would be the same: made from the same versi
   - Architecture: the decorations of the model sections present (`NTamd64` → amd64, none or `NT` → x86).
 - The OS / architecture / device class / provider lists on the left are **filters**. Values checked within one list mean "any of", and lists combine as "all of"
   (e.g. OS 10/11 + architecture x64 → only drivers that fit both). The number next to each value counts with the other lists' filters applied.
-  "Select all shown/Clear all shown" checks only the drivers shown, and "Clear filters" shows everything again.
+  "Tick all shown/Untick all shown" in **Ticks ▾** checks only the drivers shown, and "Clear filters" shows everything again.
   Checks stay when filters change, so picks from several filters add up (the status line shows the number of hidden checks). Making a pack includes everything checked.
 - The last source (folder/pack) is remembered as `LastSource` in `drvinst.ini` and filled in next time. The browse dialog also opens there.
 - **A driver pack for several PCs**: collect only the device lists on each PC, then check those devices' drivers in a big source (SDIO etc.).
-  1. On each PC, `drvinst collect [<file|folder>]` (default: `<computer name>.drvlist` in the current folder) or GUI **PC ▾ → Save this PC's device list**.
+  1. On each PC, `drvinst collect [<file|folder>]` (default: `<computer name>.drvlist` in the current folder) or GUI **Lists ▾ → Save this PC's list...**.
      It holds the hardware and compatible IDs of devices using OEM drivers (`oem*.inf`) and of devices without a driver (except disabled ones), the current driver and the Windows version.
      Driver files are not collected (just the list, a few KB).
-     To give it to someone else use **Save this PC's device list for sharing...** (for a saved list, **Save for sharing** in Manage device lists): `ForSharing` replaces the PC name with a random `PC-XXXXXX`
+     To give it to someone else use **Lists ▾ → Save this PC's list for sharing...** (for a saved list, **Save for sharing** in Manage PC lists): `ForSharing` replaces the PC name with a random `PC-XXXXXX`
      and drops device instance paths (serial numbers), Bluetooth addresses and names people gave devices (Bluetooth, sound devices, phones, printers). The drivers picked are the same.
-  2. In Create driver pack, load the source list and pick with **PC ▾** from **a folder of PC lists** (the `.drvlist` files in that folder, not subfolders) or **PC list files**. Each PC is matched with its own Windows version and architecture.
+  2. In Create driver pack, load the source list and add ticks with **Ticks ▾ → Add PC list folder...** (the `.drvlist` files in that folder, not subfolders) or **Add PC list files...**. Each PC is matched with its own Windows version and architecture.
      - Best one per device: the best by the same SDIO order as installing (signed for this Windows → score → date → version).
      - Installed version (or the best): the same version as installed on that PC if the source has it, else the best.
      - All matches: every INF that fits the device (several versions).
@@ -158,7 +158,7 @@ Rebuilding skips a pack whose record would be the same: made from the same versi
      After picking, the middle switches to the **PC devices** view: for each device of the picked PCs (once per Windows and hardware ID) the picked INF, the number of candidates and the number of PCs that have it.
      Choosing a device lists its candidate INFs below in rank order (signature → ID rank → date → version), and **Why this one** (matched ID, rank, catalog signature, target Windows) on the right.
      Double-clicking another candidate or clicking the switch button changes to that INF (the old INF is unchecked unless another device uses it).
-     Each pick adds devices; **PC ▾ › Clear PC devices** empties them and turns hiding off (checks stay).
+     Each pick adds devices; **Ticks ▾ → Clear the PC devices view (ticks stay)** empties them and turns hiding off (checks stay).
      **Hide classes the PCs lack** hides drivers of classes none of those PCs has. Classes of checked drivers are never hidden, and a PC's "Other devices" (devices of unknown class) do not count as a class it has
      (because for APOs, keyboard filters, touchpads and the like the device's and the INF's class can differ). The log shows "found M of N devices" per PC and the names of devices not found.
   With this PC (32 devices), 29 devices were found among all 51,523 INFs in SDIO (27 best INFs, 205 in all, each under a second). The 3 not found were virtual devices.
@@ -168,14 +168,16 @@ Screen language (src\Lang.cs, `T` in engine.cpp for native): the Korean text in 
 When adding or changing text, update `lang\en.txt` too and check for missing entries with `tools\lang-check.ps1`. Self-tests that compare Korean text use the original through `Lang.Korean()`.
 
 Every window (main, Create driver pack, saved device lists, index dialogs) uses the dark theme (UI draft B, src\Theme.cs). Message and confirm boxes, the folder picker (Explorer-style dialog), filter lists, context menus and tooltips are dark too.
-The three windows use the inspector layout (UI draft F: top bar, list on the left, content in the middle, selection and log on the right, action bar at the bottom), and dialog buttons are in the bottom bar too. Create driver pack: at the top the **Source ▾ · PC ▾ · Pick ▾ · Filter ▾** (OS, architecture, provider) buttons and **Search** (device name, INF path, provider, hardware ID);
+The three windows use the inspector layout (UI draft F: top bar, list on the left, content in the middle, selection and log on the right, action bar at the bottom), and dialog buttons are in the bottom bar too. Create driver pack: at the top the **Source ▾ · Ticks ▾ · Pick ▾ · Filter ▾** (OS, architecture, provider) buttons and **Search** (device name, INF path, provider, hardware ID);
 on the left the device classes (found/devices in the PC devices view, checked/INFs in the All INFs view; red when devices were not found) and hiding;
 in the middle the **PC devices / All INFs** views; on the right the chosen INF (what, why, path in the pack, open folder) and the log; at the bottom the PC summary, format and Create (showing the number of chosen INFs).
 
-**Driver lists** (**INF lists ▾** at the top of the driver pack window): keep the checked INFs as a list to check them again later.
-- **Save selected INFs...**: asks for a name and saves to `bin\selections\<name>.drvsel` (asks before replacing one with the same name). It appears by name in **Open saved**;
-  rename or delete it in **Open the save folder**.
-- **Export to file... / Import from file...**: exchange `.drvsel` files anywhere (another PC, another person).
+**Driver lists** (.drvsel, INF lists in the driver pack window): keep the checked INFs as a list to check them again later.
+- The top bar menus are grouped by what they do. **Ticks ▾** holds everything that changes the ticks (Add / Replace (clears the ticks) / Narrow);
+  **Lists ▾** saves and shares files (PC lists, INF lists) and never changes the ticks.
+- **Lists ▾ → Save ticks as an INF list...**: asks for a name and saves to `bin\selections\<name>.drvsel` (asks before replacing one with the same name). It appears by name in **Ticks ▾** under **Open saved INF list ▸** (replace)
+  and **Add saved INF list ▸** (add); rename or delete it in **Open the save folder**.
+- **Lists ▾ → Export ticks to file... / Ticks ▾ → Open INF list file... / Add INF list file...**: exchange `.drvsel` files anywhere (another PC, another person). Adding keeps the ticks (`OpenSelection(add)`).
   Exported files use the **sharing format** (`SaveSharedSelection`): per INF the same data as an index (version, signed OS, models and hardware IDs), gzipped, without the source path. About 800 KB for 1,178 INFs.
 - INFs missing from the current source are replaced with the closest match (`FitList`): per hardware ID, the newest INF that runs on the same architecture and Windows (an older one if that is all there is).
   Without IDs (lists holding only paths, library INFs) it looks for the same path whose pack name differs only by date (`_26104`). The counts go to the status line and the replaced INFs to the log.
@@ -213,11 +215,11 @@ drvcollect            (uses drvcollect.ini)
   On servers that refuse renaming (write-only accounts etc.) it leaves the `.tmp` name and ends as a success.
 - Exit codes: 0 saved, 1 usage, 2 failed. A one-line result (computer, Windows, model key, device count) is written to the console.
 - Needs only .NET Framework 4.8 (standard on Windows 10/11) and no administrator rights (also runs as SYSTEM). Works on x86 and x64.
-- Give the folder of collected `.drvlist` files to **PC ▾ → Pick for a folder of PC lists...** in Create driver pack.
+- Give the folder of collected `.drvlist` files to **Ticks ▾ → Add PC list folder...** in Create driver pack.
 - **Merge the folder's lists and save**: merges lists with the same Windows (down to the build) and the same model key into one file, written to `<folder>\merged\merged_<model key>_<arch>_<version>.drvlist`.
   Devices are the union without duplicates, and the computer field lists the PC names (comma-separated), so the picks and the PC count log are the same as with the original lists (Daegu 49 PCs → 2 files, the same INFs in all three modes).
   A merged list can be merged again with new PC lists.
-- Driver pack window **PC ▾ → Manage device lists...** (merging is only here): on the left the folder's `.drvlist` files (file, device count, PCs), on the right the chosen list's Windows, model key, device count, modified time and location,
+- Driver pack window **Lists ▾ → Manage PC lists (merge, delete)...** (merging is only here): on the left the folder's `.drvlist` files (file, device count, PCs), on the right the chosen list's Windows, model key, device count, modified time and location,
   in the middle the chosen list's devices (driver INF, date, version, error code, hardware IDs). From the bottom bar you can delete the chosen lists (Del, after confirming), merge and save them (`merged` folder),
   or **Pick drivers for the selected lists** (in the open driver pack window, or a new one that loads the source list first).
   Devices are grouped by class like Device Manager and fold and unfold (click the title, Enter, ←/→). The class comes from the ClassGuid saved when collecting; older lists without that field

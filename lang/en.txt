@@ -468,16 +468,6 @@
 >Load the drivers first.
 
 # ---- PC device lists and how drivers are picked
-<이 PC 장치 목록 저장...
->Save this PC's device list...
-<PC 목록 폴더로 고르기...
->Pick for a folder of PC lists...
-<PC 목록 파일로 고르기...
->Pick for PC list files...
-<장치 목록 관리...
->Manage device lists...
-<PC 장치 지우기
->Clear PC devices
 <고르는 방식:
 >Pick:
 <장치별 최적 1개
@@ -510,8 +500,6 @@
 >Drivers will be picked for the PC device lists ({0}) once the source is loaded.
 <PC 목록(.drvlist)으로 고르면 장치마다 고른 INF와 이유가 나옵니다.
 >Pick with PC lists (.drvlist) to see the INF chosen for each device and why.
-<{0}대 · 사양 {1}종
->{0} · models: {1}
 <PC {0}대 · 장치 {1} · 찾음 {2} · 없음 {3}
 >PCs: {0} · devices: {1} · found: {2} · missing: {3}
 <이 PC 장치 목록 저장
@@ -558,10 +546,8 @@
 >Expand all
 <모두 접기
 >Collapse all
-<보이는 것 모두 선택
->Select all shown
 <보이는 것 모두 해제
->Clear all shown
+>Untick all shown
 <전체
 >All
 <버전
@@ -710,22 +696,10 @@
 >Created: {0} ({1:N0} KB, compressed in {2:0.0} s)
 
 # ---- Saved driver lists (.drvsel)
-<고른 INF
->INF lists
-<체크한 INF 저장...
->Save selected INFs...
-<저장한 것 열기
->Open saved
 <(저장한 목록 없음)
 >(no saved lists)
 <저장 폴더 열기 (이름 바꾸기·지우기)
 >Open the save folder (to rename or delete)
-<파일로 내보내기...
->Export to file...
-<파일에서 가져오기...
->Import from file...
-<여러 개 합치기...
->Merge several...
 <체크한 드라이버가 없습니다. 목록에 넣을 INF를 먼저 체크하세요.
 >No drivers are selected. Select the INFs for the list first.
 <드라이버 목록 저장
@@ -1214,8 +1188,6 @@
 >Select the folder to save to.
 <체크한 장치 %d개를 설치합니다.
 >Devices to install: %d.
-<이 PC 장치 목록 공유용으로 저장...
->Save this PC's device list for sharing...
 <PC 장치 목록 (공유용)
 >PC device list (shared)
 <공유용 드라이버 목록을 저장했습니다: INF {0}개 -> {1}
@@ -1430,3 +1402,73 @@
 >Comparing with the source
 <팩에 기록을 넣는 중
 >Adding records to the packs
+<드라이버 추가
+>Add drivers
+<팩의 드라이버를 버전 그대로 체크해 드라이버팩 창을 엽니다. PC 목록이나 INF를 더한 뒤 팩을 다시 만듭니다.
+>Opens the driver pack window with the pack's drivers ticked at their versions. Add PC lists or INFs, then make the pack again.
+<드라이버를 찾을 소스가 없습니다:
+>No source to find the drivers in:
+<팩의 드라이버를 소스에서 찾는 중...
+>Finding the pack's drivers in the source...
+<드라이버 추가: {0} ↔ {1}
+>Add drivers: {0} ↔ {1}
+<(팩 {0}개 한 벌)
+>(set of {0} packs)
+<소스에 없어 빠짐:
+>Left out, not in the source:
+<팩의 드라이버를 찾지 못했습니다:
+>Couldn't find the pack's drivers:
+<그대로 {0}개, 소스에서 경로가 바뀌어 대신한 것 {1}개, 없어서 빠진 것 {2}개
+>{0} as they are, {1} replaced (moved in the source), {2} left out (missing)
+<, PC 목록 {0}개로 다시 고름
+>, picked again for {0} PC lists
+<드라이버 {0}개는 소스에 없어 빠집니다(로그 참고).
+>{0} drivers aren't in the source and are left out (see the log).
+<드라이버팩 창에서 PC 목록이나 INF를 더한 뒤 '팩 만들기'를 누르세요.
+>Add PC lists or INFs in the driver pack window, then press 'Create pack'.
+<지금 체크에 더할 드라이버 목록
+>Driver list to add to the ticks
+<· 새로 체크 {0}개
+>· {0} newly ticked
+<저장한 INF 목록 열기
+>Open saved INF list
+<저장한 INF 목록 더하기
+>Add saved INF list
+<지금 체크를 파일로 내보내기...
+>Export ticks to file...
+<바꾸기 (지금 체크를 지움)
+>Replace (clears the ticks)
+<더하기 (지금 체크는 그대로)
+>Add (keeps the ticks)
+<줄이기
+>Narrow
+<체크
+>Ticks
+<목록
+>Lists
+<PC 목록 파일 더하기...
+>Add PC list files...
+<PC 목록 폴더 더하기...
+>Add PC list folder...
+<INF 목록 파일 더하기...
+>Add INF list file...
+<보이는 것 모두 체크
+>Tick all shown
+<INF 목록 파일 열기...
+>Open INF list file...
+<PC 장치 보기 비우기 (체크는 그대로)
+>Clear the PC devices view (ticks stay)
+<PC 목록 (.drvlist)
+>PC lists (.drvlist)
+<이 PC 목록 저장...
+>Save this PC's list...
+<이 PC 목록 공유용으로 저장...
+>Save this PC's list for sharing...
+<PC 목록 관리 (합치기·지우기)...
+>Manage PC lists (merge, delete)...
+<INF 목록 (.drvsel)
+>INF lists (.drvsel)
+<지금 체크를 INF 목록으로 저장...
+>Save ticks as an INF list...
+<INF 목록 여러 개 합치기...
+>Merge several INF lists...

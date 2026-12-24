@@ -26,7 +26,7 @@ namespace DrvInstaller
         readonly PackForm _packWindow;
         readonly WbButton _folderBtn = new WbButton { Prefix = T("폴더") }, _refresh = new WbButton(), _addRecord = new WbButton(WbButton.Look.Dashed),
                           _themeBtn = new WbButton(WbButton.Look.Icon), _sourceBtn = new WbButton { Arrow = true, Px = 36 }, _check = new WbButton { Px = 36 },
-                          _rebuild = new WbButton(WbButton.Look.Accent), _logBtn = new WbButton(WbButton.Look.Ghost),
+                          _rebuild = new WbButton(WbButton.Look.Accent), _addDrivers = new WbButton(), _logBtn = new WbButton(WbButton.Look.Ghost),
                           _checkAll = new WbButton(WbButton.Look.Ghost), _rebuildAll = new WbButton();
         readonly WbButton[] _filterBtns = FilterNames.Select(n => new WbButton(WbButton.Look.Segment)).ToArray();
         readonly TextBox _search = new TextBox(), _log = new TextBox();
@@ -252,6 +252,8 @@ namespace DrvInstaller
 
             // ---- bottom bar: status dot, the check's summary and time, the log; 다시 만들기 ----
             Setup(_rebuild, T("다시 만들기"), Rebuild);
+            Setup(_addDrivers, T("드라이버 추가"), AddDrivers);
+            _tips.SetToolTip(_addDrivers, T("팩의 드라이버를 버전 그대로 체크해 드라이버팩 창을 엽니다. PC 목록이나 INF를 더한 뒤 팩을 다시 만듭니다."));
             Setup(_rebuildAll, T("새 버전 모두 다시 만들기"), RebuildAll);
             _tips.SetToolTip(_rebuildAll, T("확인한 팩 중 새 버전이 있는 팩을 모두 다시 만듭니다. 나눠 만든 팩은 한 벌 통째로 만듭니다."));
             _rebuild.MinimumSize = new Size(px(120), 0);
@@ -261,9 +263,9 @@ namespace DrvInstaller
             _checkedAt.ForeColor = Dark.Muted;
             _checkedAt.Font = Wb.Ui(this, 12);
             var dot = _dot = new Dot { Size = new Size(px(8), px(16)) };
-            var bottom = Dark.Row(7);
+            var bottom = Dark.Row(8);
             bottom.ColumnStyles[4] = new ColumnStyle(SizeType.Percent, 100);
-            var bottomItems = new Control[] { dot, _summary, _checkedAt, _logBtn, null, _rebuildAll, _rebuild };
+            var bottomItems = new Control[] { dot, _summary, _checkedAt, _logBtn, null, _addDrivers, _rebuildAll, _rebuild };
             for (int i = 0; i < bottomItems.Length; i++)
             {
                 if (bottomItems[i] == null) continue;
@@ -356,7 +358,7 @@ namespace DrvInstaller
         void SetBusy(bool busy, string what)
         {
             _busy = busy;
-            foreach (var c in new Control[] { _folderBtn, _refresh, _addRecord, _sourceBtn, _check, _rebuild, _checkAll, _rebuildAll }) c.Enabled = !busy;
+            foreach (var c in new Control[] { _folderBtn, _refresh, _addRecord, _sourceBtn, _check, _rebuild, _addDrivers, _checkAll, _rebuildAll }) c.Enabled = !busy;
             UseWaitCursor = busy;
             _dot.Failed = false;
             if (busy) _summary.Text = what;
@@ -525,7 +527,7 @@ namespace DrvInstaller
             foreach (var s in _stats) s.Invalidate();
             if (_busy) return;
             _dot.Failed = false;
-            _check.Enabled = _rebuild.Enabled = _sourceBtn.Enabled = m != null;
+            _check.Enabled = _rebuild.Enabled = _addDrivers.Enabled = _sourceBtn.Enabled = m != null;
             _checkAll.Enabled = _all.Count > 0;
             _rebuildAll.Enabled = _all.Any(p => { var pr = ResultOf(p); return pr != null && pr.Updates.Any(u => u.Newer); });
             _summary.Text = m == null ? "" : r == null ? T("'새 버전 확인'을 누르면 비교할 소스에서 더 새 드라이버를 찾습니다.")
@@ -703,6 +705,64 @@ namespace DrvInstaller
         // driver pack window with that source, to look over and make under the same name. A pack made as one of a
         // split set is rebuilt with its whole set (picked again as one, split again the same way): alone, its PC
         // lists would pick every other pack's drivers too.
+        // 드라이버 추가: the pack (a split pack: its whole set) in the pack window with its INFs ticked at their versions, for PC
+        // lists or INFs to be added, then made again under its name. No update check: an INF still at its path in the source
+        // (a copy elsewhere too) is ticked as it is; only those the source no longer has there (another SDIO release) are
+        // looked for as 새 버전 확인 does. INFs picked for the pack's PC lists are picked again for them, as 다시 만들기 does.
+        async void AddDrivers()
+        {
+            var m = Selected();
+            if (m == null) return;
+            string src = _src.Trim().Trim('"');
+            if (!DriverService.SourceExists(src)) { _summary.Text = T("드라이버를 찾을 소스가 없습니다: ") + src; _dot.Failed = true; return; }
+            var set = DriverService.SetOf(m, _all);
+            var withPcs = set.FirstOrDefault(p => p.PcLists > 0);
+            Action<string> log = line => BeginInvoke((Action)(() => Log("  " + line)));
+            var paths = new List<string>();
+            int kept = 0, replaced = 0, missing = 0;
+            string sel;
+            string[] pcFiles = null;
+            SetBusy(true, T("팩의 드라이버를 소스에서 찾는 중..."));
+            Log(string.Format(T("드라이버 추가: {0} ↔ {1}"), m.Split > 0 ? m.Set + string.Format(T(" (팩 {0}개 한 벌)"), set.Count) : Path.GetFileName(m.File), src));
+            try
+            {
+                List<InfRecord> records;
+                using (var reading = Reading()) records = await Task.Run(() => ReadSource(src, reading.Progress));
+                var here = new HashSet<string>(records.Select(r => r.Path), StringComparer.OrdinalIgnoreCase);
+                foreach (var p in set)
+                {
+                    var entries = p.Infs.Where(e => p.PcLists == 0 || !e.FromPcs).ToList();
+                    var asIs = entries.Select(e => e.SourcePath).ToList();
+                    var fits = DriverService.Rebase(asIs, here) ?? asIs;   // the same source at another path
+                    var gone = new HashSet<PackEntry>();
+                    for (int i = 0; i < entries.Count; i++)
+                        if (here.Contains(fits[i])) { paths.Add(fits[i]); kept++; } else gone.Add(entries[i]);
+                    if (gone.Count == 0) continue;
+                    var pack = p;
+                    var updates = await Task.Run(() => DriverService.CheckPack(pack, src, log, records));
+                    foreach (var u in updates.Where(u => gone.Contains(u.Entry)))
+                    {
+                        gone.Remove(u.Entry);
+                        if (u.Paths.Count == 0) { missing++; Log(T("  소스에 없어 빠짐: ") + u.Entry.SourcePath); continue; }
+                        replaced++;
+                        paths.AddRange(u.Paths);
+                        Log("  " + u.Entry.SourcePath + " → " + string.Join(", ", u.Paths));
+                    }
+                    foreach (var e in gone) { missing++; Log(T("  소스에 없어 빠짐: ") + e.SourcePath); }
+                }
+                sel = DriverService.RebuildSelection(src, paths);
+                if (withPcs != null) pcFiles = DriverService.ExtractPcLists(withPcs.File);
+            }
+            catch (Exception ex) { SetBusy(false, ""); Log(T("팩의 드라이버를 찾지 못했습니다: ") + ex.Message); OpenLog(true); _dot.Failed = true; return; }
+            SetBusy(false, "");
+            Log(string.Format(T("  그대로 {0}개, 소스에서 경로가 바뀌어 대신한 것 {1}개, 없어서 빠진 것 {2}개"), kept, replaced, missing)
+                + (withPcs != null ? string.Format(T(", PC 목록 {0}개로 다시 고름"), pcFiles.Length) : ""));
+            _summary.Text = missing > 0 ? string.Format(T("드라이버 {0}개는 소스에 없어 빠집니다(로그 참고)."), missing) : T("드라이버팩 창에서 PC 목록이나 INF를 더한 뒤 '팩 만들기'를 누르세요.");
+            _dot.Failed = missing > 0;
+            string target = m.Split > 0 ? Path.Combine(Path.GetDirectoryName(m.File), m.Set + Path.GetExtension(m.File)) : m.File;
+            _packWindow.Rebuild(sel, target, pcFiles, withPcs != null ? withPcs.PickMode : m.PickMode, m.Split, m.Split > 0 ? set.Select(p => p.File).ToArray() : null);
+        }
+
         async void Rebuild()
         {
             var m = Selected();

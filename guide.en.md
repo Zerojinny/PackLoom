@@ -49,9 +49,9 @@ The window has four parts.
 
 Make a pack to use when you reinstall this PC.
 
-1. Choose **PC ▾ → Save this PC's device list...** to save this PC's device list (`.drvlist`).
-   To ask someone else to make the pack, save it with **Save this PC's device list for sharing...** and send it (section 4).
-2. Choose **PC ▾ → Pick for PC list files...** and pick the file you just saved.
+1. Choose **Lists ▾ → Save this PC's list...** to save this PC's device list (`.drvlist`).
+   To ask someone else to make the pack, save it with **Save this PC's list for sharing...** and send it (section 4).
+2. Choose **Ticks ▾ → Add PC list files...** and pick the file you just saved.
 3. The middle switches to the **PC devices** view, and the INF picked for each device is ticked.
 
 ![Picked with this PC's device list](docs/guide/en-02-this-pc.png)
@@ -75,7 +75,7 @@ With many PCs, such as a computer lab, collect only each PC's device list, then 
 
 1. **Collect the device lists**: run `drvcollect.exe` on each PC to gather their device lists in one folder.
    A shared folder, FTP, or a USB drive all work. See [user manual section 6](manual.en.md#6-making-a-driver-pack-for-several-pcs) for how.
-2. Choose **PC ▾ → Pick for a folder of PC lists...** and pick that folder.
+2. Choose **Ticks ▾ → Add PC list folder...** and pick that folder.
 3. The PC button in the top bar shows the number of PCs and models, as in "12 · models: 4". The same device on many PCs is shown as one line and picked once.
 
 ![Picked with the lists of 12 PCs](docs/guide/en-03-pcs.png)
@@ -85,9 +85,9 @@ With many PCs, such as a computer lab, collect only each PC's device list, then 
   (The device classes in this screenshot are in Korean because the lists were collected on Korean Windows.)
 - To add more drivers, tick them by hand in the **All INFs** view.
   Turn on **Hide classes the PCs lack** at the bottom left to hide classes these PCs don't have, so there is less to look through.
-- Save what you ticked with **INF lists ▾ → Save selected INFs...** and open it again later.
+- Save what you ticked with **Lists ▾ → Save ticks as an INF list...** and open it again later.
 
-You can share the selection you picked and fine-tuned with others through **INF lists ▾ → Export to file...** (section 4).
+You can share the selection you picked and fine-tuned with others through **Lists ▾ → Export ticks to file...** (section 4).
 
 Then click **Create pack** as in section 2. The PC lists go into the pack too, so a later rebuild (section 6) picks again for the same PCs.
 
@@ -97,25 +97,25 @@ Apart from SDIO, making a pack takes only two small files. You can send them by 
 
 | File | What it holds | Size | What the receiver does |
 |---|---|---|---|
-| PC device list `.drvlist` | One PC's devices and current drivers | about 12 KB per PC | **PC ▾ → Pick for PC list files...** |
-| INF list `.drvsel` | The selected INFs' versions and hardware IDs | about 800 KB for 1,000-odd INFs | **INF lists ▾ → Import from file...** |
+| PC device list `.drvlist` | One PC's devices and current drivers | about 12 KB per PC | **Ticks ▾ → Add PC list files...** |
+| INF list `.drvsel` | The selected INFs' versions and hardware IDs | about 800 KB for 1,000-odd INFs | **Ticks ▾ → Open INF list file...** |
 
 **Share device lists**: make a pack for a PC without going to it, and without SDIO on that PC.
 
-- The person who needs the pack: in `driverpack_creator.exe`, save with **PC ▾ → Save this PC's device list for sharing...** and send it.
-  For many PCs, pick the lists collected with `drvcollect.exe` in **PC ▾ → Manage device lists...** and click **Save for sharing**; they are saved for sharing in the `shared` folder.
+- The person who needs the pack: in `driverpack_creator.exe`, save with **Lists ▾ → Save this PC's list for sharing...** and send it.
+  For many PCs, pick the lists collected with `drvcollect.exe` in **Lists ▾ → Manage PC lists (merge, delete)...** and click **Save for sharing**; they are saved for sharing in the `shared` folder.
 - A list saved for sharing leaves out the PC name, serial numbers, Bluetooth addresses, and names people gave their devices (Bluetooth, phones, printers and so on). The drivers picked are the same.
 - The person who makes the pack: pick with the list as in section 2 or 3, make the pack, and send it back.
 
 **Share INF lists**: a list one person picked from device lists and fine-tuned by hand can be used by others as it is. Another school or a colleague with the same models takes it and makes the same pack from their own SDIO, without picking again.
 
-- The sender: when the selection is done, save it with **INF lists ▾ → Export to file...** and send it.
-- The receiver: load SDIO as in section 1, then open it with **INF lists ▾ → Import from file...**. Then click **Create pack**.
+- The sender: when the selection is done, save it with **Lists ▾ → Export ticks to file...** and send it.
+- The receiver: load SDIO as in section 1, then open it with **Ticks ▾ → Open INF list file...**. Then click **Create pack**.
 - The exported file holds each INF's version and hardware IDs, not source paths, so it works even if the receiver's SDIO release differs.
   The same INF is ticked if it is there; otherwise the newest driver that supports the same hardware IDs (a Windows 11-only driver does not replace one for Windows 10).
   The status line shows "INFs in the list: n, as they are: n, similar: n, not found: n", and the log lists the replaced INFs.
-- If a list you got is big, keep only what you need with **INF lists ▾ → Keep only what this PC needs** or **Keep only what PC lists need...**.
-- Combine lists from several people with **INF lists ▾ → Merge several...**.
+- If a list you got is big, keep only what you need with **Ticks ▾ → Keep only what this PC needs** or **Keep only what PC lists need...**.
+- Combine lists from several people into one with **Lists ▾ → Merge several INF lists...**, or add them to the ticks one by one with **Ticks ▾ → Add INF list file...**.
 - PackLoom 0.9.0 or later can open them (programs from before 2026-12-20 can't).
 
 See [user manual section 7](manual.en.md#7-saving-driver-lists-drvsel) for details.

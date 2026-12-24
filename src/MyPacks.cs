@@ -746,8 +746,13 @@ namespace DrvInstaller
         // The source INFs a rebuild takes, as a driver list (.drvsel) in the run's temp folder.
         public static string RebuildSelection(string source, IEnumerable<PackUpdate> updates)
         {
+            return RebuildSelection(source, updates.SelectMany(u => u.Paths));
+        }
+
+        public static string RebuildSelection(string source, IEnumerable<string> paths)
+        {
             string file = Path.Combine(NewTempDir("drvinst_sel_"), "rebuild" + SelectionExt);
-            SaveSelection(file, source, updates.SelectMany(u => u.Paths).Distinct(StringComparer.OrdinalIgnoreCase));
+            SaveSelection(file, source, paths.Distinct(StringComparer.OrdinalIgnoreCase));
             return file;
         }
     }

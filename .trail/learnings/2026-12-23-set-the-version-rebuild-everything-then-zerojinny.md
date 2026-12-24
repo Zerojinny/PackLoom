@@ -3,7 +3,7 @@ title: "Set the version, rebuild everything, then zip the programs with the manu
 author: Zerojinny
 date: 2026-12-23
 branch: master
-cost: { minutes: 47, tokens: 497629 }
+cost: { minutes: 80, tokens: 635898 }
 id: l-530e2e6c
 scope: repo
 status: active
@@ -34,6 +34,9 @@ In the code: lang/ko.txt.
 사용자 PC에서 필터를 바꿀 때 ListView.set_TopItem에서 NullReferenceException이 나며 프로그램이 죽었다. 원인: 목록이 스크롤된 상태에서 VirtualListSize를 바꾸면 .NET이 맨 위 줄을 직접 지키려 한다. 그때 Windows 목록이 맨 위 줄이 없다(-1)고 답하면 죽는다. 설치 창에서 본 것과 같은 Windows 목록의 문제다. 그래서 줄 수를 바꾸기 전에 맨 위로 올려 .NET의 그 코드가 돌지 않게 하고, 바꾼 뒤 EnsureVisible로 원래 위치를 되돌린다.
 증상(사용자): 1.75 GB 팩 하나(압축 전 10.3 GB, NVIDIA 드라이버 6개 버전)를 만드는 데 18분 47초가 걸렸다. 7-Zip은 512 MB 블록을 차례로 압축하고, 블록 하나는 덩어리 수만큼만 스레드를 쓴다. 블록 전체가 한 덩어리라 16스레드 중 약 2.7개만 썼다. 사용자가 고른 64 MB 덩어리: 1.95 GB 표본에서 215초 → 82초(2.6배), 크기 +5~8%. 7-Zip이 사전을 64 MB로 줄인다. 최대 메모리는 모든 스레드에서 5.6 GB, 팩당 4스레드에서 1.5 GB였다. 32비트와 64비트 SDIO R891의 -7z x로 풀어 1,470개 파일이 모두 원본과 같았다.
 v0.9.2 릴리스 때 사용자가 driverpack_creator.exe를 열어 두어 bin에 빌드하지 못했다(CS0016). 프로그램을 닫게 하지 않고, build.cmd를 복사해 %~dp0를 저장소 경로로, bin\을 다른 폴더로 바꿔 빌드했다. 그 폴더의 exe와 .exe.config로 zip을 만들었다. 스크립트가 쓰는 .exe.config도 그 폴더에 함께 생긴다.
+사용자 요청: 내 팩에 PC 목록이나 INF를 더해 같은 이름으로 다시 만든다. 새 버전 확인을 거치면 더하려던 것과 상관없이 버전이 바뀌기 때문에, 기록 경로가 지금 소스에 있으면 그 INF를 그대로 체크한다. 경로가 없는 INF(SDIO 새 판)만 CheckPack처럼 찾아 대신하고 로그에 남긴다. 드라이버 목록을 지금 체크에 더하는 가져오기도 둔다. 더하기는 체크를 잃지 않으므로 묻지 않는다.
+사용자가 메뉴에서 기능을 찾기 어렵다고 했다. 예전에는 프로그램 안 목록과 바깥 파일로 나눠서 바꾸기와 더하기가 섞였기 때문이다. 그래서 저장 / 바꾸기(지금 체크를 지움) / 더하기(지금 체크는 그대로) / 줄이기로 나누고, 묶음마다 회색 머리글(ToolStripLabel, Tag=CaptionTag, 렌더러가 Muted로 칠함)을 단다. 합치기는 체크를 건드리지 않으므로 맨 아래에 따로 둔다. 저장한 목록은 열기와 더하기 하위 메뉴 두 곳에 나온다.
+사용자가 메뉴가 난잡하다고 했다. 같은 일(체크 바꾸기, 합치기)이 PC, 고른 INF, 보기 메뉴에 흩어져 있었고, 이름이 동작을 말하지 않았기 때문이다. 그래서 PC ▾와 고른 INF ▾를 없앴다. 체크 ▾에는 지금 체크를 바꾸는 것을 모두 더하기 / 바꾸기 / 줄이기로 둔다. 목록 ▾에는 PC 목록과 INF 목록 파일 저장·관리·합치기를 두며, 이 메뉴는 체크를 바꾸지 않는다. 보기 ▾에는 펼치기와 접기만 남긴다. 사용자는 써 본 뒤 다시 의견을 주기로 했다.
 
 ## Watch out
 Never ship bin\*.ini (drvcollect.ini can hold an FTP password), bin\selections or bin\dev\drvinst.exe.
@@ -60,6 +63,11 @@ In the code: src/DriverPack.cs (PackFolder, -m0=LZMA2:c=64m), README.md, README.
 그러면 bin의 exe는 예전 버전으로 남는다. 사용자가 프로그램을 닫은 뒤 build.cmd를 다시 돌려야 한다.
 
 In the code: build.cmd.
+PC 목록으로 고른 INF는 다시 만들기처럼 PC 목록으로 다시 고른다. CheckPack 결과에 없는 사라진 INF도 빠진 수에 센다. 그러지 않으면 조용히 빠진다.
+
+In the code: MyPacksForm.AddDrivers, PackForm.OpenSelection(add), DriverService.RebuildSelection(source, paths).
+driverpack_creator.exe가 실행 중이면 bin에 빌드되지 않으므로 임시 폴더에 빌드해 메뉴를 화면 밖에서 찍어 확인했다.
+PC 장치 지우기는 체크를 그대로 두고 PC 장치 보기만 비운다. 그래서 이름을 "PC 장치 보기 비우기 (체크는 그대로)"로 바꿨다. 보이는 것 모두 체크/해제는 INF 보기에서만 켠다. 장치 보기에서는 _visible이 화면에 없는 INF 줄이기 때문이다.
 
 ## Tried and ruled out
 재현: 보통 가상 목록, 소유자 그리기, 40px 행, 어두운 테마, 숨김, 높이 0, 최소화, 실제 드라이버팩 창(INF 53,829개, 검색어 10개 × 스크롤 위치 3개)에서 모두 재현되지 않았다. 그래서 조건을 찾는 대신 문제가 되는 코드 경로를 아예 피했다.

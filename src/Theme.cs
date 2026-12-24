@@ -418,6 +418,7 @@ namespace DrvInstaller
             protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
             {
                 if (!e.Item.Enabled) e.TextColor = Disabled;   // the default GrayText is too dark here
+                else if (e.Item is ToolStripLabel && (e.Item.Tag as string) == CaptionTag) e.TextColor = Muted;   // a menu's group heading
                 base.OnRenderItemText(e);
             }
         }
