@@ -1622,8 +1622,13 @@ namespace DrvInstaller
             SetBusy(false, "");
             string result = string.Format(T("드라이버팩 {0}개 중 {1}개 만듦"), jobs.Count, jobs.Count - failed - skipped)
                 + (skipped > 0 ? string.Format(T(", 바뀌지 않아 건너뜀 {0}개"), skipped) : "") + (failed > 0 ? string.Format(T(", 실패 {0}개"), failed) : "");
-            result += "  ·  " + string.Format(T("걸린 시간 {0}"), took.Elapsed.ToString(@"h\:mm\:ss"));
+            string time = string.Format(T("걸린 시간 {0}"), took.Elapsed.ToString(@"h\:mm\:ss")), counted = result;
+            result += "  ·  " + time;
             Notice(result, failed > 0);
+            // Asked for: making takes long enough to walk away, so its end gets a box (with the log a click away).
+            if (Dark.Message(this, counted + "\n" + time, Text, MessageBoxButtons.YesNo, failed > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information,
+                             MessageBoxDefaultButton.Button2, T("로그 보기"), T("닫기")) == DialogResult.Yes)
+                ShowLog();
             // A rebuilt set: its packs not written again (a source pack renamed in the new release, a class gone) are stale.
             if (made == null || failed > 0) return;
             // Saved under another name or as one file: the old set is not replaced.

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -157,36 +158,41 @@ namespace DrvInstaller
             }
         }
 
-        // Prefer the recorded relative location. A moved INF is paired only when its filename is unambiguous.
+        // The pack folder's version differs in each SDIO release: "drivers/DP_LAN_26111/x/a.inf" -> "DP_LAN/x/a.inf".
+        static readonly Regex PackVersion = new Regex(@"^(?:.*/)?(DP_[^/]+)_\d{5}/", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        // Each selected INF with the pack's own it stands for, the surest match first: the same path, the same path in another
+        // release, the same name and version, then a name only one INF left on each side has.
         int[] CompareSelection()
         {
             var old = _made.Set.SelectMany(m => m.Infs).ToList();
+            var now = Ticked().Select(r => new PackEntry { PackPath = DriverService.PackPathOf(r.Record.Path), DriverVer = r.DriverVer }).ToList();
             var result = new[] { old.Count, 0, 0, 0 };
             _delta.Clear();
-            var byPath = old.ToLookup(e => e.PackPath, StringComparer.OrdinalIgnoreCase);
-            var byName = old.ToLookup(e => FileName(e.PackPath), StringComparer.OrdinalIgnoreCase);
-            var used = new HashSet<PackEntry>();
-            var selected = Ticked();
-            var names = selected.ToLookup(r => FileName(r.Record.Path), StringComparer.OrdinalIgnoreCase);
-            foreach (var r in selected)
+            Action<int, PackEntry, PackEntry> add = (key, was, isNow) =>
             {
-                string path = DriverService.PackPathOf(r.Record.Path), name = FileName(path);
-                var match = byPath[path].FirstOrDefault(e => !used.Contains(e));
-                if (match == null && byName[name].Count() == 1 && names[name].Count() == 1) match = byName[name].First();
-                if (match != null)
-                {
-                    used.Add(match);
-                    if (match.DriverVer == r.DriverVer) continue;
-                }
-                int key = match == null ? 1 : 2;
                 result[key]++;
-                if (_changeIndex == key) _delta.Add(new[] { name, match == null ? "—" : match.DriverVer, r.DriverVer, path });
-            }
-            foreach (var e in old.Where(e => !used.Contains(e)))
+                if (_changeIndex == key) _delta.Add(new[] { FileName((isNow ?? was).PackPath), was == null ? "—" : was.DriverVer, isNow == null ? "—" : isNow.DriverVer, (isNow ?? was).PackPath });
+            };
+            var keys = new Func<PackEntry, string>[] { e => e.PackPath, e => PackVersion.Replace(e.PackPath, "$1/"), e => FileName(e.PackPath) + "|" + e.DriverVer, e => FileName(e.PackPath) };
+            for (int k = 0; k < keys.Length; k++)
             {
-                result[3]++;
-                if (_changeIndex == 3) _delta.Add(new[] { FileName(e.PackPath), e.DriverVer, "—", e.PackPath });
+                var left = old.GroupBy(keys[k], StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => new Queue<PackEntry>(g), StringComparer.OrdinalIgnoreCase);
+                var once = k < keys.Length - 1 ? null : new HashSet<string>(now.GroupBy(keys[k], StringComparer.OrdinalIgnoreCase).Where(g => g.Count() == 1).Select(g => g.Key), StringComparer.OrdinalIgnoreCase);
+                var rest = new List<PackEntry>();
+                foreach (var e in now)
+                {
+                    string key = keys[k](e);
+                    Queue<PackEntry> same;
+                    if (!left.TryGetValue(key, out same) || same.Count == 0 || once != null && (same.Count > 1 || !once.Contains(key))) { rest.Add(e); continue; }
+                    var was = same.Dequeue();
+                    if (was.DriverVer != e.DriverVer) add(2, was, e);
+                }
+                now = rest;
+                old = left.Values.SelectMany(q => q).ToList();
             }
+            foreach (var e in now) add(1, null, e);
+            foreach (var e in old) add(3, e, null);
             return result;
         }
 
@@ -237,9 +243,16 @@ namespace DrvInstaller
             _syncingOutput = false;
         }
 
+        // Only a pack's extension is replaced: "pack v1.2" is a name, not a ".2" file.
+        static string WithExt(string file, string ext)
+        {
+            bool pack = new[] { ".7z", ".zip", ".wim" }.Contains(Path.GetExtension(file).ToLowerInvariant());
+            return (pack ? file.Substring(0, file.Length - Path.GetExtension(file).Length) : file) + ext;
+        }
+
         string OutputFile()
         {
-            if (_target != null) return Path.ChangeExtension(_target, FormatExt());
+            if (_target != null) return WithExt(_target, FormatExt());
             if (_made != null) return Path.Combine(Path.GetDirectoryName(_made.File), _made.Name + FormatExt());
             return Path.Combine(DriverService.MyPackFolder, "drivers" + FormatExt());
         }
@@ -255,7 +268,7 @@ namespace DrvInstaller
             })
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                _target = Path.ChangeExtension(dlg.FileName, ext);
+                _target = WithExt(dlg.FileName, ext);
             }
             _search.Clear();
             _navClass = null;

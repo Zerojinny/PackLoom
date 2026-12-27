@@ -64,7 +64,7 @@ Make a pack to use when you reinstall this PC.
   In this example, 16 of 17 devices have a match. Click **Unmatched** to see the remaining device. Devices that work with Windows' own drivers are not in the list.
 
 4. In **Pack settings**, check .7z, high compression and One file, then click **Create pack**.
-5. Name the file to save (for example `MyPC.7z`) and the pack is made. The status bar shows the elapsed time.
+5. Name the file to save (for example `MyPC.7z`) and the pack is made. A box with the time it took appears at the end.
 
 You can use the pack as the source of `drvsetup.exe`, or unpack it and install from Device Manager. A `.7z` pack also works in SDIO when you put it in SDIO's `drivers` folder.
 
