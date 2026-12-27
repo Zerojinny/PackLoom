@@ -41,7 +41,7 @@ The window has four parts.
 - **Device class on the left**: drivers grouped by class, as in Device Manager. Click a class to show only its INFs in the middle. The numbers are "selected/all".
 - **The list in the middle**: **All INFs** shows every INF in the source. **PC devices** shows the devices picked with PC lists (section 2). The INFs you tick go into the pack.
 - **The right panel**: details of the selected line (version, supported Windows, path in the pack).
-- Use the summary buttons to see all INFs, selected INFs, target PC devices or unmatched devices. Open **Pack settings** to choose the format, compression, split and destination. **Estimate size** shows the unpacked size. Review each file in **Packs to make** before clicking **Create pack**.
+- Click a card at the top (**All INFs**, **Selected INF**, **Target PCs**, **Unmatched**) to show that list in the middle. The **Summary** button hides or shows the cards. Open **Pack settings** to choose the format, compression, split and destination. **Estimate size** shows the unpacked size. Review each file in **Packs to make** before clicking **Create pack**.
 
 > You can make a pack by ticking INFs by hand in All INFs. But SDIO has over 50,000 INFs, so they are usually picked automatically from a PC's device list, as in the next section.
 
@@ -63,8 +63,8 @@ Make a pack to use when you reinstall this PC.
 - A class number in red (for example 5/6 for network adapters) means a device the source has no driver for.
   In this example, 16 of 17 devices have a match. Click **Unmatched** to see the remaining device. Devices that work with Windows' own drivers are not in the list.
 
-4. In **Pack settings**, check .7z, high compression and One file, then click **Create pack**.
-5. Name the file to save (for example `MyPC.7z`) and the pack is made. A box with the time it took appears at the end.
+3. In **Pack settings**, check .7z, high compression and One file, then click **Create pack**.
+4. Name the file to save (for example `MyPC.7z`) and the pack is made. A box with the time it took appears at the end.
 
 You can use the pack as the source of `drvsetup.exe`, or unpack it and install from Device Manager. A `.7z` pack also works in SDIO when you put it in SDIO's `drivers` folder.
 
@@ -88,7 +88,7 @@ With many PCs, such as a computer lab, collect only each PC's device list, then 
 
 You can share the selection you picked and fine-tuned with others through **Lists ▾ → Export to a file...** (section 4).
 
-Then click **Create pack** as in section 2. The PC lists go into the pack too, so a later rebuild (section 6) picks again for the same PCs.
+Then click **Pack settings** and **Create pack** as in section 2. The PC lists go into the pack too, so a later rebuild (section 6) picks again for the same PCs.
 
 ## 4. Share device lists and INF lists
 
@@ -109,7 +109,7 @@ Apart from SDIO, making a pack takes only two small files. You can send them by 
 **Share INF lists**: a list one person picked from device lists and fine-tuned by hand can be used by others as it is. Another school or a colleague with the same models takes it and makes the same pack from their own SDIO, without picking again.
 
 - The sender: when the selection is done, save it with **Lists ▾ → Export to a file...** and send it.
-- The receiver: load SDIO as in section 1, then open it with **Lists ▾ → Replace ticks from an INF list file...**. Then click **Create pack**.
+- The receiver: load SDIO as in section 1, then open it with **Lists ▾ → Replace ticks from an INF list file...**. Then click **Pack settings** and **Create pack**.
 - The exported file holds each INF's version and hardware IDs, not source paths, so it works even if the receiver's SDIO release differs.
   The same INF is ticked if it is there; otherwise the newest driver that supports the same hardware IDs (a Windows 11-only driver does not replace one for Windows 10).
   The status line shows "INFs in the list: n, as they are: n, similar: n, not found: n", and the log lists the replaced INFs.
@@ -150,6 +150,7 @@ This works because a pack made with PackLoom carries a record (`drvpack.txt`) of
 2. In the driver pack window, read the updated SDIO with **Source ▾ → Read again**.
 3. Click **Pack ▾ → Open a made pack...** in the top bar and choose the pack. For split packs, choosing one opens the whole set.
 4. In the **In the pack** table, check the version **In the pack** against the **New version**.
+   - Click the cards **Added**, **Version changed** or **To remove** at the top to see just those INFs.
    - A driver **Not in source** is left out of the new pack.
    - A pack made with PC lists is picked again with the same PC lists. To add drivers, add PC lists with **Add drivers ▾**.
    - For split packs, the **Packs to make** view shows which packs will be made and which skipped.
@@ -158,7 +159,7 @@ In the example below, adding two INFs means only 2 of the 58 packs need rebuildi
 
 ![A split set opened in the Packs to make view](docs/guide/en-05-made.png)
 
-5. Click **Create pack** and save under the original name.
+5. Click **Pack settings**, check what will be done, then click **Create pack**. The packs are made again under their original names, after asking before it replaces files.
    You are asked at the end whether to delete old packs not made this time (for example ones SDIO renamed).
 
 ## 7. Faster: the SDIO base

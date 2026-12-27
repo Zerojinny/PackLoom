@@ -81,8 +81,7 @@ Click **Log ▸** at the bottom to open the log. The checkbox in the list header
 Devices appear under device classes (bold rows) as in Device Manager. A class row's checkbox checks or clears every device in that class that has a driver to install (no class rows when one class is chosen on the left).
 The sun/moon button switches between light and dark mode (drvsetup.exe has it too).
 Choosing a source finds its drivers right away. When the window opens, it finds them by itself if the driver pack window has read that source before; for a new source click **Find drivers**.
-Use **Source ▾** to load a folder or pack. **Pack ▾** opens existing packs and merges packs or folders. **Tools ▾** includes SDIO base and indexing.
-Saving this PC's device list and managing PC lists are in the **Lists ▾** menu of the same window.
+Creating indexes, the SDIO base, merging packs and saving PC lists are not in this install window but in the driver pack window's **Tools ▾**, **Pack ▾** and **Lists ▾** menus (chapters 6 to 8).
 Without administrator rights only finding drivers works; click **Restart as administrator** to install (the whole driverpack_creator.exe restarts as administrator and opens the install window right away).
 
 > An administrator window does not accept files dragged from a normal Explorer (a Windows limit).
@@ -109,7 +108,7 @@ RebootAfter=60
 
 - drvsetup.exe's automatic install shows an "Installing in N seconds" window first. Clicking **Cancel** installs nothing and stays in the window (closes with `/auto`),
   so you can fix the checks and click **Install** yourself. **Install now** does not wait.
-  The wait is `AutoInstallDelay` (default 10 s, `0` installs right away), also changed in the **Settings...** window.
+  The wait is `AutoInstallDelay` (default 10 s, `0` installs right away), also changed in the **Settings** window.
 - `AutoInstall=1` in the ini is for runs a person starts, so the result stays in the window after installing. For deployments that must close at the end, use `/auto`.
 - The restart runs as a Windows countdown, and the signed-in user sees a notice. Running `shutdown /a` in a command window cancels it.
 - `RebootAfter=0` restarts right away; `-1` does not restart (default).
@@ -175,7 +174,7 @@ The result is `<computer name>.drvlist`, overwritten on each run. No administrat
    - Best one per device: the best by the same rules as installing (default)
    - Installed version: the version installed on that PC if the source has it, else the best
    - All matches: every INF that fits (several versions)
-4. In the **PC devices** view in the middle, check the INF picked for each device and the candidates. Double-click another candidate to switch.
+4. In the **PC devices** view in the middle, check the INF picked for each device and the candidates. To switch, choose the device and click another candidate on the right.
 5. If you want drivers beyond the automatic picks, check them by hand in the **All INFs** view.
    Turning on **Hide classes the PCs lack** on the left hides classes the loaded PCs do not have (e.g. the INFs for Bluetooth or card readers if the PCs have none),
    so there is less to choose from. It only changes the view: the checks and the pack to make stay the same, and turning it off shows them again.
@@ -183,7 +182,7 @@ The result is `<computer name>.drvlist`, overwritten on each run. No administrat
    - Drivers whose INF class differs from the actual device, such as APO components and keyboard filters, may be hidden too.
      That is why drivers already checked are always shown, whatever their class.
 
-**③ Make the pack** Use the summary buttons to see all INFs, selected INFs, target PC devices or unmatched devices. Open **Pack settings** to choose the format, compression, split and destination. **Estimate size** shows the unpacked size. Review each file in **Packs to make** before clicking **Create pack**.
+**③ Make the pack**: Click a card at the top (**All INFs**, **Selected INF**, **Target PCs**, **Unmatched**) to show that list in the middle. The **Summary** button hides or shows the cards. Open **Pack settings** to choose the format, compression, split and destination. **Estimate size** shows the unpacked size. Review each file in **Packs to make** before clicking **Create pack**.
   Compression depends on the format. `.7z` faster / **high compression** (default, the same settings as SDIO's packs with 512 MB blocks),
   `.wim` not compressed / XPRESS / **LZX** (default) / LZMS.
 `.7z` compresses the way SDIO does and is the smallest. `.zip` is fast but can be several times bigger.
@@ -214,7 +213,8 @@ It has no effect on installing or on other programs. With this record, a pack ma
    - **Partly missing** / **Not in source**: the source lacks some or all of the devices the INF served. They are left out of the new pack.
    - **None**: neither the pack nor the source has a driver for the device.
 3. To add drivers, add PC lists with **Add drivers ▾**, tick them under **All INFs**, or use **Add drivers ▾ → Add INF list**.
-4. **Create pack** offers to save under the original name. The pack is swapped in only when finished, so if making it fails, the original pack stays.
+   The cards at the top, **Added**, **Version changed** and **To remove**, show those INFs with the version in the pack and the new version.
+4. Click **Pack settings**, check what will be done, then click **Create pack**. It keeps the original name and asks only before replacing files. To use another name, set it with **Choose output...**. The pack is swapped in only when finished, so if making it fails, the original pack stays.
 
 Click **Close** to stop. The ticks stay.
 
@@ -382,7 +382,7 @@ are done in the C# tools. The rules for picking drivers (SDIO rules) are the sam
 
 - Run without arguments: the install window opens, with the source box (**Folder...**, **Pack file...**), the checked list, the log and the **Install** button.
   Like drvsetup.exe there is no **Find drivers** button; drivers are found automatically at start, after installing, and when you choose a source (**Folder...** / **Pack file...**, or Enter in the source box).
-  As in drvsetup.exe, devices appear one per line under device class rows (checking a class row = the whole class), with the columns device, decision and picked driver.
+  As in drvsetup.exe, devices appear one per line under device class rows (checking a class row = the whole class), with the columns device, decision, current version, selected version and picked driver.
   Hovering a device line briefly shows the INF and version (current → new) and why it was picked.
   When running with `AutoInstall=1` in the ini, failures and results do not stop it with message boxes; they go to the status line and log (the restart notice still appears). `/auto` always closes at the end.
 - `drvsetupxp.exe <source>`: opens the window with the source filled in.
@@ -419,6 +419,14 @@ vs_BuildTools.exe --add Microsoft.VisualStudio.Component.VC.v141.x86.x64 --add M
 If the build prints `Toolset: v141_xp ...`, it is for XP. If it prints `WARNING: XP toolset not installed`, the exe runs only on Windows 7 and later.
 
 ## 12. What's new
+
+### 2026-12-27
+
+- The driver pack window's menus are now **Source ▾**, **Pack ▾**, **Add drivers ▾**, **Selection ▾**, **Lists ▾** and **Tools ▾** (chapters 6 and 7). **Pick for PCs ▾** and **INF lists ▾** are gone. Adding ticks from lists is under **Add drivers ▾**; saving lists and replacing the ticks are under **Lists ▾**.
+- Merging packs is under **Pack ▾**, and the **Install** button at the top right opens the install window.
+- Cards at the top count all INFs, selected INFs, target PCs and unmatched devices, and clicking one shows its list. With a made pack open they show what is added, changed in version and to be removed (chapter 6).
+- The format, compression, split and destination are all set under **Pack settings**, where you check the packs to make before clicking **Create pack**. **Estimate size** shows the unpacked size (chapter 6).
+- drvsetup.exe now shows the PC's specs, cards by status, and the current and selected versions, and has a **Simple mode**. drvsetupxp.exe can switch to Simple mode too (chapter 4).
 
 ### 2026-12-24
 
