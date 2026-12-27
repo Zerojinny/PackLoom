@@ -205,7 +205,7 @@ enum { IDC_SOURCE = 100, IDC_FOLDER, IDC_FILE, IDC_PREVIEW, IDC_LIST, IDC_LOG, I
 enum { WM_APP_LOG = WM_APP + 1, WM_APP_PREVIEWED, WM_APP_INSTALLED, WM_APP_STEP };
 
 struct App {
-    HWND wnd = nullptr, source, folderBtn, fileBtn, list, log, installBtn, status, aboutBtn, modeBtn, overview, specs;
+    HWND wnd = nullptr, source, folderBtn, fileBtn, list, log, installBtn, status, aboutBtn, modeBtn, overview, specs, specs2;
     bool simple = false;
     HFONT font = nullptr, bold = nullptr;   // bold: the class rows
     Settings settings;
@@ -797,6 +797,15 @@ static wstring SystemSummary()
          + (name.empty() ? L"Windows" : name) + L" " + release + Fmt(L"  (%d)  ", os.build) + (os.arch == L"amd64" ? L"x64" : os.arch);
 }
 
+// One label per line: a static with SS_ENDELLIPSIS draws a single line and drops the line break.
+static void ShowSpecs()
+{
+    wstring all = SystemSummary();
+    size_t at = all.find(L"\r\n");
+    SetWindowTextW(g.specs, all.substr(0, at).c_str());
+    SetWindowTextW(g.specs2, all.substr(at + 2).c_str());
+}
+
 static void Layout(int w, int h)
 {
     const int m = 8, rowH = 24, btnW = 80, logH = 150;
@@ -804,7 +813,8 @@ static void Layout(int w, int h)
     MoveWindow(g.folderBtn, w - 2 * btnW - 2 * m, m, btnW, rowH, TRUE);
     MoveWindow(g.fileBtn, w - btnW - m, m, btnW, rowH, TRUE);
     int specTop = m + rowH + m, modeTop = specTop + 44;
-    MoveWindow(g.specs, m, specTop, w - 2*m, 42, TRUE);
+    MoveWindow(g.specs, m, specTop, w - 2*m, 20, TRUE);
+    MoveWindow(g.specs2, m, specTop + 21, w - 2*m, 20, TRUE);
     int listTop = modeTop + rowH + m, bottomTop = h - m - rowH;
     MoveWindow(g.modeBtn, w - 136, modeTop, 128, rowH, TRUE);
     MoveWindow(g.overview, m, g.simple ? h / 2 - 46 : modeTop + 3, g.simple ? w - 2*m : w - 152, rowH, TRUE);
@@ -911,7 +921,9 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         g.log = make(L"EDIT", L"", WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, WS_EX_CLIENTEDGE, IDC_LOG);
         g.status = make(L"STATIC", L"", SS_LEFTNOWORDWRAP | SS_ENDELLIPSIS, 0, IDC_STATUS);
         g.aboutBtn = make(L"BUTTON", T(L"정보"), WS_TABSTOP, 0, IDC_ABOUT);
-        g.specs = make(L"STATIC", SystemSummary().c_str(), SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS, 0, 0);
+        g.specs = make(L"STATIC", L"", SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS, 0, 0);
+        g.specs2 = make(L"STATIC", L"", SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS, 0, 0);
+        ShowSpecs();
         g.modeBtn = make(L"BUTTON", T(L"간편 모드"), WS_TABSTOP, 0, IDC_MODE);
         g.overview = make(L"STATIC", L"", SS_CENTER | SS_CENTERIMAGE, 0, 0);
         SendMessageW(g.overview, WM_SETFONT, (WPARAM)g.bold, TRUE);
@@ -1028,7 +1040,7 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         g.preview = std::move(*p);
         delete p;
         g.previewed = SourceText();
-        SetWindowTextW(g.specs, SystemSummary().c_str());
+        ShowSpecs();
         FillList();
         for (auto& e : g.preview.errors) AppendLog(T(L"건너뜀: ") + e);
         size_t devs, infs = InstallCount(g.preview, devs);
