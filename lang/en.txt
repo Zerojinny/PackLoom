@@ -1323,8 +1323,8 @@
 >New version
 <저장
 >Saving
-<원래 이름으로 저장하기를 권합니다. 새 팩이 다 만들어진 뒤에 바꾸므로, 실패해도 원래 팩은 남습니다.
->Its own name is offered. The old pack is replaced only when the new one is complete, so it stays if making fails.
+<이름을 따로 정하지 않으면 원래 이름으로 만듭니다. 새 팩이 다 만들어진 뒤에 바꾸므로, 실패해도 원래 팩은 남습니다.
+>It keeps its original name unless you choose another. The old pack is replaced only when the new one is complete, so it stays if making fails.
 <시간
 >Time
 <PC 목록으로 고른 팩은 건너뛰지 않고 모두 다시 만듭니다.

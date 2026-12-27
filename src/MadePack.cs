@@ -390,7 +390,7 @@ namespace DrvInstaller
             var row = _devices.SelectedItems.Count == 1 ? _devices.SelectedItems[0].Tag : null;
             var h = row as HandRow;
             Line(_saveCap, T("저장"));
-            string save = T("원래 이름으로 저장하기를 권합니다. 새 팩이 다 만들어진 뒤에 바꾸므로, 실패해도 원래 팩은 남습니다.");
+            string save = T("이름을 따로 정하지 않으면 원래 이름으로 만듭니다. 새 팩이 다 만들어진 뒤에 바꾸므로, 실패해도 원래 팩은 남습니다.");
             if (_planView)
             {
                 Line(_inKind, T("만들 팩"));
