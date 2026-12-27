@@ -36,7 +36,7 @@ namespace DrvInstaller
         static readonly string[] ModeShort = { T("최적 1개"), T("설치된 버전"), T("같은 장치용 전부") };   // on the PC로 고르기 button
 
         string _source;
-        readonly WbButton _sourceBtn = new WbButton { Prefix = T("소스"), Arrow = true }, _pcBtn = new WbButton { Prefix = T("PC로 고르기"), Arrow = true },
+        readonly WbButton _sourceBtn = new WbButton { Prefix = T("소스"), Arrow = true }, _pcBtn = new WbButton { Prefix = T("선택 관리"), Arrow = true },
                           _filterBtn = new WbButton(WbButton.Look.Dashed), _themeBtn = new WbButton(WbButton.Look.Icon), _logBtn = new WbButton(WbButton.Look.Ghost);
         readonly ToolStripMenuItem[] _modeItems = new ToolStripMenuItem[ModeNames.Length];
         readonly ContextMenuStrip _sourceMenu = new ContextMenuStrip(), _pcMenu = new ContextMenuStrip(), _infMenu = new ContextMenuStrip();
@@ -44,7 +44,7 @@ namespace DrvInstaller
         string _chipKey;
         readonly ToolTip _tips = new ToolTip();
         readonly ToolStripMenuItem _clearPcs;
-        readonly WbButton _infBtn = new WbButton { Text = T("INF 목록"), Arrow = true };   // the ticks as lists (.drvsel)
+        readonly WbButton _infBtn = new WbButton { Text = T("목록 관리"), Arrow = true };   // the ticks as lists (.drvsel)
         readonly WbButton _madeBtn = new WbButton(), _installBtn = new WbButton(), _toolsBtn = new WbButton { Text = T("도구"), Arrow = true };
         readonly ContextMenuStrip _toolsMenu = new ContextMenuStrip();
 
@@ -100,8 +100,9 @@ namespace DrvInstaller
 
         readonly DarkCheckedListBox[] _groups = GroupNames.Select(n => new DarkCheckedListBox { CheckOnClick = true, IntegralHeight = false, Dock = DockStyle.Fill }).ToArray();
         readonly Button _clearFilter = new Button();
+        readonly Label formatCaption;
         readonly WbButton _make = new WbButton(WbButton.Look.Accent), _formatBtn = new WbButton { Arrow = true };
-        readonly ContextMenuStrip _formatMenu = new ContextMenuStrip();
+
         readonly ComboBox _format = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly ComboBox _split = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly Label _summary = new Label { AutoSize = true }, _pcNote = new Label { AutoSize = true, ForeColor = Dark.Muted };
@@ -137,7 +138,9 @@ namespace DrvInstaller
             Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 9.75f);   // the mock's 13 px
             float k = DeviceDpi / 96f;
             ClientSize = new Size((int)(1320 * k), (int)(860 * k));
-            MinimumSize = new Size((int)(1030 * k), (int)(520 * k));   // the top and bottom bars whole, the source name cut short
+            MinimumSize = new Size((int)(940 * k), (int)(540 * k));
+            ClientSize = new Size(Math.Min(ClientSize.Width, Screen.PrimaryScreen.WorkingArea.Width - (int)(24*k)),
+                                  Math.Min(ClientSize.Height, Screen.PrimaryScreen.WorkingArea.Height - (int)(50*k)));
             StartPosition = FormStartPosition.CenterParent;
             _source = initialSource ?? "";
             _bold = new Font(Font, FontStyle.Bold);
@@ -178,10 +181,15 @@ namespace DrvInstaller
                 menu.Items.Add(new ToolStripLabel(text) { Tag = Dark.CaptionTag });
             };
             Action pickFolder = () => { var d = PickFolder(string.Format(T("PC 장치 목록(*{0}) 폴더"), DriverService.DeviceListExt)); if (d != null) PickForPcs(DriverService.DeviceListFiles(d).ToArray()); };
-            heading(_pcMenu, T("맞는 드라이버 더하기 (지금 체크는 그대로)"));
-            Dark.AddMenu(_pcMenu, T("이 PC에 맞는 것"), () => PickForPcs(ThisPc));
-            Dark.AddMenu(_pcMenu, T("PC 목록 파일..."), () => PickForPcs(null));
-            Dark.AddMenu(_pcMenu, T("PC 목록 폴더..."), pickFolder);
+            heading(_addMenu, T("PC 목록 (.drvlist)"));
+            Dark.AddMenu(_addMenu, T("이 PC에 맞는 것"), () => PickForPcs(ThisPc));
+            Dark.AddMenu(_addMenu, T("PC 목록 파일..."), () => PickForPcs(null));
+            Dark.AddMenu(_addMenu, T("PC 목록 폴더..."), pickFolder);
+            heading(_addMenu, T("INF 목록 (.drvsel)"));
+            Dark.AddMenu(_addMenu, T("INF 목록 파일 더하기..."), () => ImportSelection(true));
+            _addMenu.Items.Add(_savedAddMenu);
+            _addMenu.Opening += delegate { FillSavedMenu(); };
+            Dark.MenuButton(_addBtn, _addMenu);
             heading(_pcMenu, T("고르는 방식"));
             for (int m = 0; m < ModeNames.Length; m++)
             {
@@ -191,17 +199,17 @@ namespace DrvInstaller
             heading(_pcMenu, T("체크 줄이기"));
             Dark.AddMenu(_pcMenu, T("이 PC에 필요한 것만 남기기"), () => PickForPcs(ThisPc, true));
             Dark.AddMenu(_pcMenu, T("PC 목록에 필요한 것만 남기기..."), () => PickForPcs(null, true));
-            heading(_pcMenu, T("PC 목록 (.drvlist)"));
-            Dark.AddMenu(_pcMenu, T("이 PC 목록 저장..."), () => SaveDeviceList(false));
-            Dark.AddMenu(_pcMenu, T("이 PC 목록 공유용으로 저장..."), () => SaveDeviceList(true));
-            Dark.AddMenu(_pcMenu, T("PC 목록 관리 (합치기·지우기)..."), () => new ListsForm(() => { Activate(); return this; }).Show(this));
+            heading(_infMenu, T("PC 목록 (.drvlist)"));
+            Dark.AddMenu(_infMenu, T("이 PC 목록 저장..."), () => SaveDeviceList(false));
+            Dark.AddMenu(_infMenu, T("이 PC 목록 공유용으로 저장..."), () => SaveDeviceList(true));
+            Dark.AddMenu(_infMenu, T("PC 목록 관리 (합치기·지우기)..."), () => new ListsForm(() => { Activate(); return this; }).Show(this));
             _pcMenu.Items.Add(new ToolStripSeparator());
             _clearPcs = Dark.AddMenu(_pcMenu, T("PC 장치 보기 비우기 (체크는 그대로)"), ClearPcDevices);
             _clearPcs.Enabled = false;
             Dark.MenuButton(_pcBtn, _pcMenu);
             heading(_infMenu, T("체크 가져오기"));
             _infMenu.Items.Add(_savedMenu);
-            _infMenu.Items.Add(_savedAddMenu);
+            Dark.AddMenu(_infMenu, T("INF 파일로 체크 바꾸기..."), () => ImportSelection(false));
             heading(_infMenu, T("체크 저장"));
             Dark.AddMenu(_infMenu, T("INF 목록으로 저장..."), SaveSelection);
             Dark.AddMenu(_infMenu, T("파일로 내보내기..."), ExportSelection);
@@ -214,15 +222,18 @@ namespace DrvInstaller
             _search.HandleCreated += delegate { SendMessage(_search.Handle, 0x1501 /* EM_SETCUEBANNER */, (IntPtr)1, T("장치, INF, 제공자")); };
             _search.TextChanged += delegate { QueueFilter(); };
             var search = new SearchBox(_search) { Size = new Size(px(240), px(34)) };
-            Setup(_madeBtn, T("만든 팩 열기..."), OpenMade);
+            _madeBtn.Text = T("팩");
+            _madeBtn.Arrow = true;
+            Dark.AddMenu(_packMenu, T("만든 팩 열기..."), OpenMade);
+            Dark.MenuButton(_madeBtn, _packMenu);
             _tips.SetToolTip(_madeBtn, T("전에 만든 팩을 지금 소스와 견주어 새 버전으로 바꾸거나 드라이버를 더합니다."));
             Setup(_installBtn, T("설치 창"), OpenInstall);
             _tips.SetToolTip(_installBtn, T("이 PC에 드라이버를 설치하는 창을 엽니다."));
             Setup(_themeBtn, "", () => { Dark.Toggle(); DriverService.LightTheme = Dark.Light; SaveTheme(); UpdateThemeButton(); });
             UpdateThemeButton();
             Dark.AddMenu(_toolsMenu, T("SDIO base 만들기/업데이트..."), () => { using (var f = new BaseForm(wim => { _source = wim; LoadList(); })) f.ShowDialog(this); });
-            Dark.AddMenu(_toolsMenu, T("드라이버팩 합치기..."), MergePacks);
-            Dark.AddMenu(_toolsMenu, T("드라이버 폴더 합치기..."), MergeFolders);
+            Dark.AddMenu(_packMenu, T("드라이버팩 합치기..."), MergePacks);
+            Dark.AddMenu(_packMenu, T("드라이버 폴더 합치기..."), MergeFolders);
             _toolsMenu.Items.Add(new ToolStripSeparator());
             Dark.AddMenu(_toolsMenu, T("색인 만들기..."), BuildIndex);
             Dark.AddMenu(_toolsMenu, T("SDIO 색인 위치..."), EditSdioIndexPlace);
@@ -246,29 +257,27 @@ namespace DrvInstaller
             Dark.AddMenu(_toolsMenu, T("정보 및 라이선스..."), () => Dark.About(this));
             Dark.MenuButton(_toolsBtn, _toolsMenu);
             var appTitle = new Label { Text = "PackLoom", AutoSize = true, Font = Wb.Ui(this, 15, FontStyle.Bold) };
-            var top = Dark.Row(10);
-            top.ColumnStyles[4] = new ColumnStyle(SizeType.Percent, 100);
-            var topItems = new Control[] { appTitle, _sourceBtn, _pcBtn, _infBtn, null, search, _madeBtn, _installBtn, _toolsBtn, _themeBtn };
+            var topItems = new Control[] { appTitle, _sourceBtn, _madeBtn, _addBtn, _pcBtn, _infBtn, null, _toolsBtn, _installBtn, _themeBtn };
+            var top = Dark.Row(topItems.Length);
+            top.ColumnStyles[6] = new ColumnStyle(SizeType.Percent, 100);
             for (int i = 0; i < topItems.Length; i++)
             {
                 if (topItems[i] == null) continue;
                 topItems[i].Anchor = AnchorStyles.Left;
-                topItems[i].Margin = new Padding(i == 0 ? 0 : px(5), 0, i == 0 ? px(13) : px(5), 0);   // 10 px apart, the title 8 more
+                topItems[i].Margin = new Padding(px(4), 0, px(4), 0);
                 top.Controls.Add(topItems[i], i, 0);
             }
-            top.Padding = new Padding(px(16), px(10), px(16), px(10));
+            top.Padding = new Padding(px(12), px(10), px(12), px(10));
             Wb.Edges(top, AnchorStyles.Bottom);
-            // Long names (source, another language) take room from the search box, then from the source's name, not from the buttons at the right end.
             Action fitTop = () =>
             {
-                int others = topItems.Where(c => c != null && c != search && c != _sourceBtn).Sum(c => c.Width + c.Margin.Horizontal);
-                int room = ClientSize.Width - top.Padding.Horizontal - search.Margin.Horizontal - _sourceBtn.Margin.Horizontal - others;
-                search.Width = Math.Max(px(100), Math.Min(px(240), room - _sourceBtn.FullSize().Width));
-                _sourceBtn.MaximumSize = new Size(Math.Max(px(100), room - search.Width), 0);
+                int room = ClientSize.Width - top.Padding.Horizontal - _sourceBtn.Margin.Horizontal
+                    - topItems.Where(c => c != null && c != _sourceBtn).Sum(c => c.Width + c.Margin.Horizontal);
+                _sourceBtn.MaximumSize = new Size(Math.Max(px(85), Math.Min(px(320), room)), 0);
             };
-            foreach (var c in topItems) if (c != null && c != search) c.SizeChanged += delegate { fitTop(); };
-            _sourceBtn.TextChanged += delegate { fitTop(); };   // a name cut off keeps its size when it changes
+            foreach (var c in topItems) if (c != null && c != _sourceBtn) c.SizeChanged += delegate { fitTop(); };
             ClientSizeChanged += delegate { fitTop(); };
+            fitTop();
 
             // Filter drop-down: values checked in one list are OR'ed, lists are AND'ed (10/11 + x64 =
             // drivers for both); the counts follow the other lists' filters.
@@ -321,20 +330,23 @@ namespace DrvInstaller
             _showDevices.Enabled = false;
             _showDevices.Margin = new Padding(0, 0, px(2), 0);
             _showInfs.Margin = _showPlan.Margin = new Padding(0);
-            Setup(_showPlan, "", () => SetView(false, true));
+            Setup(_showPlan, "", ReviewPack);
+            Setup(_selectedTab, T("선택한 INF"), () => SetView(false, false, true));
             _showPlan.Visible = false;
             var viewSeg = new RoundPanel { Padding = new Padding(px(3)) };
-            viewSeg.Controls.Add(_showDevices);
             viewSeg.Controls.Add(_showInfs);
+            viewSeg.Controls.Add(_selectedTab);
+            viewSeg.Controls.Add(_showDevices);
             viewSeg.Controls.Add(_showPlan);
             Setup(_foldBtn, T("모두 펼치기"), () => { if (AllOpen()) _open.Clear(); else _open.UnionWith(_heads.Select(h => h.Key)); BuildDisplay(); });
             _title.Font = Wb.Ui(this, 14, FontStyle.Bold);
             _status.Font = Wb.Ui(this, 12);
             var bar = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 6, Margin = new Padding(0), Padding = new Padding(px(14), px(10), px(14), px(10)) };
             for (int i = 0; i < 6; i++) bar.ColumnStyles.Add(new ColumnStyle(i == 5 ? SizeType.Percent : SizeType.AutoSize, 100));
-            var barItems = new Control[] { viewSeg, _title, _chips, _filterBtn, _foldBtn, _status };
+            var barItems = new Control[] { _title, _chips, _filterBtn, _foldBtn, null, _status };
             for (int i = 0; i < barItems.Length; i++)
             {
+                if (barItems[i] == null) continue;
                 barItems[i].Anchor = i == 5 ? AnchorStyles.Left | AnchorStyles.Right : AnchorStyles.Left;   // the count takes what is left and is cut first
                 barItems[i].Margin = new Padding(i == 0 ? 0 : px(4), 0, i == 0 ? px(10) : i == 1 ? px(6) : px(4), 0);
                 bar.Controls.Add(barItems[i], i, 0);
@@ -346,17 +358,19 @@ namespace DrvInstaller
             // Virtual list with its own check images: setting Checked on 50k real items hangs the window.
             _list.VirtualMode = true;
             _list.StateImageList = Dark.CheckImages(px(16));
-            Wb.Table(_list, new[] { 1, 3, 4 }, new[] { 2, 5 }, new[] { .30f, .20f, .15f, .13f, .10f, .12f });
+            Wb.Table(_list, new[] { 1, 2 }, new int[0], new[] { .41f, .22f, .21f, .16f },
+                (item,col) => col == 3 && item.SubItems[3].Text.Length > 0 ?
+                    (item.SubItems[3].Text == T("PC 자동") ? new[] { Dark.ChipBack, Dark.ChipText } : new[] { Dark.NavOn, Dark.Good }) : null);
             _list.RetrieveVirtualItem += (s, e) =>
             {
                 // The list can ask for an old index while VirtualListSize catches up with a shorter _display.
-                if (e.ItemIndex >= _display.Length) { e.Item = new ListViewItem(new[] { "", "", "", "", "", "" }); return; }
+                if (e.ItemIndex >= _display.Length) { e.Item = new ListViewItem(new[] { "", "", "", "" }); return; }
                 int entry = _display[e.ItemIndex];
                 if (entry < 0)
                 {
                     var h = _heads[-entry - 1];
                     int ticked = h.Value.Count(i => _ticked[i]);
-                    e.Item = new ListViewItem(new[] { (_open.Contains(h.Key) ? "▼ " : "▶ ") + h.Key + " (" + h.Value.Length + ")", "", "", "", "", "" })
+                    e.Item = new ListViewItem(new[] { (_open.Contains(h.Key) ? "▼ " : "▶ ") + h.Key + " (" + h.Value.Length + ")", "", "", "" })
                     { StateImageIndex = ticked == 0 ? 0 : ticked == h.Value.Length ? 1 : 2, Font = _bold };
                     return;
                 }
@@ -364,7 +378,7 @@ namespace DrvInstaller
                 e.Item = new ListViewItem(new[]
                 {
                     (_flat ? "" : "    ") + r.Device, FileName(r.Record.Path),   // the pack and folder: 팩 안 경로 on the right
-                    r.Provider, Version(r.DriverVer), VerDate(r.DriverVer), string.Join(", ", r.Os) + " · " + string.Join(", ", r.Arch),
+                    Version(r.DriverVer), SelectionLabel(entry),
                 }) { StateImageIndex = _ticked[entry] ? 1 : 0 };
             };
             // Box = tick (a header ticks its whole class); a header's text folds it open/closed.
@@ -407,10 +421,8 @@ namespace DrvInstaller
             };
             _list.Columns.Add(T("장치 종류 / 장치"), px(300));
             _list.Columns.Add("INF", px(200));
-            _list.Columns.Add(T("제공자"), px(150));
             _list.Columns.Add(T("버전"), px(130));
-            _list.Columns.Add(T("날짜"), px(95));
-            _list.Columns.Add(T("대상"), px(130));
+            _list.Columns.Add(T("선택 방식"), px(130));
 
             // PC device view: each distinct device with the INF picked for it (its candidates on the right).
             _devices.Dock = DockStyle.Fill;
@@ -447,7 +459,11 @@ namespace DrvInstaller
             {
                 if (e.Column != 0 || UseWaitCursor) return;
                 bool tick = tickable().Any(i => !i.Checked);
-                foreach (var i in tickable().ToList()) i.Checked = tick;
+                foreach (var item in tickable())
+                    foreach (int row in TickRows(item.Tag)) _ticked[row] = tick;
+                SyncDeviceChecks();
+                _list.Invalidate();
+                UpdateStatus();
             };
             _devicePanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             _devicePanel.Controls.Add(_devices, 0, 0);
@@ -576,56 +592,12 @@ namespace DrvInstaller
             _format.SelectedIndex = 0;
             _split.Items.AddRange(SplitNames);
             _split.SelectedIndex = 0;
-            // One menu button for both (the mock's 형식 select); the boxes keep the choice for Make and 다시 만들기.
-            var checks = new List<KeyValuePair<ToolStripMenuItem, Func<bool>>>();   // each item and whether it is the choice now
-            var levels = new List<KeyValuePair<ToolStripMenuItem, string>>();        // a level item and the format it is for
-            heading(_formatMenu, T("파일 형식"));
-            for (int f = 0; f < _format.Items.Count; f++) { int at = f; checks.Add(new KeyValuePair<ToolStripMenuItem, Func<bool>>(Dark.AddMenu(_formatMenu, (string)_format.Items[f], () => _format.SelectedIndex = at), () => _format.SelectedIndex == at)); }
-            heading(_formatMenu, T("나누기"));
-            for (int f = 0; f < SplitNames.Length; f++) { int at = f; checks.Add(new KeyValuePair<ToolStripMenuItem, Func<bool>>(Dark.AddMenu(_formatMenu, SplitNames[f], () => _split.SelectedIndex = at), () => _split.SelectedIndex == at)); }
-            heading(_formatMenu, T("압축"));
-            var levelHead = _formatMenu.Items.Cast<ToolStripItem>().Skip(_formatMenu.Items.Count - 2).ToArray();   // its line and heading: none for .zip
-            for (int l = 0; l < SevenZipLevels.Length; l++)
-            {
-                int at = l;
-                var item = Dark.AddMenu(_formatMenu, SevenZipLevels[l], () => { _7zLevel = at; UpdateFormatButton(); });
-                checks.Add(new KeyValuePair<ToolStripMenuItem, Func<bool>>(item, () => _7zLevel == at));
-                levels.Add(new KeyValuePair<ToolStripMenuItem, string>(item, ".7z"));
-            }
-            for (int l = 0; l < WimLevels.Length; l++)
-            {
-                int at = l;
-                var item = Dark.AddMenu(_formatMenu, WimLevels[l], () => { _wimLevel = at; UpdateFormatButton(); });
-                checks.Add(new KeyValuePair<ToolStripMenuItem, Func<bool>>(item, () => _wimLevel == at));
-                levels.Add(new KeyValuePair<ToolStripMenuItem, string>(item, ".wim"));
-            }
-            Action showChoices = () =>
-            {
-                foreach (var c in checks) c.Key.Checked = c.Value();
-                foreach (var l in levels) l.Key.Visible = l.Value == FormatExt();
-                foreach (var h in levelHead) h.Visible = levels.Any(l => l.Value == FormatExt());
-            };
-            _formatMenu.Opening += delegate { showChoices(); };
-            // It stays open while the format, the split and the level are picked, its bottom edge at the button.
-            _formatMenu.Closing += (s, e) =>
-            {
-                if (e.CloseReason != ToolStripDropDownCloseReason.ItemClicked) return;
-                e.Cancel = true;
-                BeginInvoke((Action)(() =>   // later: the item's Click, which takes the choice, comes after this
-                {
-                    int bottomEdge = _formatMenu.Bottom;
-                    showChoices();
-                    _formatMenu.PerformLayout();
-                    if (bottomEdge <= _formatBtn.PointToScreen(Point.Empty).Y + 1) _formatMenu.Top = bottomEdge - _formatMenu.Height;
-                    else _formatMenu.Top = Math.Min(_formatMenu.Top, Screen.FromControl(this).WorkingArea.Bottom - _formatMenu.Height);
-                }));
-            };
-            _format.SelectedIndexChanged += delegate { UpdateFormatButton(); };
+            _format.SelectedIndexChanged += delegate { SyncLevels(); UpdateFormatButton(); };
             _split.SelectedIndexChanged += delegate { UpdateFormatButton(); };
-            Dark.MenuButton(_formatBtn, _formatMenu);
-            _formatBtn.AccessibleName = T("형식");
-            var formatCaption = new Label { Text = T("형식"), AutoSize = true, ForeColor = Dark.Muted, Font = Wb.Ui(this, 12) };
-            Setup(_make, T("팩 만들기"), Make);
+            _formatBtn.Arrow = false;
+            Setup(_formatBtn, "", ReviewPack);
+            formatCaption = new Label { Text = T("형식"), AutoSize = true, ForeColor = Dark.Muted, Font = Wb.Ui(this, 12) };
+            Setup(_make, T("팩 설정으로"), () => { if (_planView) Make(); else ReviewPack(); });
             _make.MinimumSize = new Size(px(120), 0);
             _summary.Font = Wb.Ui(this, 13);
             _pcNote.Font = Wb.Ui(this, 12);
@@ -663,7 +635,7 @@ namespace DrvInstaller
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.Controls.Add(top, 0, 0);
             root.Controls.Add(MakeStrip(px), 0, 1);
-            root.Controls.Add(middle, 0, 2);
+            root.Controls.Add(Workspace(middle, viewSeg, search, rightPanel, px), 0, 2);
             root.Controls.Add(_log, 0, LogRow);
             root.Controls.Add(bottom, 0, 4);
             Controls.Add(root);
@@ -672,7 +644,7 @@ namespace DrvInstaller
             top.BackColor = bottom.BackColor = rightPanel.BackColor = right.BackColor = actions.BackColor = Dark.Panel;
             _nav.BackColor = _list.BackColor = _devices.BackColor = _plan.BackColor = Dark.Back;
             _strip.BackColor = Dark.RowSel;
-            foreach (ToolStrip strip in new ToolStrip[] { _sourceMenu, _pcMenu, _infMenu, _filterDrop, _toolsMenu, _formatMenu, _repickMenu }) Dark.Apply(strip);
+            foreach (ToolStrip strip in new ToolStrip[] { _sourceMenu, _pcMenu, _infMenu, _filterDrop, _toolsMenu, _addMenu, _packMenu, _repickMenu }) Dark.Apply(strip);
             Dark.Apply(filters);
             // Not again when a driver list or PC lists already started a load (it would clear their ticks).
             // At start only a source read before is opened, while the source is unchanged; packs are not read.
@@ -694,6 +666,7 @@ namespace DrvInstaller
             string src = Src();
             _startLast.Text = src.Length == 0 ? "" : string.Format(T("지난번 소스: {0}"), src);
             _startAgain.Visible = src.Length > 0;
+            _workspaceHead.Visible = !empty;
             _body.Enabled = !empty;   // under the start page: no Tab stops there
             if (empty) _start.BringToFront(); else _body.BringToFront();
         }
@@ -703,7 +676,7 @@ namespace DrvInstaller
         {
             string ext = FormatExt(), level = ext == ".7z" ? SevenZipLevels[_7zLevel] : ext == ".wim" ? WimLevels[_wimLevel] : null;
             _formatBtn.Text = ext.TrimStart('.') + (level == null ? "" : " · " + level) + " · " + SplitNames[Math.Max(0, _split.SelectedIndex)];
-            if (_made != null) SplitChanged();
+            if (_rows.Count > 0 && !_syncingOutput) SplitChanged();
         }
 
         string FormatExt() { return ((string)_format.SelectedItem).Split(' ')[0]; }
@@ -747,7 +720,7 @@ namespace DrvInstaller
         {
             _mode = mode;
             for (int m = 0; m < ModeNames.Length; m++) _modeItems[m].Checked = m == (int)mode;
-            _pcBtn.Text = ModeShort[(int)mode];
+            _pcBtn.Text = _pcBtn.Prefix == null ? T("선택 관리") : ModeShort[(int)mode];
             _tips.SetToolTip(_pcBtn, T("고르는 방식: ") + ModeNames[(int)mode]);
         }
 
@@ -803,9 +776,17 @@ namespace DrvInstaller
 
         // PC device view (needs PC lists) or every INF; the class list follows.
         // plan: the packs a split set will be made as (만들 팩).
-        void SetView(bool devices, bool plan = false)
+        void SetView(bool devices, bool plan = false, bool selected = false, bool missing = false)
         {
+            _changeIndex = -1;
             _planView = plan && PlanOn();
+            _selectedOnly = selected && !devices && !_planView;
+            _missingOnly = missing && devices && _made == null;
+            _checkout.Visible = _planView;
+            formatCaption.Visible = _formatBtn.Visible = !_planView;
+            _hideAbsent.Visible = !_planView && !devices;
+            _make.Text = _planView ? T("팩 만들기") : T("팩 설정으로");
+            _selectedTab.Set(_selectedOnly);
             _deviceView = devices && !_planView && (_picks.Count > 0 || _made != null);
             // Both views stay visible, the shown one on top: a panel hidden when the form was made and
             // shown later lost its window (and its list's items) under the PC device view.
@@ -818,14 +799,14 @@ namespace DrvInstaller
             FillCandidates(sp);
             ShowInspector(sp, sp == null ? -1 : sp.Chosen);
             _showDevices.Set(_deviceView);
-            _showInfs.Set(!_deviceView && !_planView);
+            _showInfs.Set(!_deviceView && !_planView && !_selectedOnly);
             _showPlan.Set(_planView);
             _navClass = null;
             RefreshNav();
             Refill();
         }
 
-        void Refill() { if (_planView) FillPlan(); else if (_deviceView) FillDevices(); else ApplyFilter(); }
+        void Refill() { if (_planView) { RefreshMetrics(_ticked.Count(t => t)); FillPlan(); } else if (_deviceView) FillDevices(); else ApplyFilter(); }
 
         // reread: read the source (다시 읽기) and save its list; else the saved list while the source is
         // unchanged, then the source. savedOnly: the saved list or nothing (at start).
@@ -1134,6 +1115,7 @@ namespace DrvInstaller
         void SetVisible(bool tick)
         {
             foreach (int i in _visible) _ticked[i] = tick;
+            if (_selectedOnly) { ApplyFilter(); return; }
             _list.Invalidate();
             UpdateStatus();
         }
@@ -1168,6 +1150,7 @@ namespace DrvInstaller
             for (int i = 0; i < _rows.Count; i++)
             {
                 var r = _rows[i];
+                if (_selectedOnly && !_ticked[i]) continue;
                 if (shown != null && !shown.Contains(r.Class)) continue;
                 if (q.Length > 0 && !Found(r.Device, q) && !Found(r.Record.Path, q) && !Found(r.Provider, q)) continue;
                 var values = GroupKeys.Select(f => f(r)).ToArray();
@@ -1211,7 +1194,7 @@ namespace DrvInstaller
                                                                      .ThenBy(i => _rows[i].Record.Path, StringComparer.OrdinalIgnoreCase).ToArray()))
                 .ToList();
             var display = new List<int>();
-            bool flat = !_deviceView && !_planView && _navClass != null && heads.Count == 1;
+            bool flat = !_deviceView && !_planView && (_selectedOnly || _navClass != null && heads.Count == 1);
             for (int h = 0; h < heads.Count; h++)
             {
                 if (flat) { display.AddRange(heads[h].Value); continue; }
@@ -1263,6 +1246,7 @@ namespace DrvInstaller
         {
             bool tick = !rows.All(i => _ticked[i]);
             foreach (int i in rows) _ticked[i] = tick;
+            if (_selectedOnly) { ShowInspector(null, -1); QueueFilter(); return; }
             _list.Invalidate();
             UpdateStatus();
         }
@@ -1288,10 +1272,11 @@ namespace DrvInstaller
                     int found = l.Count(p => TickRows(p).Length > 0);
                     return new NavItem { Count = found + "/" + l.Count, Warn = found < l.Count };
                 };
-                var all = item(DeviceRows());
+                var visibleRows = DeviceRows().Where(r => !_missingOnly || TickRows(r).Length == 0);
+                var all = item(visibleRows);
                 all.Text = T("전체");
                 items.Add(all);
-                foreach (var g in DeviceRows().GroupBy(PickClass, StringComparer.CurrentCultureIgnoreCase).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase))
+                foreach (var g in visibleRows.GroupBy(PickClass, StringComparer.CurrentCultureIgnoreCase).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase))
                 {
                     var it = item(g);
                     it.Key = it.Text = g.Key;
@@ -1333,7 +1318,7 @@ namespace DrvInstaller
             _devices.BeginUpdate();
             _devices.Items.Clear();
             if (_made != null) FillMade(q, keep);
-            else foreach (var p in _picks.Where(p => _navClass == null || string.Equals(PickClass(p), _navClass, StringComparison.CurrentCultureIgnoreCase))
+            else foreach (var p in _picks.Where(p => !_missingOnly || p.Chosen < 0).Where(p => _navClass == null || string.Equals(PickClass(p), _navClass, StringComparison.CurrentCultureIgnoreCase))
                                     .Where(p => q.Length == 0 || Found(p.Device.Name, q) || p.Device.HardwareIds.Any(id => Found(id, q))
                                                 || (p.Chosen >= 0 && Found(_rows[p.Candidates[p.Chosen].Row].Record.Path, q)))
                                     .OrderBy(p => p.Chosen < 0).ThenBy(p => p.Device.Name, StringComparer.CurrentCultureIgnoreCase))
@@ -1501,12 +1486,32 @@ namespace DrvInstaller
                 int users = r == null ? 0 : _picks.Count(x => x.Chosen >= 0 && x.Candidates[x.Chosen].Row == row);
                 stats = r == null ? "" : users > 0 ? string.Format(T("PC 장치 {0}개가 이 INF를 고름"), users) : (_ticked[row] ? T("체크됨") : T("체크 안 됨"));
             }
+            if (r != null && !_deviceView && !_planView)
+            {
+                if (_ticked[row]) stats = SelectionLabel(row) + "  ·  " + stats;
+                var names = _picks.Where(x => x.Chosen >= 0 && x.Candidates[x.Chosen].Row == row)
+                    .SelectMany(PickComputers).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (names.Count > 0) stats += "\r\n" + string.Join(", ", names);
+            }
             Line(_changeCap, "");
             Line(_inChange, "");
             Line(_saveCap, "");
             Line(_inSave, "");
             _repick.Visible = false;
             if (_made != null && (_deviceView || _planView)) ShowMadeInspector(p, ref why, ref stats, ref r);
+            if (_planView && _made == null)
+            {
+                Line(_inKind, T("만들 팩"));
+                Line(_inTitle, Path.GetFileNameWithoutExtension(OutputFile()));
+                Line(_inSub, _formatBtn.Text);
+                Line(_whyCap, T("선택 요약"));
+                int total = _ticked.Count(t => t);
+                int auto = _rows.Where((x,i) => _ticked[i] && _pcTicked.Contains(x.Record.Path)).Count();
+                why = string.Format(T("선택한 INF {0:N0}개\r\nPC 자동 선택 {1:N0}개 · 직접 선택 {2:N0}개"), total, auto, total - auto);
+                stats = _pcNote.Text;
+                Line(_saveCap, T("저장"));
+                Line(_inSave, _destination.Text);
+            }
             Line(_inWhy, why);
             Line(_inStats, stats);
             Line(_pathCap, r == null ? "" : T("팩 안 경로"));
@@ -1550,7 +1555,7 @@ namespace DrvInstaller
             Dark.RefreshHeader(_devices);
             // Ticks survive filter changes (combine several filtered picks); say when some are hidden.
             int ticked = _ticked.Count(t => t);
-            _title.Text = _navClass ?? T("전체");
+            _title.Text = _navClass ?? (_missingOnly ? T("미발견 장치") : T("전체"));
             string hidden = "";
             if (_deviceView && _made != null)
                 _status.Text = string.Format(T("{0:N0}개 중 {1:N0}개 선택"), _devices.Items.Count, _devices.Items.Cast<ListViewItem>().Count(i => i.Checked))
@@ -1565,6 +1570,7 @@ namespace DrvInstaller
             }
             _summary.Text = string.Format(T("INF {0:N0}개 선택{1}"), ticked, hidden);
             _dot.Failed = false;
+            RefreshMetrics(ticked);
             if (_planView) FillPlan(); else QueuePlan();
             RefreshNav();
         }
@@ -1573,28 +1579,22 @@ namespace DrvInstaller
         {
             var picked = Ticked();
             if (picked.Count == 0) { Notice(T("드라이버를 하나 이상 체크하세요.")); return; }
-            string ext = FormatExt(), src = _loadedSource;
+            string src = _loadedSource;
             int level = PackLevel();
             int mode = _split.SelectedIndex;
-            string file;
-            using (var dlg = new SaveFileDialog
+            if (_made == null && _target == null)
             {
-                Title = mode == 0 ? T("만들 드라이버팩") : T("만들 드라이버팩 (이름 뒤에 _<장치 종류/팩 이름>이 붙습니다)"),
-                Filter = string.Format(T("드라이버 팩 (*{0})|*{0}"), ext), OverwritePrompt = mode == 0,
-                FileName = (_made != null ? _made.Name : "drivers") + ext,
-                InitialDirectory = _made != null ? Path.GetDirectoryName(_made.File) : DriverService.MyPackFolder,
-            })
-            {
-                if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                file = dlg.FileName;
+                ChooseOutput();
+                if (_target == null) return;
             }
+            string file = OutputFile();
             DriverService.RememberMyPackFolder(Path.GetDirectoryName(file));
             var made = _made;
             string name = Path.GetFileNameWithoutExtension(file);
             var info = InfoOf(picked);
             var pcs = PcsForPack();
             var jobs = Jobs(file, picked, mode, src);
-            if (mode != 0)
+            if (jobs.Keys.Any(path => SameFile(path, src))) { Notice(T("원본 소스 파일을 덮어쓸 수 없습니다.")); return; }
             {
                 // The packs that would be left as they are lose nothing.
                 var existing = jobs.Where(j => File.Exists(j.Key) && !Skips(j.Key, src, j.Value, info, pcs, mode, name, level)).Select(j => j.Key).ToList();
@@ -1606,27 +1606,32 @@ namespace DrvInstaller
             var took = System.Diagnostics.Stopwatch.StartNew();
             var progress = new DriverService.PackProgress();
             int[] counts;
-            using (new ProgressWindow(this, progress, Text, ShowLog))
+            try
             {
-                counts = await DriverService.BuildPacks(src, jobs, info, pcs, mode, mode == 0 ? null : name, level,
+                using (new ProgressWindow(this, progress, Text, ShowLog))
+                    counts = await DriverService.BuildPacks(src, jobs, info, pcs, mode, mode == 0 ? null : name, level,
                                                         line => BeginInvoke((Action)(() => Log(line))), progress);
+            }
+            catch (Exception ex)
+            {
+                SetBusy(false, "");
+                Notice(ex.Message);
+                return;
             }
             int failed = counts[0], skipped = counts[1];
             SetBusy(false, "");
             string result = string.Format(T("드라이버팩 {0}개 중 {1}개 만듦"), jobs.Count, jobs.Count - failed - skipped)
                 + (skipped > 0 ? string.Format(T(", 바뀌지 않아 건너뜀 {0}개"), skipped) : "") + (failed > 0 ? string.Format(T(", 실패 {0}개"), failed) : "");
-            Log(result);
-            // Asked for: making takes long enough to walk away, so its end gets a box (with the log a click away).
-            if (Dark.Message(this, result + "\n" + string.Format(T("걸린 시간 {0}"), took.Elapsed.ToString(@"h\:mm\:ss")), Text, MessageBoxButtons.YesNo,
-                             failed > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information, MessageBoxDefaultButton.Button2, T("로그 보기"), T("닫기")) == DialogResult.Yes)
-                ShowLog();
+            result += "  ·  " + string.Format(T("걸린 시간 {0}"), took.Elapsed.ToString(@"h\:mm\:ss"));
+            Notice(result, failed > 0);
             // A rebuilt set: its packs not written again (a source pack renamed in the new release, a class gone) are stale.
             if (made == null || failed > 0) return;
             // Saved under another name or as one file: the old set is not replaced.
             if (made.Split > 0 && mode != 0 && string.Equals(Path.Combine(Path.GetDirectoryName(file), name), Path.Combine(Path.GetDirectoryName(made.File), made.Name), StringComparison.OrdinalIgnoreCase))
                 DeleteStale(this, made.Set.Select(p => p.File).Where(f => !jobs.ContainsKey(f) && File.Exists(f)).ToList(), Log);
             CloseMade();   // what it was compared with is made
-            Notice(result, false);
+            _summary.Text = result;
+            _dot.Failed = false;
         }
 
         // Output file -> INF paths; mode as the split choices (one file, by class, by source pack).
@@ -1780,6 +1785,7 @@ namespace DrvInstaller
                 menu.DropDownItems.Add(T("파일에서 고르기..."), null, delegate { ImportSelection(add); });
                 menu.DropDownItems.Add(T("저장 폴더 열기 (이름 바꾸기·지우기)"), null, delegate { Directory.CreateDirectory(dir); Process.Start("explorer.exe", "\"" + dir + "\""); });
             }
+            Dark.Apply(_addMenu);
             Dark.Apply(_infMenu);   // theme the new items
         }
 
@@ -1858,7 +1864,7 @@ namespace DrvInstaller
             }
             _list.Invalidate();
             if (_deviceView) SyncDeviceChecks();
-            UpdateStatus();
+            if (_selectedOnly) ApplyFilter(); else UpdateStatus();
             if (fit.Similar.Count > 0) Log(T("비슷한 드라이버로 바꿈:") + "\r\n  " + string.Join("\r\n  ", fit.Similar));
             if (fit.Missing.Count > 0) Log(T("이 소스에서 찾지 못함:") + "\r\n  " + string.Join("\r\n  ", fit.Missing));
             Notice(string.Format(T("목록의 INF {0}개: 그대로 {1}개"), fit.Total, fit.Exact)
@@ -2140,6 +2146,7 @@ namespace DrvInstaller
         {
             foreach (var c in new Control[] { _toolsBtn, _sourceBtn, _pcBtn, _infBtn, _filterBtn, _chips, _search, _showInfs, _foldBtn, _formatBtn, _make, _startFolder, _startFile, _startAgain, _startMade, _madeBtn, _closeMade, _repick, _showPlan, _stateBar })
                 c.Enabled = !busy;
+            _workspaceHead.Enabled = _addBtn.Enabled = !busy;
             _showDevices.Enabled = !busy && (_picks.Count > 0 || _made != null);
             UseWaitCursor = busy;
             if (busy) _status.Text = status; else UpdateStatus();

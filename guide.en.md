@@ -41,7 +41,7 @@ The window has four parts.
 - **Device class on the left**: drivers grouped by class, as in Device Manager. Click a class to show only its INFs in the middle. The numbers are "selected/all".
 - **The list in the middle**: **All INFs** shows every INF in the source. **PC devices** shows the devices picked with PC lists (section 2). The INFs you tick go into the pack.
 - **The right panel**: details of the selected line (version, supported Windows, path in the pack).
-- **The bottom bar**: the number of INFs selected, the pack format, and **Create pack**.
+- Use the summary buttons to see all INFs, selected INFs, target PC devices or unmatched devices. Open **Pack settings** to choose the format, compression, split and destination. **Estimate size** shows the unpacked size. Review each file in **Packs to make** before clicking **Create pack**.
 
 > You can make a pack by ticking INFs by hand in All INFs. But SDIO has over 50,000 INFs, so they are usually picked automatically from a PC's device list, as in the next section.
 
@@ -49,22 +49,22 @@ The window has four parts.
 
 Make a pack to use when you reinstall this PC.
 
-1. Choose **Pick for PCs ▾ → For this PC**.
-   To ask someone else to make the pack, save a list with **Save this PC's list for sharing...** in the same menu and send it (section 4).
+1. Choose **Add drivers ▾ → For this PC**.
+   To ask someone else to make the pack, save a list with **Lists ▾ → Save this PC's list for sharing...** and send it (section 4).
 2. The middle switches to the **PC devices** view, and the INF picked for each device is ticked.
 
 ![Picked with this PC's device list](docs/guide/en-02-this-pc.png)
 
-- **How to pick** in **Pick for PCs ▾** sets the rule. Changing it picks again at once; ticks you changed by hand stay.
+- **How to pick** in **Selection ▾** sets the rule. Changing it picks again at once; ticks you changed by hand stay.
   - **Best one per device** (default): the one best driver for each device, by the same rules as installing
   - **Installed**: the version installed on that PC now if the source has it, otherwise the best one
   - **All matches**: every matching driver (several versions)
 - Click a device to see its **Candidate INFs** on the right, best first. Click another candidate to use it instead. **Reason** says why the first one was picked.
 - A class number in red (for example 5/6 for network adapters) means a device the source has no driver for.
-  The bottom bar shows it too, as in "found: 30 · missing: 3". Devices that work with Windows' own drivers are not in the list.
+  In this example, 16 of 17 devices have a match. Click **Unmatched** to see the remaining device. Devices that work with Windows' own drivers are not in the list.
 
-4. Check that **Format** in the bottom bar says `7z · high compression · One file`, then click **Create pack**.
-5. Name the file to save (for example `MyPC.7z`) and the pack is made. A box with the time it took appears at the end.
+4. In **Pack settings**, check .7z, high compression and One file, then click **Create pack**.
+5. Name the file to save (for example `MyPC.7z`) and the pack is made. The status bar shows the elapsed time.
 
 You can use the pack as the source of `drvsetup.exe`, or unpack it and install from Device Manager. A `.7z` pack also works in SDIO when you put it in SDIO's `drivers` folder.
 
@@ -74,8 +74,8 @@ With many PCs, such as a computer lab, collect only each PC's device list, then 
 
 1. **Collect the device lists**: run `drvcollect.exe` on each PC to gather their device lists in one folder.
    A shared folder, FTP, or a USB drive all work. See [user manual section 6](manual.en.md#6-making-a-driver-pack-for-several-pcs) for how.
-2. Choose **Pick for PCs ▾ → From a PC list folder...** and pick that folder.
-3. The bottom bar shows the number of PCs and devices, as in "PCs: 12 · devices: 106 · found: 94 · missing: 12". The same device on many PCs is shown as one line and picked once.
+2. Choose **Add drivers ▾ → From a PC list folder...** and pick that folder.
+3. In the example below, 103 of 105 devices across 12 PCs have a match. The same device on many PCs is shown as one line and picked once.
 
 ![Picked with the lists of 12 PCs](docs/guide/en-03-pcs.png)
 
@@ -84,9 +84,9 @@ With many PCs, such as a computer lab, collect only each PC's device list, then 
   (The device classes in this screenshot are in Korean because the lists were collected on Korean Windows.)
 - To add more drivers, tick them by hand in the **All INFs** view.
   Turn on **Hide classes the PCs lack** at the bottom left to hide classes these PCs don't have, so there is less to look through.
-- Save what you ticked with **INF lists ▾ → Save as an INF list...** and open it again later.
+- Save what you ticked with **Lists ▾ → Save as an INF list...** and open it again later.
 
-You can share the selection you picked and fine-tuned with others through **INF lists ▾ → Export to a file...** (section 4).
+You can share the selection you picked and fine-tuned with others through **Lists ▾ → Export to a file...** (section 4).
 
 Then click **Create pack** as in section 2. The PC lists go into the pack too, so a later rebuild (section 6) picks again for the same PCs.
 
@@ -96,25 +96,25 @@ Apart from SDIO, making a pack takes only two small files. You can send them by 
 
 | File | What it holds | Size | What the receiver does |
 |---|---|---|---|
-| PC device list `.drvlist` | One PC's devices and current drivers | about 12 KB per PC | **Pick for PCs ▾ → From PC list files...** |
-| INF list `.drvsel` | The selected INFs' versions and hardware IDs | about 800 KB for 1,000-odd INFs | **INF lists ▾ → Open INF list ▸ → Choose a file...** |
+| PC device list `.drvlist` | One PC's devices and current drivers | about 12 KB per PC | **Add drivers ▾ → From PC list files...** |
+| INF list `.drvsel` | The selected INFs' versions and hardware IDs | about 800 KB for 1,000-odd INFs | **Lists ▾ → Replace ticks from an INF list file...** |
 
 **Share device lists**: make a pack for a PC without going to it, and without SDIO on that PC.
 
-- The person who needs the pack: in `driverpack_creator.exe`, save with **Pick for PCs ▾ → Save this PC's list for sharing...** and send it.
-  For many PCs, pick the lists collected with `drvcollect.exe` in **Pick for PCs ▾ → Manage PC lists (merge, delete)...** and click **Save for sharing**; they are saved for sharing in the `shared` folder.
+- The person who needs the pack: in `driverpack_creator.exe`, save with **Lists ▾ → Save this PC's list for sharing...** and send it.
+  For many PCs, pick the lists collected with `drvcollect.exe` in **Lists ▾ → Manage PC lists (merge, delete)...** and click **Save for sharing**; they are saved for sharing in the `shared` folder.
 - A list saved for sharing leaves out the PC name, serial numbers, Bluetooth addresses, and names people gave their devices (Bluetooth, phones, printers and so on). The drivers picked are the same.
 - The person who makes the pack: pick with the list as in section 2 or 3, make the pack, and send it back.
 
 **Share INF lists**: a list one person picked from device lists and fine-tuned by hand can be used by others as it is. Another school or a colleague with the same models takes it and makes the same pack from their own SDIO, without picking again.
 
-- The sender: when the selection is done, save it with **INF lists ▾ → Export to a file...** and send it.
-- The receiver: load SDIO as in section 1, then open it with **INF lists ▾ → Open INF list ▸ → Choose a file...**. Then click **Create pack**.
+- The sender: when the selection is done, save it with **Lists ▾ → Export to a file...** and send it.
+- The receiver: load SDIO as in section 1, then open it with **Lists ▾ → Replace ticks from an INF list file...**. Then click **Create pack**.
 - The exported file holds each INF's version and hardware IDs, not source paths, so it works even if the receiver's SDIO release differs.
   The same INF is ticked if it is there; otherwise the newest driver that supports the same hardware IDs (a Windows 11-only driver does not replace one for Windows 10).
   The status line shows "INFs in the list: n, as they are: n, similar: n, not found: n", and the log lists the replaced INFs.
-- If a list you got is big, keep only what you need with **Pick for PCs ▾ → Keep only what this PC needs** or **Keep only what PC lists need...**.
-- Combine lists from several people into one with **INF lists ▾ → Merge several INF lists...**, or add them to the ticks one by one with **INF lists ▾ → Add INF list ▸ → Choose a file...**.
+- If a list you got is big, keep only what you need with **Selection ▾ → Keep only what this PC needs** or **Keep only what PC lists need...**.
+- Combine lists from several people into one with **Lists ▾ → Merge several INF lists...**, or add them to the ticks one by one with **Add drivers ▾ → Add INF list file...**.
 - PackLoom 0.9.0 or later can open them (programs from before 2026-12-20 can't).
 
 See [user manual section 7](manual.en.md#7-saving-driver-lists-drvsel) for details.
@@ -123,11 +123,11 @@ See [user manual section 7](manual.en.md#7-saving-driver-lists-drvsel) for detai
 
 If one pack is too big, or you want to rebuild only what changed after an SDIO update, split the pack.
 
-Click the **Format** button in the bottom bar and choose how to split.
+Click **Pack settings** and choose a method under **Split**.
 
-![The bottom bar with the format set to Split by source pack](docs/guide/en-04-bar.png)
+![Preview of 37 files with Split by source pack](docs/guide/en-04-bar.png)
 
-| Format menu | What it does |
+| Pack settings | What it does |
 |---|---|
 | **One file** | One pack (default). |
 | **Split by device class** | One pack per device class, such as `drivers_Network adapters.7z` |
@@ -148,11 +148,13 @@ This works because a pack made with PackLoom carries a record (`drvpack.txt`) of
 
 1. Run SDIO and update its driver packs.
 2. In the driver pack window, read the updated SDIO with **Source ▾ → Read again**.
-3. Click **Open a made pack...** in the top bar and choose the pack. For split packs, choosing one opens the whole set.
+3. Click **Pack ▾ → Open a made pack...** in the top bar and choose the pack. For split packs, choosing one opens the whole set.
 4. In the **In the pack** table, check the version **In the pack** against the **New version**.
    - A driver **Not in source** is left out of the new pack.
-   - A pack made with PC lists is picked again with the same PC lists. To add drivers, add PC lists with **Pick for PCs ▾**.
+   - A pack made with PC lists is picked again with the same PC lists. To add drivers, add PC lists with **Add drivers ▾**.
    - For split packs, the **Packs to make** view shows which packs will be made and which skipped.
+
+In the example below, adding two INFs means only 2 of the 58 packs need rebuilding. The other 56 are skipped.
 
 ![A split set opened in the Packs to make view](docs/guide/en-05-made.png)
 

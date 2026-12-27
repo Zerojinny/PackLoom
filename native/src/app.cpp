@@ -3,6 +3,7 @@
 // command line (see Usage). Settings: drvsetup.ini or drvinst.ini beside the exe, as the C# tools.
 #include "engine.h"
 #include <commctrl.h>
+#include <winioctl.h>
 #include <commdlg.h>
 #include <shlobj.h>
 #include <shellapi.h>
@@ -200,11 +201,12 @@ static int CmdInstall(const vector<wstring>& a, const Settings& s)
 
 // ------------------------------------------------------------------- window ---
 
-enum { IDC_SOURCE = 100, IDC_FOLDER, IDC_FILE, IDC_PREVIEW, IDC_LIST, IDC_LOG, IDC_INSTALL, IDC_STATUS, IDC_ABOUT };
+enum { IDC_SOURCE = 100, IDC_FOLDER, IDC_FILE, IDC_PREVIEW, IDC_LIST, IDC_LOG, IDC_INSTALL, IDC_STATUS, IDC_ABOUT, IDC_MODE };
 enum { WM_APP_LOG = WM_APP + 1, WM_APP_PREVIEWED, WM_APP_INSTALLED, WM_APP_STEP };
 
 struct App {
-    HWND wnd = nullptr, source, folderBtn, fileBtn, list, log, installBtn, status, aboutBtn;
+    HWND wnd = nullptr, source, folderBtn, fileBtn, list, log, installBtn, status, aboutBtn, modeBtn, overview, specs;
+    bool simple = false;
     HFONT font = nullptr, bold = nullptr;   // bold: the class rows
     Settings settings;
     Preview preview;
@@ -307,7 +309,7 @@ static void Status(const wstring& text, bool failed = false)
 static void SetBusy(bool busy, const wstring& status, bool failed = false)
 {
     g.busy = busy;
-    for (HWND h : { g.source, g.folderBtn, g.fileBtn, g.installBtn }) EnableWindow(h, !busy);
+    for (HWND h : { g.source, g.folderBtn, g.fileBtn, g.installBtn, g.modeBtn }) EnableWindow(h, !busy);
     Status(status, failed);
 }
 
@@ -346,6 +348,7 @@ static void StartPreview()
     }
     SetBusy(true, T(L"장치를 검색하고 소스를 읽는 중..."));
     AppendLog(T(L"[드라이버 찾기] ") + src);
+    SetWindowTextW(g.overview, L"");
     ListView_DeleteAllItems(g.list);
     CloseHandle(CreateThread(nullptr, 0, PreviewThread, new wstring(src), 0, nullptr));
 }
@@ -458,7 +461,20 @@ static bool NothingLeft()
     return true;
 }
 
-static void UpdateInstallButton() { SetWindowTextW(g.installBtn, NothingLeft() ? T(L"마침") : T(L"설치")); }
+static void UpdateInstallButton()
+{
+    if (!g.installBtn) return;
+    SetWindowTextW(g.installBtn, NothingLeft() ? T(L"마침") : g.simple ? T(L"드라이버 설치") : T(L"설치"));
+    if (g.previewed.empty() || !IEq(g.previewed, SourceText())) { SetWindowTextW(g.overview, L""); return; }
+    int fresh = 0, change = 0;
+    for (int i = 0; i < ListView_GetItemCount(g.list); ++i) {
+        int k = (int)RowParam(i);
+        if (k < 0 || !ListView_GetCheckState(g.list, i)) continue;
+        if (g.preview.choices[(size_t)k].device->driverInf.empty()) ++fresh;
+        else ++change;
+    }
+    SetWindowTextW(g.overview, Fmt(T(L"선택 %d개    ·    신규 설치 %d개    ·    기존 드라이버 변경 %d개"), fresh + change, fresh, change).c_str());
+}
 
 // As drvsetup.exe: a row per device class ("디스플레이 어댑터 (2)") with its devices under it, one line each;
 // the INF, versions and a short reason are in the tooltip (LVN_GETINFOTIP).
@@ -488,7 +504,7 @@ static void FillList()
             AddRow(row++, Fmt(L"%s (%zu)", cls->c_str(), counts[*cls]), -1, {});
         }
         int i = AddRow(row++, c.name, (LPARAM)k,
-                       { Verdict(c), c.inf->Str() });
+                       { Verdict(c), c.device->driverVersion, c.inf->version.Str(), c.inf->Str() });
         ListView_SetCheckState(g.list, i, c.install && !g.seen.count(TriedKey(c)));
     }
     SyncClassTicks();
@@ -714,18 +730,90 @@ static void BrowseFile()
     if (GetOpenFileNameW(&of)) { SetWindowTextW(g.source, path); StartPreview(); }
 }
 
+// Keep the installer usable on XP when newer memory and storage queries are unavailable.
+static wstring MachineValue(const wchar_t* path, const wchar_t* name)
+{
+    HKEY key;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, path, 0, KEY_READ, &key) != ERROR_SUCCESS) return L"";
+    wchar_t value[256] = {};
+    DWORD bytes = sizeof(value) - sizeof(wchar_t), type = 0;
+    LONG result = RegQueryValueExW(key, name, nullptr, &type, (BYTE*)value, &bytes);
+    RegCloseKey(key);
+    return result == ERROR_SUCCESS && type == REG_SZ ? value : L"";
+}
+
+static const wchar_t* DriveMedia()
+{
+    const wchar_t* unknown = T(L"확인 불가");
+    HANDLE h = CreateFileW(L"\\\\.\\C:", 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return unknown;
+    STORAGE_DEVICE_NUMBER number = {};
+    DWORD bytes = 0;
+    BOOL ok = DeviceIoControl(h, IOCTL_STORAGE_GET_DEVICE_NUMBER, nullptr, 0, &number, sizeof(number), &bytes, nullptr);
+    CloseHandle(h);
+    if (!ok || bytes < sizeof(number) || number.DeviceType != FILE_DEVICE_DISK) return unknown;
+    h = CreateFileW(Fmt(L"\\\\.\\PhysicalDrive%u", number.DeviceNumber).c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return unknown;
+    DWORD query[] = { 7, 0, 0 }; // StorageDeviceSeekPenaltyProperty, PropertyStandardQuery
+    struct { DWORD version, size; BOOLEAN penalty; } seek = {};
+    ok = DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, query, sizeof(query), &seek, sizeof(seek), &bytes, nullptr);
+    CloseHandle(h);
+    return ok && bytes >= 9 && seek.size >= 9 ? (seek.penalty ? L"HDD" : L"SSD") : unknown;
+}
+
+static wstring SystemSummary()
+{
+    const wchar_t* unknown = T(L"확인 불가");
+    wstring cpu = MachineValue(L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString");
+    ULONGLONG kb = 0;
+    typedef BOOL (WINAPI *RamFn)(PULONGLONG);
+    auto installed = (RamFn)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetPhysicallyInstalledSystemMemory");
+    if (!installed || !installed(&kb)) {
+        MEMORYSTATUSEX ms = { sizeof(ms) };
+        if (GlobalMemoryStatusEx(&ms)) kb = ms.ullTotalPhys / 1024;
+    }
+    wstring gpu, fallback;
+    DISPLAY_DEVICEW dd = { sizeof(dd) };
+    for (DWORD i = 0; EnumDisplayDevicesW(nullptr, i, &dd, 0); ++i) {
+        if (dd.StateFlags & DISPLAY_DEVICE_MIRRORING_DRIVER) continue;
+        if (fallback.empty()) fallback = dd.DeviceString;
+        if (_wcsnicmp(dd.DeviceID, L"PCI\\", 4)) continue;
+        if (!gpu.empty() && gpu.find(dd.DeviceString) != wstring::npos) continue;
+        if (!gpu.empty()) gpu += L" + ";
+        gpu += dd.DeviceString;
+    }
+    if (gpu.empty()) gpu = fallback;
+    ULARGE_INTEGER avail = {}, total = {};
+    wstring drive = unknown;
+    if (GetDriveTypeW(L"C:\\") == DRIVE_FIXED && GetDiskFreeSpaceExW(L"C:\\", &avail, &total, nullptr))
+        drive = Fmt(L"%s  %s %.1f / %.1f GB", DriveMedia(), T(L"여유 / 전체"), avail.QuadPart / 1073741824., total.QuadPart / 1073741824.);
+    const wchar_t* path = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+    TargetOs os = TargetOs::Current();
+    wstring name = MachineValue(path, L"ProductName");
+    if (os.productType == 1 && os.major == 10) name = os.build >= 22000 ? L"Windows 11" : L"Windows 10";
+    wstring release = MachineValue(path, L"DisplayVersion");
+    return L"CPU  " + (cpu.empty() ? unknown : cpu) + L"     |     RAM  " + (kb ? Fmt(L"%.1f GB", kb / 1048576.) : unknown)
+         + L"     |     GPU  " + (gpu.empty() ? unknown : gpu) + L"\r\nC:  " + drive + L"     |     OS  "
+         + (name.empty() ? L"Windows" : name) + L" " + release + Fmt(L"  (%d)  ", os.build) + (os.arch == L"amd64" ? L"x64" : os.arch);
+}
+
 static void Layout(int w, int h)
 {
     const int m = 8, rowH = 24, btnW = 80, logH = 150;
     MoveWindow(g.source, m, m, w - 2 * btnW - 4 * m, rowH, TRUE);
     MoveWindow(g.folderBtn, w - 2 * btnW - 2 * m, m, btnW, rowH, TRUE);
     MoveWindow(g.fileBtn, w - btnW - m, m, btnW, rowH, TRUE);
-    int listTop = m + rowH + m, bottomTop = h - m - rowH;
+    int specTop = m + rowH + m, modeTop = specTop + 44;
+    MoveWindow(g.specs, m, specTop, w - 2*m, 42, TRUE);
+    int listTop = modeTop + rowH + m, bottomTop = h - m - rowH;
+    MoveWindow(g.modeBtn, w - 136, modeTop, 128, rowH, TRUE);
+    MoveWindow(g.overview, m, g.simple ? h / 2 - 46 : modeTop + 3, g.simple ? w - 2*m : w - 152, rowH, TRUE);
     MoveWindow(g.list, m, listTop, w - 2 * m, bottomTop - logH - 2 * m - listTop, TRUE);
     MoveWindow(g.log, m, bottomTop - logH - m, w - 2 * m, logH, TRUE);
     MoveWindow(g.status, m, bottomTop + 4, w - 2 * btnW - 4 * m, rowH - 4, TRUE);
     MoveWindow(g.aboutBtn, w - 2 * btnW - 2 * m, bottomTop, btnW, rowH, TRUE);
-    MoveWindow(g.installBtn, w - btnW - m, bottomTop, btnW, rowH, TRUE);
+    if (g.simple) MoveWindow(g.installBtn, (w - 240) / 2, h / 2, 240, 46, TRUE);
+    else MoveWindow(g.installBtn, w - btnW - m, bottomTop, btnW, rowH, TRUE);
 }
 
 // The list keeps a row's tooltip up anywhere on that row: close it when the mouse leaves the cell.
@@ -811,9 +899,9 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         // 1 px wide small images: one indent unit per pixel, so a device row's iIndent of 20 moves its check box by 20 px.
         ListView_SetImageList(g.list, ImageList_Create(1, 1, ILC_COLOR32, 1, 0), LVSIL_SMALL);
         // No 고급 button here, so 고른 드라이버 stays a column (keyboard users can read it); the reason is in the tooltip.
-        const wchar_t* cols[] = { T(L"장치"), T(L"판단"), T(L"고른 드라이버 (날짜, 버전)") };
-        int widths[] = { 380, 170, 420 };   // no 상태: see MainForm.cs
-        for (int i = 0; i < 3; i++) {
+        const wchar_t* cols[] = { T(L"장치"), T(L"판단"), T(L"현재 버전"), T(L"설치할 버전"), T(L"고른 드라이버 (날짜, 버전)") };
+        int widths[] = { 330, 165, 155, 155, 420 };   // no 상태: see MainForm.cs
+        for (int i = 0; i < 5; i++) {
             LVCOLUMNW c = {};
             c.mask = LVCF_TEXT | LVCF_WIDTH;
             c.pszText = (LPWSTR)cols[i];
@@ -823,6 +911,10 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         g.log = make(L"EDIT", L"", WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, WS_EX_CLIENTEDGE, IDC_LOG);
         g.status = make(L"STATIC", L"", SS_LEFTNOWORDWRAP | SS_ENDELLIPSIS, 0, IDC_STATUS);
         g.aboutBtn = make(L"BUTTON", T(L"정보"), WS_TABSTOP, 0, IDC_ABOUT);
+        g.specs = make(L"STATIC", SystemSummary().c_str(), SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS, 0, 0);
+        g.modeBtn = make(L"BUTTON", T(L"간편 모드"), WS_TABSTOP, 0, IDC_MODE);
+        g.overview = make(L"STATIC", L"", SS_CENTER | SS_CENTERIMAGE, 0, 0);
+        SendMessageW(g.overview, WM_SETFONT, (WPARAM)g.bold, TRUE);
         g.installBtn = make(L"BUTTON", T(L"설치"), WS_TABSTOP, 0, IDC_INSTALL);
         if (g.settings.autoExit) {
             g.exitCode = ERROR_CANCELLED;   // unless Finish says otherwise: the window was closed by hand
@@ -854,6 +946,17 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         if (LOWORD(wp) == IDC_ABOUT) { ShowAbout(); return 0; }
         if (g.busy) return 0;
         switch (LOWORD(wp)) {
+        case IDC_MODE: {
+            g.simple = !g.simple;
+            SetWindowTextW(g.modeBtn, g.simple ? T(L"관리 모드") : T(L"간편 모드"));
+            ShowWindow(g.list, g.simple ? SW_HIDE : SW_SHOW);
+            ShowWindow(g.log, g.simple ? SW_HIDE : SW_SHOW);
+            RECT r;
+            GetClientRect(wnd, &r);
+            Layout(r.right, r.bottom);
+            UpdateInstallButton();
+            return 0;
+        }
         case IDC_FOLDER: BrowseFolder(); return 0;
         case IDC_FILE: BrowseFile(); return 0;
         case IDC_PREVIEW: StartPreview(); return 0;
@@ -925,6 +1028,7 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         g.preview = std::move(*p);
         delete p;
         g.previewed = SourceText();
+        SetWindowTextW(g.specs, SystemSummary().c_str());
         FillList();
         for (auto& e : g.preview.errors) AppendLog(T(L"건너뜀: ") + e);
         size_t devs, infs = InstallCount(g.preview, devs);

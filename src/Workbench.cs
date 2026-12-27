@@ -363,6 +363,72 @@ namespace DrvInstaller
         }
     }
 
+    sealed class WbMetric : Button, IOwnPaint
+    {
+        public int Index;
+        public int Count { get; set; }
+        public bool Active;
+        public WbMetric()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            Dock = DockStyle.Fill;
+            Cursor = Cursors.Hand;
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            float k = Wb.K(this);
+            var ink = !Enabled ? Dark.Muted : Index == 0 ? Dark.Info : Index == 1 ? Dark.WarnText : Index == 2 ? Dark.Good : Dark.Bad;
+            var g = e.Graphics;
+            g.Clear(Parent.BackColor);
+            Wb.Box(g, ClientRectangle, 9*k, Active ? Dark.RowSel : Dark.Card, Active || Focused ? ink : Dark.Border);
+            var r = Rectangle.Inflate(ClientRectangle, -(int)(14*k), 0);
+            if (r.Width > 170*k)
+            {
+                DrawMark(g, Index, r.Left, r.Top + r.Height / 2f - 10*k, 20*k, ink);
+                r.X += (int)(30*k);
+                r.Width -= (int)(30*k);
+            }
+            var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+            using (var number = Wb.Ui(this, 25, FontStyle.Bold))
+            {
+                string n = Count < 0 ? "—" : Count.ToString("N0");
+                TextRenderer.DrawText(g, n, number, r, ink, flags | TextFormatFlags.Right);
+                r.Width -= TextRenderer.MeasureText(g, n, number).Width;
+            }
+            TextRenderer.DrawText(g, Text, Font, r, Enabled ? Dark.Text : Dark.Muted, flags | TextFormatFlags.EndEllipsis);
+        }
+
+        public static void DrawMark(Graphics g, int index, float x, float y, float size, Color ink)
+        {
+            var state = g.Save();
+            g.TranslateTransform(x,y);
+            g.ScaleTransform(size / 24, size / 24);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (var pen = new Pen(ink, 1.8f))
+            {
+                if (index == 0)
+                {
+                    g.DrawLine(pen, 12, 2, 12, 15);
+                    g.DrawLines(pen, new[] { new Point(7,10), new Point(12,15), new Point(17,10) });
+                    g.DrawLines(pen, new[] { new Point(3,16), new Point(3,21), new Point(21,21), new Point(21,16) });
+                }
+                else if (index == 1)
+                {
+                    g.DrawArc(pen, 3, 3, 18, 18, 35, 300);
+                    g.DrawLines(pen, new[] { new Point(21,2), new Point(21,9), new Point(14,9) });
+                }
+                else
+                {
+                    g.DrawEllipse(pen, 2, 2, 20, 20);
+                    if (index == 2) g.DrawLines(pen, new[] { new Point(7,12), new Point(11,16), new Point(17,9) });
+                    else { g.DrawLine(pen, 12, 6, 12, 14); g.DrawLine(pen, 12, 16, 12, 18); }
+                }
+            }
+            g.Restore(state);
+        }
+
+        }
+
     // A button as the mock draws them: rounded, its own colors per kind, hover and focus.
     // Prefix: a muted word before the text ("소스"); Arrow: a muted ▾ after it; Glyph: an icon instead of text.
     sealed class WbButton : Button, IOwnPaint

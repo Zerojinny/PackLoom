@@ -183,10 +183,6 @@
 >Keep
 <{0}개
 >{0}
-<·  드라이버 없음 {0}개
->·  No driver: {0}
-<Windows에서는 정상이지만 드라이버가 없고, 소스에도 맞는 드라이버가 없는 장치:
->Devices that work in Windows but have no driver, and none in the source either:
 <... 외 {0}개 (Ctrl+C로 모두 복사)
 >... and {0} more (Ctrl+C copies all)
 <장치를 고르세요
@@ -544,8 +540,6 @@
 >Version
 <날짜
 >Date
-<대상
->Target
 <(없음)
 >(none)
 <미지정
@@ -1213,18 +1207,12 @@
 >The list comes from another source ({0}); the same or similar drivers in this source are added.
 
 # ---- Driver pack window: menus and start page
-<PC로 고르기
->Pick for PCs
-<INF 목록
->INF lists
 <INF 목록 열기 (지금 체크를 바꿈)
 >Open INF list (replaces the ticks)
 <INF 목록 더하기
 >Add INF list
 <다시 읽기
 >Read again
-<맞는 드라이버 더하기 (지금 체크는 그대로)
->Add matching drivers (keeps the ticks)
 <이 PC에 맞는 것
 >For this PC
 <PC 목록 파일...
@@ -1337,8 +1325,6 @@
 >Saving
 <원래 이름으로 저장하기를 권합니다. 새 팩이 다 만들어진 뒤에 바꾸므로, 실패해도 원래 팩은 남습니다.
 >Its own name is offered. The old pack is replaced only when the new one is complete, so it stays if making fails.
-<이 한 벌
->This set
 <시간
 >Time
 <PC 목록으로 고른 팩은 건너뛰지 않고 모두 다시 만듭니다.
@@ -1407,3 +1393,101 @@
 > · {1} of {0} list(s) could not be read (see the log).
 <팩에 든 PC 목록 {0}개 중 {1}개만 읽을 수 있습니다. 이대로 다시 만들면 나머지 PC의 드라이버가 빠지므로 열지 않았습니다.
 >Only {1} of the {0} PC lists in the pack can be read. Making it again like this would drop the other PCs' drivers, so it was not opened.
+<간편 모드
+>Simple mode
+<신규 설치
+>New install
+<변경 권장
+>Changes
+<미발견
+>No match
+<설치 대상
+>Install targets
+<선택한 장치 상세 정보
+>Selected device details
+<현재 버전
+>Current version
+<설치할 버전
+>Selected version
+<설치 목록 보기
+>View install list
+<관리 모드
+>Manage mode
+<교체 권장
+>Replace
+<작업 중...
+>Working...
+<장치 {0}개에 드라이버를 설치합니다
+>Ready to install drivers for {0} device(s)
+<설치할 장치가 없습니다.
+>No devices need installation.
+<신규 설치 {0}개  ·  기존 드라이버 변경 {1}개
+>New installs: {0}  ·  Driver changes: {1}
+<전체 장치 {0}개  ·  미발견 {1}개
+>Devices: {0}  ·  No match: {1}
+<선택 %d개    ·    신규 설치 %d개    ·    기존 드라이버 변경 %d개
+>Selected: %d    ·    New installs: %d    ·    Driver changes: %d
+<확인 불가
+>Unknown
+<여유 / 전체
+>Free / total
+<만들 팩
+>Packs to make
+<저장 위치를 선택하세요.
+>Choose a destination.
+<선택 관리
+>Selection
+<목록 관리
+>Lists
+<INF 목록 (.drvsel)
+>INF lists (.drvsel)
+<INF 목록 파일 더하기...
+>Add INF list file...
+<INF 파일로 체크 바꾸기...
+>Replace ticks from an INF list file...
+<PC 자동
+>PC match
+<선택 방식
+>Picked by
+<팩 설정으로
+>Pack settings
+<선택 요약
+>Selection summary
+<선택한 INF {0:N0}개\r\nPC 자동 선택 {1:N0}개 · 직접 선택 {2:N0}개
+>{0:N0} INFs selected\r\nPC matches: {1:N0} · Manual: {2:N0}
+<미발견 장치
+>Unmatched
+<원본 소스 파일을 덮어쓸 수 없습니다.
+>Cannot overwrite the source file.
+<드라이버 추가
+>Add drivers
+<현황
+>Summary
+<상세
+>Details
+<직접 선택
+>Manual
+<전체 INF
+>All INFs
+<대상 PC
+>Target PCs
+<기존 INF
+>Original INFs
+<새로 추가
+>Added
+<버전 변경
+>Version changed
+<제외 예정
+>To remove
+<저장 위치와 이름...
+>Choose output...
+<용량 계산
+>Estimate size
+<기본값
+>Default
+<용량 계산 중...
+>Estimating size...
+<일부 파일의 용량을 확인할 수 없습니다.
+>Could not determine the size of some files.
+<압축 전 예상 용량 {0}
+>Estimated unpacked size: {0}

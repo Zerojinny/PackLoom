@@ -59,7 +59,7 @@ namespace DrvInstaller
     // Layout (UI design F): top = source, tools, search; left = which devices (to install,
     // problems, all, by class); center = the devices; right = the selected device (its driver
     // now, the one chosen and why, its IDs) and the log; bottom = status and install.
-    sealed class MainForm : Form
+    sealed partial class MainForm : Form
     {
         static string T(string ko) { return Lang.T(ko); }
 
@@ -84,7 +84,6 @@ namespace DrvInstaller
         readonly ToolTip _tips = new ToolTip();
         readonly Label _sourceShow = new Label { AutoSize = false, AutoEllipsis = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, TextAlign = ContentAlignment.MiddleLeft };
         bool _advanced;
-        int _grownBy;            // how much 고급 widened the window, given back when it is turned off
         readonly ListBox _nav;
         string _navKey = NeedKey;
         bool _navFilling;
@@ -138,7 +137,7 @@ namespace DrvInstaller
             KeyPreview = true;
             KeyDown += (s, e) =>
             {
-                if (e.KeyData != (Keys.Control | Keys.F) || installOnly) return;
+                if (e.KeyData != (Keys.Control | Keys.F) || _simple || UseWaitCursor) return;
                 _search.Focus();
                 _search.SelectAll();
                 e.Handled = e.SuppressKeyPress = true;
@@ -171,7 +170,7 @@ namespace DrvInstaller
                 try { DriverService.SaveSettings(DriverService.SettingsFile); msg = (_deleteExtracted.Checked ? T("저장함: 설치 후 삭제 켬") : T("저장함: 설치 후 삭제 끔")) + " → " + DriverService.SettingsFile; }
                 catch (Exception ex) { msg = T("설정을 저장하지 못했습니다(이번 실행에만 적용): ") + ex.Message; }
                 Log(msg);
-                _status.Text = msg;   // drvsetup.exe shows no log
+                _status.Text = msg;
                 ShowExtract();
             };
             _search.AccessibleName = T("찾기");
@@ -191,7 +190,7 @@ namespace DrvInstaller
             _sourceShow.Font = Wb.Mono(12);
             _sourceShow.Height = px(34);
             var appTitle = new Label { Text = "PackLoom", AutoSize = true, Font = Wb.Ui(this, 15, FontStyle.Bold) };
-            var topItems = installOnly ? new Control[] { appTitle, _sourceShow, _settingsBtn, _themeBtn }
+            var topItems = installOnly ? new Control[] { appTitle, _sourceShow, _rescan, _modeButton, _settingsBtn, _themeBtn }
                                        : new Control[] { appTitle, _sourceBtn, _extractBtn, null, search, _themeBtn };
             var top = Dark.Row(topItems.Length);
             top.ColumnStyles[installOnly ? 1 : 3] = new ColumnStyle(SizeType.Percent, 100);
@@ -226,7 +225,7 @@ namespace DrvInstaller
             left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             left.Controls.Add(navCaption, 0, 0);
             left.Controls.Add(_nav, 0, 1);
-            left.Controls.Add(_rescan, 0, 2);
+            if (!installOnly) left.Controls.Add(_rescan, 0, 2); else _rescan.Margin = new Padding(px(4), 0, px(4), 0);
             Wb.Edges(left, AnchorStyles.Right);
 
             // ---- center: the list's title and count, then the devices. By default only devices that
@@ -243,7 +242,7 @@ namespace DrvInstaller
             _devices.FullRowSelect = true;
             _devices.HideSelection = false;
             // drvsetup.exe sizes its columns itself (고급 opens two); here they keep the mock's shares.
-            Wb.Table(_devices, new[] { 4 }, new[] { 2, 4 }, installOnly ? new float[0] : new[] { .27f, .18f, .18f, .20f, .17f });
+            Wb.Table(_devices, new[] { 4 }, installOnly ? new[] { 1, 4 } : new[] { 2, 4 }, installOnly ? new float[0] : new[] { .27f, .18f, .18f, .20f, .17f }, installOnly ? (Func<ListViewItem, int, Color[]>)SetupPill : null);
             if (!installOnly) _devices.SmallImageList = new ImageList { ImageSize = new Size(1, px(54)) };   // two-line rows: the name, then the INF and versions
             _devices.Columns.Add(T("장치"), px(280));
             _devices.Columns.Add(T("상태"), px(120));
@@ -293,7 +292,7 @@ namespace DrvInstaller
             var center = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Margin = new Padding(0) };
             center.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             center.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            center.Controls.Add(bar, 0, 0);
+            if (!installOnly) center.Controls.Add(bar, 0, 0);
             center.Controls.Add(_devices, 0, 1);
 
             // ---- right: the selected device, its driver now, the one chosen and why, its IDs ----
@@ -315,7 +314,7 @@ namespace DrvInstaller
             Wb.Edges(right, AnchorStyles.Left);
 
             var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, Margin = new Padding(0) };
-            // drvsetup.exe: only the devices to install (no class list, details or log), in a smaller window.
+            // drvsetup.exe: the setup dashboard supplies its own filters and collapsible inspector.
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, installOnly ? 0 : 240 * k));
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, installOnly ? 0 : 340 * k));
@@ -324,18 +323,10 @@ namespace DrvInstaller
             if (!installOnly) body.Controls.Add(right, 2, 0);
             if (installOnly)
             {
-                // 장치, 판단 only; 고급 adds 고른 드라이버 and 하드웨어 ID (columns 2 and 4). No 상태 (1): "정상" for a device on
-                // Windows' own driver beside "드라이버 없음" for one without any only puzzled people.
-                int[] widths = { 400, 0, 0, 170, 0 };
-                for (int i = 0; i < widths.Length; i++) _devices.Columns[i].Width = px(widths[i]);
-                _devices.Columns[3].DisplayIndex = 2;
-                _devices.ColumnWidthChanging += (s, e) =>
-                {   // a hidden column can't be dragged open
-                    if ((e.ColumnIndex == 1 || !_advanced && (e.ColumnIndex == 2 || e.ColumnIndex == 4)) && e.NewWidth > 0) { e.Cancel = true; e.NewWidth = 0; }
-                };
-                _devices.Resize += delegate { FitLastColumn(); };
-                ClientSize = new Size(px(720), px(540));
-                MinimumSize = new Size(px(560), px(380));
+                MinimumSize = new Size(px(780), px(500));
+                ClientSize = new Size(Math.Min(px(1120), Screen.PrimaryScreen.WorkingArea.Width - px(24)),
+                                      Math.Min(px(760), Screen.PrimaryScreen.WorkingArea.Height - px(48)));
+                BuildSetupView(center, body, search, right, px);
             }
 
             // ---- the log (a 0 px row until 로그 opens it: never hidden, it would lose its window) ----
@@ -350,7 +341,7 @@ namespace DrvInstaller
             {
                 var rows = ((TableLayoutPanel)_log.Parent).RowStyles;
                 bool open = rows[2].Height == 0;
-                rows[2] = new RowStyle(SizeType.Absolute, open ? 150 * k : 0);
+                rows[2] = new RowStyle(SizeType.Absolute, open ? Math.Min(150 * k, ClientSize.Height * .22f) : 0);
                 _logBtn.Text = open ? T("로그 ▾") : T("로그 ▸");
                 if (open) { _log.SelectionStart = _log.TextLength; _log.ScrollToCaret(); }
             });
@@ -367,14 +358,14 @@ namespace DrvInstaller
             _elevate.Visible = !_admin;
             _progress.Size = new Size(px(110), px(6));
             _status.Font = Wb.Ui(this, 13);
-            _status.AutoSize = false;   // two lines at most, in what the buttons leave (drvsetup has no log to read the rest in: the tooltip)
+            _status.AutoSize = false;
             _status.AutoEllipsis = true;
             _status.TextAlign = ContentAlignment.MiddleLeft;
             _status.Height = px(38);
             Setup(_advancedBtn, T("고급 ▸"), ToggleAdvanced);
             if (installOnly) _all.Visible = false;   // with 고급
             var dot = _dot = new Dot { Size = new Size(px(8), px(16)) };
-            var bottomItems = new Control[] { dot, _status, _progress, installOnly ? null : _logBtn, installOnly ? _advancedBtn : null, _all, installOnly ? null : _preview, _install, _elevate };
+            var bottomItems = new Control[] { dot, _status, _progress, _logBtn, installOnly ? _advancedBtn : null, _all, installOnly ? null : _preview, _install, _elevate };
             var bottom = Dark.Row(bottomItems.Length);
             bottom.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 100);
             for (int i = 0; i < bottomItems.Length; i++)
@@ -394,7 +385,7 @@ namespace DrvInstaller
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));   // the log: 150 px when open
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.Controls.Add(top, 0, 0);
-            root.Controls.Add(body, 0, 1);
+            root.Controls.Add(installOnly ? SetupWithSpecs(px) : (Control)body, 0, 1);
             root.Controls.Add(_log, 0, 2);
             root.Controls.Add(bottom, 0, 3);
             Controls.Add(root);
@@ -467,10 +458,12 @@ namespace DrvInstaller
             string installed = _installResult;   // taken once, so a failed scan doesn't leave it for a later one
             _installResult = null;
             SetBusy(true, T("장치 검색 중..."));
+            if (_installOnly) RefreshSpecs();
             try
             {
                 _scan = await Task.Run(() => DriverService.Scan());
                 if (IsDisposed) return;   // closed meanwhile
+                if (_installOnly) ShowGraphics();
                 _choices.Clear();   // drivers may have changed; preview again to re-decide
                 _ticked.Clear();
                 _steps.Clear();
@@ -717,6 +710,7 @@ namespace DrvInstaller
             _devices.EndUpdate();
             _filling = false;
             SyncClassTicks();
+            if (_installOnly && p.Step == InstallStep.Done) { RefreshSetupView(); UpdateInstallButton(); }
             _count.Text = string.Format(T("{0}개"), _devices.Items.Cast<ListViewItem>().Count(i => i.Tag is DeviceInfo));
             // Packs are extracted while others install: the status line goes by the install, and by the extracting only when that is all there is.
             if (p.Step == InstallStep.Extracting) _unpacked.Add(p.Inf);
@@ -828,35 +822,6 @@ namespace DrvInstaller
         {
             path = path.TrimEnd('\\');
             return path.Substring(path.LastIndexOf('\\') + 1);
-        }
-
-        // drvsetup.exe: show or hide 고른 드라이버, 하드웨어 ID and 전체 추출; the window grows or shrinks by those columns.
-        void ToggleAdvanced()
-        {
-            float k = DeviceDpi / 96f;
-            _advanced = !_advanced;
-            _advancedBtn.Text = _advanced ? T("간단히 ◂") : T("고급 ▸");
-            _all.Visible = _advanced;
-            if (!_advanced) _all.Checked = false;   // /all never stays on out of sight
-            _devices.Columns[3].Width = (int)(170 * k);   // 판단 filled the row while it was the last column
-            _devices.Columns[2].Width = _advanced ? (int)(330 * k) : 0;
-            _devices.Columns[4].Width = _advanced ? (int)(200 * k) : 0;
-            if (WindowState != FormWindowState.Normal) { _grownBy = 0; return; }
-            var screen = Screen.FromControl(this).WorkingArea;
-            int before = Width;
-            Width = _advanced ? Math.Min(screen.Width, Width + (int)(530 * k)) : Math.Max(MinimumSize.Width, Width - _grownBy);
-            if (_advanced) _grownBy = Width - before;
-            Left = Math.Max(screen.Left, Math.Min(Left, screen.Right - Width));
-            FitLastColumn();
-        }
-
-        // drvsetup.exe: the last column shown (판단, or 하드웨어 ID with 고급) takes the rest of the row, no more:
-        // the theme only ever widens it, which left a scroll bar once the window settled or 고급 was turned off.
-        void FitLastColumn()
-        {
-            var last = _devices.Columns[_advanced ? 4 : 3];
-            int others = _devices.Columns.Cast<ColumnHeader>().Where(c => c != last).Sum(c => c.Width);
-            last.Width = Math.Max((int)(120 * DeviceDpi / 96f), _devices.ClientSize.Width - others - (_advanced ? 0 : 2));   // hidden columns still take a pixel
         }
 
         // drvsetup.exe: the source, the extract folder and the automatic install and restart, saved to the ini.
@@ -1006,7 +971,7 @@ namespace DrvInstaller
                     try { DriverService.SaveSettings(DriverService.SettingsFile); saved = true; msg = T("설정을 저장했습니다 → ") + DriverService.SettingsFile; }
                     catch (Exception ex) { msg = T("설정을 저장하지 못했습니다(이번 실행에만 적용): ") + ex.Message; }
                     Log(msg);
-                    _status.Text = msg;   // drvsetup.exe shows no log
+                    _status.Text = msg;
                     _dot.Failed = !saved;
                     if (newSource && src.Length > 0) Preview();
                 }
@@ -1139,12 +1104,13 @@ namespace DrvInstaller
             Func<DeviceInfo, bool> shown = _navKey == NeedKey ? Needed : _navKey == ProblemKey ? (Func<DeviceInfo, bool>)(d => d.HasProblem)
                                          : _navKey == NoDriverKey ? NoDriver
                                          : _navKey == AllKey ? (Func<DeviceInfo, bool>)(d => true) : d => string.Equals(ClassOf(d), _navKey, StringComparison.CurrentCultureIgnoreCase);
+            if (_installOnly) shown = SetupFilter();
             _filling = true;
             _devices.BeginUpdate();
             _devices.Items.Clear();
             if (_classFont == null) _classFont = new Font(_devices.Font, FontStyle.Bold);
             // Device Manager style: a row per device class, its devices under it; one class picked on the left needs no class row.
-            bool grouped = _navKey == NeedKey || _navKey == ProblemKey || _navKey == NoDriverKey || _navKey == AllKey;
+            bool grouped = (!_installOnly || _advanced) && (_navKey == NeedKey || _navKey == ProblemKey || _navKey == NoDriverKey || _navKey == AllKey);
             int indent = grouped ? (int)(20 * DeviceDpi / 96f) : 0;   // IndentCount, in the 1 px row-height images: the check box steps in under its class row
             int count = 0;
             DriverChoice c;
@@ -1173,6 +1139,12 @@ namespace DrvInstaller
                         has ? Verdict(c) : _installOnly && _previewedSource != null ? T("소스에 맞는 드라이버 없음") : "",
                         d.HardwareIds.Length > 0 ? d.HardwareIds[0] : d.DeviceId
                     }) { Tag = d, Checked = _ticked.Contains(d), IndentCount = indent };
+                    if (_installOnly)
+                    {
+                        item.SubItems[1].Text = d.DriverVersion == null ? "—" : d.DriverVersion.ToString();
+                        item.SubItems[2].Text = has ? (_advanced ? infLine : Convert.ToString(c.Inf.Version)) : "—";
+                        item.SubItems[3].Text = SetupDecision(d, has ? c : null);
+                    }
                     if (has) item.ToolTipText = _installOnly ? infLine + "\r\n" + ShortReason(d, c) : c.Reason;
                     if (has && c.Install && _tried.ContainsKey(TriedKey(c))) item.ToolTipText += "\r\n" + Verdict(c);
                     if (NameNow(d) != "") item.ToolTipText += "\r\n" + NameNow(d);
@@ -1188,20 +1160,14 @@ namespace DrvInstaller
             SyncClassTicks();
             _devices.ShowItemToolTips = true;
             _devices.EndUpdate();
-            if (IsHandleCreated) BeginInvoke((Action)(() => Wb.Fit(_devices)));   // once the scroll bar the rows bring is there
+            if (IsHandleCreated) BeginInvoke((Action)(() => { if (_installOnly) FitSetupColumns(); else Wb.Fit(_devices); }));   // once the scroll bar the rows bring is there
             _filling = false;
             _title.Text = nav.Text;
             _count.Text = string.Format(T("{0}개"), count);
-            if (_installOnly && _previewedSource != null)
-            {   // no list on the left to show them in: told beside the count, named in the tooltip
-                var none = _scan.Where(NoDriver).Select(d => d.Name.Trim()).ToList();
-                if (none.Count > 0) _count.Text += string.Format(T("  ·  드라이버 없음 {0}개"), none.Count);
-                _tips.SetToolTip(_count, none.Count == 0 ? null : T("Windows에서는 정상이지만 드라이버가 없고, 소스에도 맞는 드라이버가 없는 장치:\n")
-                                 + string.Join("\n", none.Take(15)) + (none.Count > 15 ? "\n..." : ""));
-            }
+            if (_installOnly) RefreshSetupView();
             Dark.RefreshHeader(_devices);
             ShowInspector(null);
-            UpdateInstallStatus();
+            if (_installOnly) UpdateInstallButton(); else UpdateInstallStatus();
         }
 
         // drvsetup's tooltip: why this driver, in a few words (Reason is the long English line of the log).
@@ -1302,17 +1268,19 @@ namespace DrvInstaller
 
         void UpdateInstallButton()
         {
+            if (_installOnly) RefreshSimple();
             _install.Text = NothingLeft() ? T("마침") : _previewedSource != null && _ticked.Count > 0 ? string.Format(T("설치 ({0})"), _ticked.Count) : T("설치");
         }
 
         void UpdateInstallStatus()
         {
             UpdateInstallButton();
+            if (_installOnly && (UseWaitCursor || _all.Checked)) return;
             if (_previewedSource == null) return;
             int infs = _ticked.Select(d => _choices[d].Inf.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
             _dot.Failed = false;
             _status.Text = string.Format(T("체크한 장치 {0}개 (INF {1}개)를 설치합니다.{2}"), _ticked.Count, infs,
-                                         _navKey == AllKey ? "" : T(" 다른 장치는 왼쪽 '모든 장치'에서 고를 수 있습니다."));
+                                         _installOnly || _navKey == AllKey ? "" : T(" 다른 장치는 왼쪽 '모든 장치'에서 고를 수 있습니다."));
         }
 
         // Matching uses the scan already on screen; scan again only if there is none yet.
@@ -1343,6 +1311,11 @@ namespace DrvInstaller
             _install.Enabled = !busy && (_admin || NothingLeft());
             _progress.Visible = busy;
             UseWaitCursor = busy;
+            if (_installOnly)
+            {
+                _setupToolbar.Enabled = _modeButton.Enabled = _advancedBtn.Enabled = !busy;
+                RefreshSimple();
+            }
             _status.Text = status;
             _dot.Failed = failed;
         }

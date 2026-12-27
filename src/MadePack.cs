@@ -41,7 +41,7 @@ namespace DrvInstaller
         string _pendingMade;        // a pack to open once the source is read
         PackState? _state;          // the state chip picked
         int _madeHidden;            // rows past MadeRowsShown
-        bool _planView, _planQueued;
+        bool _planView;
         List<PlanRow> _planRows = new List<PlanRow>();
         // The device table's looks, changed in place when a pack opens: provider and PC count make room for versions and state.
         readonly int[] _deviceMono = { 1, 3, 3 }, _deviceDim = { 2, 4 };
@@ -288,6 +288,8 @@ namespace DrvInstaller
         void ShowMade()
         {
             bool on = _made != null;
+            _target = null;
+            _changeIndex = -1;
             _strip.Visible = on;
             _showPlan.Visible = PlanOn();
             var names = on ? new[] { T("팩에 든 버전"), T("이번에 담을 버전"), T("상태") } : new[] { T("제공자"), T("버전"), "PC" };
@@ -391,9 +393,9 @@ namespace DrvInstaller
             string save = T("원래 이름으로 저장하기를 권합니다. 새 팩이 다 만들어진 뒤에 바꾸므로, 실패해도 원래 팩은 남습니다.");
             if (_planView)
             {
-                Line(_inKind, T("이 한 벌"));
-                Line(_inTitle, _made.Name);
-                Line(_inSub, "");
+                Line(_inKind, T("만들 팩"));
+                Line(_inTitle, Path.GetFileNameWithoutExtension(OutputFile()));
+                Line(_inSub, _formatBtn.Text);
                 int make = _planRows.Count(x => x.Do == DoMake), skip = _planRows.Count(x => x.Do == DoSkip), gone = _planRows.Count(x => x.Do == DoGone);
                 Line(_changeCap, T("시간"));
                 Line(_inChange, PcsForPack() != null ? T("PC 목록으로 고른 팩은 건너뛰지 않고 모두 다시 만듭니다.")
@@ -405,6 +407,7 @@ namespace DrvInstaller
                                            : T("PC 목록의 장치에 필요한 드라이버만 담습니다.");
                 _repick.Visible = _made.Hand.Count > 0;
                 stats = "";
+                if (_target != null) save = OutputFile();
                 if (gone > 0) save += " " + string.Format(T("이번에 만들지 않는 예전 팩 {0}개는 다 만든 뒤 지울지 묻습니다."), gone);
             }
             else if (h != null || p != null)
@@ -437,7 +440,7 @@ namespace DrvInstaller
 
         // ---- 만들 팩: a split set's packs, and which of them would be made again ----
 
-        bool PlanOn() { return _made != null && _made.Split > 0 && _split.SelectedIndex > 0; }
+        bool PlanOn() { return _rows.Count > 0; }
 
         void SplitChanged()
         {
@@ -449,7 +452,7 @@ namespace DrvInstaller
         bool Skips(string file, string src, List<string> infs, IDictionary<string, InfSummary> info, PackPcs pcs, int mode, string name, int level)
         {
             var old = _made == null ? null : _made.Set.FirstOrDefault(p => SameFile(p.File, file));
-            return old != null && old.Text != null && File.Exists(file) && DriverService.WouldSkip(old, src, infs, info, pcs, mode, name, level);
+            return old != null && old.Text != null && File.Exists(file) && DriverService.WouldSkip(old, src, infs, info, pcs, mode, mode == 0 ? null : name, level);
         }
 
         void MakePlan()
@@ -458,14 +461,19 @@ namespace DrvInstaller
             var info = InfoOf(picked);
             var pcs = PcsForPack();
             int mode = _split.SelectedIndex, level = PackLevel();
-            var jobs = Jobs(Path.Combine(Path.GetDirectoryName(_made.File), _made.Name + FormatExt()), picked, mode, _loadedSource);
+            string file = OutputFile();
+            string name = Path.GetFileNameWithoutExtension(file);
+            bool original = _made != null && _made.Split > 0 && mode > 0 && SameFile(Path.Combine(Path.GetDirectoryName(_made.File), _made.Name), Path.Combine(Path.GetDirectoryName(file), name));
+            var jobs = picked.Count == 0 ? new Dictionary<string,List<string>>() : Jobs(file, picked, mode, _loadedSource);
+            _destination.Text = (_made == null && _target == null ? T("저장 위치를 선택하세요.") + "  " : "") + file;
+            _tips.SetToolTip(_destination, _destination.Text);
             _planRows = jobs.Select(j => new PlanRow
             {
-                File = j.Key, Newer = j.Value.Count(p => !_made.Holds.Contains(InfKey(p, info[p].DriverVer))), Classes = Few(j.Value.Select(p => info[p].Class)),
-                Do = Skips(j.Key, _loadedSource, j.Value, info, pcs, mode, _made.Name, level) ? DoSkip : DoMake,
-            }).Concat(_made.Set.Where(p => !jobs.ContainsKey(p.File) && File.Exists(p.File)).Select(p => new PlanRow { File = p.File, Classes = Few(p.Infs.Select(e => e.Class)), Do = DoGone }))
+                File = j.Key, Newer = _made == null ? j.Value.Count : j.Value.Count(p => !_made.Holds.Contains(InfKey(p, info[p].DriverVer))), Classes = Few(j.Value.Select(p => info[p].Class)),
+                Do = Skips(j.Key, _loadedSource, j.Value, info, pcs, mode, name, level) ? DoSkip : DoMake,
+            }).Concat((original ? _made.Set.AsEnumerable() : Enumerable.Empty<PackManifest>()).Where(p => !jobs.ContainsKey(p.File) && File.Exists(p.File)).Select(p => new PlanRow { File = p.File, Classes = Few(p.Infs.Select(e => e.Class)), Do = DoGone }))
               .OrderBy(r => r.Do == DoSkip).ThenBy(r => r.Do == DoGone).ThenBy(r => r.File, StringComparer.CurrentCultureIgnoreCase).ToList();
-            _showPlan.Text = string.Format(T("만들 팩 ({0})"), _planRows.Count);
+            _showPlan.Text = string.Format(T("만들 팩 ({0})"), jobs.Count);
         }
 
         // The most common names, two at most.
@@ -478,9 +486,9 @@ namespace DrvInstaller
         // The view's button keeps its count while another view is up; after the event that changed the ticks.
         void QueuePlan()
         {
-            if (_planQueued || !PlanOn()) return;
-            _planQueued = true;
-            BeginInvoke((Action)(() => { _planQueued = false; if (PlanOn()) MakePlan(); }));
+            // Compute the full destination list only while reviewing, not on each virtual-list tick.
+            if (!PlanOn()) return;
+            _showPlan.Text = T("만들 팩");
         }
 
         IEnumerable<NavItem> PlanNav()
@@ -496,16 +504,17 @@ namespace DrvInstaller
         void FillPlan()
         {
             MakePlan();
-            string q = _search.Text.Trim(), prefix = _made.Name + "_";
+            if (_navClass != null && !_planRows.Any(r => r.Do == _navClass)) _navClass = null;
+            string q = _search.Text.Trim();
             _plan.BeginUpdate();
             _plan.Items.Clear();
             foreach (var r in _planRows.Where(r => (_navClass == null || r.Do == _navClass) && (q.Length == 0 || Found(Path.GetFileName(r.File), q) || Found(r.Classes, q))))
             {
-                string name = Path.GetFileNameWithoutExtension(r.File);
+                string name = Path.GetFileName(r.File);
                 var file = new FileInfo(r.File);
                 _plan.Items.Add(new ListViewItem(new[]
                 {
-                    name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? name.Substring(prefix.Length) : name, r.Classes,
+                    name, r.Classes,
                     r.Newer > 0 ? r.Newer.ToString("N0") : "-", file.Exists ? SizeText(file.Length) : "-", r.Do,
                 }) { Tag = r });
             }
@@ -515,7 +524,7 @@ namespace DrvInstaller
             _status.Text = "";
             int make = _planRows.Count(r => r.Do == DoMake), skip = _planRows.Count(r => r.Do == DoSkip), gone = _planRows.Count(r => r.Do == DoGone);
             _summary.Text = string.Format(T("팩 {0}개 만들기 · {1}개 건너뜀"), make, skip) + (gone > 0 ? string.Format(T(" · {0}개 빠짐"), gone) : "");
-            _dot.Failed = false;
+            _dot.Failed = gone > 0;
             RefreshNav();
             ShowInspector(null, -1);
         }
