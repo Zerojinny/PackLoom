@@ -3,7 +3,7 @@ title: "Set the version, rebuild everything, then zip the programs with the manu
 author: Zerojinny
 date: 2026-12-23
 branch: master
-cost: { minutes: 170, tokens: 1690552 }
+cost: { minutes: 171, tokens: 1692374 }
 id: l-530e2e6c
 scope: repo
 status: active
@@ -44,6 +44,9 @@ pnputil, shutdown, dism, tar는 이름만으로 부르지 않고 System32 경로
 사용자 요청: SDIO base(WIM)로 만든 팩을 SDIO drivers 폴더로 열어도 건너뛴다. 같은 INF라도 소스 쪽 경로가 WIM은 DP_X_26111/..., 폴더는 DP_X_26111.7z|...로 달라서 58개를 모두 다시 만들려고 했다. 팩 안 경로는 두 소스에서 같고 SDIO 팩의 버전 번호도 들어 있으므로, 이것과 DriverVer만 비교한다. INF 순서도 소스마다 다를 수 있어 보지 않는다.
 v0.9.4를 올린 뒤에야 가이드 그림에 옛 메뉴가 있는 것을 알아 zip을 두 번 바꿨다. 메뉴가 바뀐 릴리스는 zip을 만들기 전에 docs/guide 그림을 연다. 그림은 모두 어두운 테마로 맞춘다(사용자 요청).
 사용자 요청으로 v0.9.2~v0.9.4를 태그까지 지우고 v0.9.5 하나로 합쳤다. 새 릴리스를 올려 내려받아 확인한 뒤에 지워, 최신 릴리스가 비는 때가 없게 했다. 노트는 남은 이전 버전(v0.9.1) 기준으로 쓰고, 중간에 생겼다 없어진 기능은 뺀다.
+- 드라이버 폴더 안의 .bin(펌웨어)과 압축 파일도 담는다. 확장자로 빼면 드라이버에 필요한 파일이 빠지기 때문에, SDIO 팩과 색인은 이름(DP_이름_번호)으로 가려 뺀다.
+- 만든 팩에 든 PC 목록을 일부만 읽을 수 있으면 열지 않는다. 다시 만들면 나머지 PC의 드라이버가 빠지기 때문이다.
+- 풀어 둔 폴더의 파일 변경과 크기가 같은 팩 교체를 알아채지 못하는 것은 속도를 위한 절충이기 때문에, 고치지 않고 설명서에 적었다.
 
 ## Watch out
 Never ship bin\*.ini (drvcollect.ini can hold an FTP password), bin\selections or bin\dev\drvinst.exe.
@@ -91,7 +94,12 @@ In the code: src/MyPacks.cs SameAsMade, WouldSkip.
 - 05 그림은 소스를 SDIO.wim으로 열고 드라이버 몇 개를 더 체크해야 만들기와 건너뜀이 함께 보인다.
 
 In the code: docs/guide/, guide.ko.md, guide.en.md.
+- v0.9.5까지 풀어 둔 폴더로 만든 팩은 새 버전에서도 건너뛸 수 있다. 기록이 같기 때문이다. 지우고 다시 만들어야 한다.
+- INF가 소스 맨 위에 있으면 옆의 압축 파일은 별개의 팩으로 보고 넣지 않는다.
+
+In the code: CopyDirs, BuildingName, DeleteLeftovers (src/DriverPack.cs), OpenMadeAsync (src/MadePack.cs)
 
 ## Tried and ruled out
 재현: 보통 가상 목록, 소유자 그리기, 40px 행, 어두운 테마, 숨김, 높이 0, 최소화, 실제 드라이버팩 창(INF 53,829개, 검색어 10개 × 스크롤 위치 3개)에서 모두 재현되지 않았다. 그래서 조건을 찾는 대신 문제가 되는 코드 경로를 아예 피했다.
 128 MB 덩어리: 1.6배 빠르고 +1.7%. 사용자가 64 MB를 골랐다. 블록을 따로 압축해 .7z 헤더를 직접 써서 잇기: 크기 손해가 없지만 큰 작업이고 SDIO 호환을 깰 위험이 있어 하지 않았다. -mmt만 늘리기: 덩어리가 하나면 스레드가 늘지 않는다.
+- 임시 파일에 임의 이름만 쓰기: 강제 종료로 남은 큰 파일을 지울 수 없기 때문에 뺐다. 프로세스 번호도 넣어, 끝난 실행의 것만 지운다.
