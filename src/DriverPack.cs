@@ -609,7 +609,9 @@ namespace DrvInstaller
                         var dirs = MatchDirs(g.Select(p => p.Substring(p.IndexOf(PackSep) + 1)));
                         if (folder && g.Key.Length == 0)
                         {
-                            lock (gate) CopyDirs(Path.GetFullPath(source).TrimEnd('\\'), dirs, stage);
+                            int left;
+                            lock (gate) left = CopyDirs(Path.GetFullPath(source).TrimEnd('\\'), dirs, stage);
+                            if (left > 0) say(string.Format(Lang.T("소스 맨 위에 INF와 함께 있는 팩 파일 {0}개는 넣지 않았습니다. 드라이버에 필요하면 INF와 함께 하위 폴더로 옮기세요."), left));
                             say(string.Format(Lang.T("폴더의 INF {0}개"), g.Count()));
                             return;
                         }
@@ -634,7 +636,7 @@ namespace DrvInstaller
                 });
                 if (failed != null) throw new IOException((failed.Message), failed);
                 // Built under another name and swapped in at the end: a failed rebuild keeps the old pack.
-                string full = Path.GetFullPath(outFile), part = Path.Combine(Path.GetDirectoryName(full), Path.GetFileNameWithoutExtension(full) + ".building" + Path.GetExtension(full));
+                string full = Path.GetFullPath(outFile), part = BuildingName(full);
                 try
                 {
                     string record = recordNow();
@@ -922,8 +924,8 @@ namespace DrvInstaller
                             if (folder) CopyTree(unit, dest); else Directory.Move(unit, dest);
                         }
                         var skip = new[] { ".zip", ".7z", ".wim", ".bin", IndexExt };
-                        foreach (var f in Directory.EnumerateFiles(x, "*", SearchOption.AllDirectories).ToList())
-                        {   // files outside driver folders
+                        foreach (var f in units.Contains(x) ? new List<string>() : Directory.EnumerateFiles(x, "*", SearchOption.AllDirectories).ToList())
+                        {   // files outside driver folders (none, and x itself may be moved, when an INF lies at its top)
                             if (units.Any(u => f.StartsWith(u + "\\", StringComparison.OrdinalIgnoreCase))) continue;
                             if (string.Equals(f, Path.Combine(x, ManifestName), StringComparison.OrdinalIgnoreCase)
                                 || f.StartsWith(Path.Combine(x, PcListsDir) + "\\", StringComparison.OrdinalIgnoreCase)) continue;   // a my-pack record: not true of the merged pack
@@ -945,7 +947,7 @@ namespace DrvInstaller
                 // Nothing to count while 7-Zip compresses: the bar slides.
                 if (progress != null) { progress.Start(1, 0); lock (progress) progress.Step = Lang.T("2/2단계: 합친 팩 압축 중"); progress.Begin(Path.GetFileName(outFile)); }
                 // Built under another name and swapped in: a failed merge keeps the file it would have replaced.
-                string full = Path.GetFullPath(outFile), part = Path.Combine(Path.GetDirectoryName(full), Path.GetFileNameWithoutExtension(full) + ".building" + Path.GetExtension(full));
+                string full = Path.GetFullPath(outFile), part = BuildingName(full);
                 try
                 {
                     PackFolder(stage, part, log);
@@ -1011,18 +1013,26 @@ namespace DrvInstaller
             }
         }
 
-        // Loose driver folders (with subfolders) from a folder source; pack and index files stay out.
-        static void CopyDirs(string root, HashSet<string> dirs, string dest)
+        // Loose driver folders (with subfolders) from a folder source, whole: a driver's own .bin (firmware) and archives
+        // too. Left out: our indexes, and SDIO's packs and their indexes, known by name (DP_..._26111.7z, .bin). An INF at the
+        // source's top takes the whole source, where any archive is a pack of its own; returns how many of those were left out.
+        static int CopyDirs(string root, HashSet<string> dirs, string dest)
         {
-            var skip = new[] { ".zip", ".7z", ".wim", ".bin", IndexExt };
+            var packs = new[] { ".zip", ".7z", ".wim" };
+            int left = 0;
             foreach (var d in dirs)
                 foreach (var f in Directory.EnumerateFiles(Path.Combine(root, d.Replace('/', '\\')), "*", SearchOption.AllDirectories))
                 {
-                    if (skip.Contains(Path.GetExtension(f).ToLowerInvariant())) continue;
-                    string target = Path.Combine(dest, f.Substring(root.Length + 1));
+                    string ext = Path.GetExtension(f).ToLowerInvariant(), rel = f.Substring(root.Length + 1);
+                    bool pack = packs.Contains(ext);
+                    if (ext == IndexExt || (pack || ext == ".bin") && PackFolderName.IsMatch(Path.GetFileNameWithoutExtension(f))) continue;
+                    if (d.Length == 0 && rel.StartsWith("indexes\\", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (d.Length == 0 && pack) { left++; continue; }
+                    string target = Path.Combine(dest, rel);
                     Directory.CreateDirectory(Path.GetDirectoryName(target));
                     File.Copy(f, target, true);
                 }
+            return left;
         }
 
         static void MoveInto(string from, string to)
@@ -1041,15 +1051,40 @@ namespace DrvInstaller
             foreach (var f in Directory.GetFiles(from)) File.Move(f, free(Path.GetFileName(f)));
         }
 
+        // Names beside a pack no other file has, with this process in them so DeleteLeftovers knows whose they are.
+        static string OwnTag() { return "-" + System.Diagnostics.Process.GetCurrentProcess().Id + "-" + Guid.NewGuid().ToString("N").Substring(0, 8); }
+
+        static string BuildingName(string full)
+        {
+            return Path.Combine(Path.GetDirectoryName(full), Path.GetFileNameWithoutExtension(full) + ".building" + OwnTag() + Path.GetExtension(full));
+        }
+
+        // What runs that are gone (killed, or their old file was locked) left beside this pack. Only our own names.
+        static void DeleteLeftovers(string full)
+        {
+            var ours = new Regex("^(?:" + Regex.Escape(Path.GetFileNameWithoutExtension(full)) + @"\.building-(?<pid>\d{1,9})-[0-9a-f]{8}" + Regex.Escape(Path.GetExtension(full))
+                                 + "|" + Regex.Escape(Path.GetFileName(full)) + @"\.replacing-(?<pid>\d{1,9})-[0-9a-f]{8})$", RegexOptions.IgnoreCase);
+            try
+            {
+                foreach (var f in Directory.GetFiles(Path.GetDirectoryName(full)))
+                {
+                    var m = ours.Match(Path.GetFileName(f));
+                    if (!m.Success) continue;
+                    try { using (System.Diagnostics.Process.GetProcessById(int.Parse(m.Groups["pid"].Value, CultureInfo.InvariantCulture))) { } }
+                    catch (ArgumentException) { File.Delete(f); }   // no such process
+                }
+            }
+            catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+
         // Puts part in place of full. The old file is only moved aside until then, so a failure leaves it as it was.
         static void SwapIn(string part, string full)
         {
-            string old = full + ".replacing";
+            string old = full + ".replacing" + OwnTag();
             if (File.Exists(full))
             {
                 // Moving a read-only file works but deleting it doesn't: refuse it here, as deleting it would.
                 if ((File.GetAttributes(full) & FileAttributes.ReadOnly) != 0) throw new UnauthorizedAccessException(full);
-                File.Delete(old);
                 File.Move(full, old);
             }
             try { File.Move(part, full); }
@@ -1058,8 +1093,9 @@ namespace DrvInstaller
                 if (File.Exists(old)) File.Move(old, full);
                 throw;
             }
-            // The new file is in place: a locked old one is only a leftover, removed by the next swap.
+            // The new file is in place: a locked old one is only a leftover, removed by a later run's swap.
             try { File.Delete(old); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            DeleteLeftovers(full);
         }
 
         static string TestSwapIn(string root)
@@ -1076,8 +1112,13 @@ namespace DrvInstaller
             try { SwapIn(part, full); } catch (UnauthorizedAccessException) { threw = true; }
             File.SetAttributes(full, FileAttributes.Normal);
             if (!threw || File.ReadAllText(full) != "old") return "read-only pack replaced";
+            // Files that only look like ours stay; what a run that is gone left goes (no process has an ID that isn't a multiple of 4).
+            string[] stay = { full + ".replacing", Path.Combine(root, "swap.building-1-mine.zip"), Path.Combine(root, "other.building-999999999-0123abcd.zip") };
+            string[] go = { Path.Combine(root, "swap.building-999999999-0123abcd.zip"), full + ".replacing-999999999-0123abcd" };
+            foreach (var f in stay.Concat(go)) File.WriteAllText(f, "x");
             SwapIn(part, full);
-            if (File.ReadAllText(full) != "new" || File.Exists(part) || File.Exists(full + ".replacing")) return "swap";
+            if (File.ReadAllText(full) != "new" || File.Exists(part) || !stay.All(File.Exists) || go.Any(File.Exists)
+                || Directory.GetFiles(root, "swap.zip.replacing*").Length != 1) return "swap: " + string.Join(", ", Directory.GetFiles(root).Select(Path.GetFileName));
             return null;
         }
 
@@ -1226,6 +1267,31 @@ namespace DrvInstaller
             if (goodBytes == 0 || sized["a"] != goodBytes || sized["b"] != 0 || sizedFolder["a"] != goodBytes)
                 return "unpacked sizes: " + goodBytes + " / " + sized["a"] + "," + sized["b"] + "," + sizedFolder["a"];
             if (names(out2) != "drvpack.txt,sub/pack/good/g.cat,sub/pack/good/g.inf") return "pack from folder of packs holds " + names(out2);
+
+            // A folder source's driver folder goes in whole, firmware and its own archives too; only SDIO's packs and indexes and
+            // ours stay out. An INF at the source's top doesn't pull in the packs beside it. The user's files beside the pack stay.
+            string loose = Path.Combine(root, "loose"), drv = Path.Combine(loose, "drv"), outLoose = Path.Combine(root, "made", "loose.zip");
+            Directory.CreateDirectory(drv);
+            Directory.CreateDirectory(Path.Combine(loose, "indexes"));
+            foreach (var f in new[] { "drv\\a.inf", "drv\\DP_X_26111.7z", "drv\\DP_X_26111.bin", "drv\\x" + IndexExt, "drv\\extra.zip", "top.inf", "top.bin", "other.zip", "indexes\\my.bin" })
+                File.WriteAllText(Path.Combine(loose, f), f);
+            var fw = new byte[] { 0, 255, 13, 10, 26, 0, 1 };
+            File.WriteAllBytes(Path.Combine(drv, "firmware.bin"), fw);
+            string[] beside = { Path.Combine(root, "made", "loose.building.zip"), outLoose + ".replacing" };
+            foreach (var f in beside) File.WriteAllText(f, "mine");
+            BuildDriverPack(loose, new[] { "drv/a.inf" }, outLoose, log.Add);
+            BuildDriverPack(loose, new[] { "drv/a.inf" }, outLoose, log.Add);   // over the first one
+            if (names(outLoose) != "drv/a.inf,drv/extra.zip,drv/firmware.bin,drvpack.txt") return "pack from a driver folder holds " + names(outLoose);
+            using (var za = ZipFile.OpenRead(outLoose))
+            using (var s0 = za.GetEntry("drv/firmware.bin").Open())
+            using (var ms = new MemoryStream()) { s0.CopyTo(ms); if (!ms.ToArray().SequenceEqual(fw)) return "firmware changed in the pack"; }
+            log.Clear();
+            string outTop = Path.Combine(root, "made", "top.zip");
+            BuildDriverPack(loose, new[] { "top.inf" }, outTop, log.Add);
+            if (names(outTop) != "drv/a.inf,drv/firmware.bin,drvpack.txt,top.bin,top.inf" || !log.Any(l => l.Contains("2"))) return "pack from the source's top holds " + names(outTop) + "; " + string.Join("; ", log);
+            MergePacks(new[] { out1, outTop }, outLoose, log.Add);
+            if (!beside.All(f => File.Exists(f) && File.ReadAllText(f) == "mine") || Directory.GetFiles(Path.Combine(root, "made"), "loose*").Length != 3)
+                return "files beside the pack: " + string.Join(", ", Directory.GetFiles(Path.Combine(root, "made")).Select(Path.GetFileName));
 
             // Merging packs: the same driver folder once, a different one under the same path as "~2".
             Action<string, string[]> zipOf = (f, entries) =>

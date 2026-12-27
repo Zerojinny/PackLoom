@@ -1540,14 +1540,15 @@ namespace DrvInstaller
         }
 
         // Our indexes for a pack, in the order they are tried: IndexDirs, indexes\ beside or
-        // above the pack, then the automatic cache. Stale ones are skipped by LoadIndex.
+        // above the pack, then the automatic cache. Stale ones are skipped by LoadIndex. In each folder the name with the
+        // pack's folder first: the plain one may be another pack's of the same name and size.
         static IEnumerable<string> IndexCandidates(string pack)
         {
             string name = Path.GetFileNameWithoutExtension(pack) + IndexExt;
             var dirs = new List<string>(IndexDirs);
             for (var d = new FileInfo(pack).Directory; d != null; d = d.Parent) dirs.Add(Path.Combine(d.FullName, "indexes"));
             string other = SameNameIndex(pack);
-            foreach (var f in dirs.SelectMany(d => new[] { Path.Combine(d, name), Path.Combine(d, other) }).Concat(IndexCacheDir.Length > 0 ? new[] { CacheIndexFile(pack) } : new string[0]))
+            foreach (var f in dirs.SelectMany(d => new[] { Path.Combine(d, other), Path.Combine(d, name) }).Concat(IndexCacheDir.Length > 0 ? new[] { CacheIndexFile(pack) } : new string[0]))
                 if (File.Exists(f)) yield return Path.GetFullPath(f);
         }
 
@@ -2752,6 +2753,24 @@ namespace DrvInstaller
                 new DirectoryInfo(Path.GetDirectoryName(roFile)).Attributes |= FileAttributes.ReadOnly;
                 DeleteTree(ro);
                 if (Directory.Exists(ro)) { msg = "selftest FAIL: a folder with read-only files was not deleted"; return false; }
+                // Two packs of one name and size: each reads its own index.
+                string twins = Path.Combine(root, "twins"), twinIdx = Path.Combine(twins, "indexes");
+                foreach (var t in new[] { "AMD|2", "Intel|1" })
+                {
+                    Directory.CreateDirectory(Path.Combine(twins, t.Split('|')[0]));
+                    using (var za = ZipFile.Open(Path.Combine(twins, t.Split('|')[0], "Driver.zip"), ZipArchiveMode.Create))
+                    using (var w = new StreamWriter(za.CreateEntry("n/a.inf", CompressionLevel.NoCompression).Open()))
+                        w.Write(TestInf(",NTamd64", "[Dev.NTamd64]", "%D%=Inst, PCI\\VEN_" + t.Split('|')[1]));
+                }
+                BuildIndexes(twins, twinIdx, log.Add);
+                string twinGot = string.Join(" ", new[] { "AMD", "Intel" }.Select(t =>
+                {
+                    var rec = PackRecords(Path.Combine(twins, t, "Driver.zip"), true, out how)[0];
+                    return how.Substring(0, 5) + rec.Manufacturers[0].Sections.Values.First()[0].Fields[1].Trim();
+                }));
+                if (Directory.GetFiles(twinIdx).Length != 2 || new FileInfo(Path.Combine(twins, "AMD", "Driver.zip")).Length != new FileInfo(Path.Combine(twins, "Intel", "Driver.zip")).Length
+                    || twinGot != "indexPCI\\VEN_2 indexPCI\\VEN_1")
+                { msg = "selftest FAIL: packs of one name: " + twinGot; return false; }
                 msg = "selftest OK: matcher + one driver per device (SDIO rules) + wim:N parse + preview with catalog (folder, zip, folder of packs) + driver pack + my pack record and update check + own index + zip selective extract" + wimNote;
                 return true;
             }

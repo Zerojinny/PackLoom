@@ -956,12 +956,20 @@ namespace DrvInstaller
             var records = _rows.Select((r, i) => keep && !_ticked[i] ? none : r.Record).ToList();
             string result = null;
             bool failed = false;
+            int unread = 0;
             SetBusy(true, T("PC 장치에 맞는 드라이버 찾는 중..."));
             try
             {
                 var lines = new List<string>();
                 var report = new List<DevicePick>();
                 var pcs = again ? _pcs.ToList() : await Task.Run(() => thisPc ? new List<PcDevices> { DriverService.CollectDevices() } : DriverService.LoadDeviceLists(files, lines.Add));
+                if (!again && !thisPc) unread = files.Length - pcs.Count;
+                if (unread > 0 && pcs.Count == 0)
+                {
+                    foreach (var l in lines) Log(l);
+                    result = T("PC 목록을 하나도 읽지 못해 체크를 그대로 두었습니다.");
+                    return;
+                }
                 var picked = await Task.Run(() => DriverService.PickForPcs(records, pcs, mode, lines.Add, report, keep));
                 foreach (var l in lines) Log(l);
                 if (afresh && picked.Count == 0) { result = T("이 장치들에 맞는 드라이버가 없어 체크를 그대로 두었습니다."); failed = true; return; }
@@ -1038,7 +1046,8 @@ namespace DrvInstaller
             finally
             {
                 SetBusy(false, "");
-                if (result != null) Notice(result, failed);
+                if (unread > 0) result += string.Format(T(" · 목록 {0}개 중 {1}개는 읽지 못했습니다(이유는 로그)."), files.Length, unread);
+                if (result != null) Notice(result, failed || unread > 0);
             }
         }
 
@@ -1637,10 +1646,10 @@ namespace DrvInstaller
             return info;
         }
 
-        // The PC lists go in the pack too, so opening it later picks for them again.
+        // The PC lists go in the pack too, so opening it later picks for them again. Not when none of their INFs is ticked any more.
         PackPcs PcsForPack()
         {
-            return _pcPaths.Count == 0 ? null : new PackPcs { Pcs = _pcs.ToList(), Mode = _pcMode, Paths = new HashSet<string>(_pcPaths, StringComparer.OrdinalIgnoreCase) };
+            return !_rows.Where((r, i) => _ticked[i] && _pcPaths.Contains(r.Record.Path)).Any() ? null : new PackPcs { Pcs = _pcs.ToList(), Mode = _pcMode, Paths = new HashSet<string>(_pcPaths, StringComparer.OrdinalIgnoreCase) };
         }
 
         // An opened set's packs not written again: deleted when the user says so.
@@ -1839,7 +1848,7 @@ namespace DrvInstaller
             catch (Exception ex) { failed = ex.Message; }
             SetBusy(false, "");
             if (failed != null) { Notice(T("드라이버 목록을 소스와 맞추지 못했습니다: ") + failed); return false; }
-            if (!add) _pcTicked.Clear();   // these ticks are the list's now
+            if (!add && _pcs.Count > 0) ClearPcDevices();   // these ticks are the list's now, not an earlier pick's
             int added = 0;
             for (int i = 0; i < _rows.Count; i++)
             {

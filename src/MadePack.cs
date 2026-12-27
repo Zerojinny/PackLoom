@@ -209,7 +209,11 @@ namespace DrvInstaller
                         foreach (var p in set) whole.Infs.AddRange(p.Infs.Where(e => p.PcLists == 0 || !e.FromPcs));
                         hand = whole.Infs.Count == 0 ? new List<PackUpdate>() : DriverService.CheckPack(whole, _loadedSource, lines.Add, known, recs);
                         var withPcs = set.FirstOrDefault(p => p.PcLists > 0);
-                        if (withPcs != null) pcFiles = DriverService.ExtractPcLists(withPcs.File);
+                        if (withPcs == null) return;
+                        pcFiles = DriverService.ExtractPcLists(withPcs.File);
+                        // Opened with some of its lists only, it would be made again without the other PCs' drivers.
+                        int read = DriverService.LoadDeviceLists(pcFiles, lines.Add).Count;
+                        if (read < withPcs.PcLists) throw new InvalidDataException(string.Format(T("팩에 든 PC 목록 {0}개 중 {1}개만 읽을 수 있습니다. 이대로 다시 만들면 나머지 PC의 드라이버가 빠지므로 열지 않았습니다."), withPcs.PcLists, read));
                     });
                 }
                 catch (Exception ex) { failed = ex.Message; }
@@ -392,7 +396,7 @@ namespace DrvInstaller
                 Line(_inSub, "");
                 int make = _planRows.Count(x => x.Do == DoMake), skip = _planRows.Count(x => x.Do == DoSkip), gone = _planRows.Count(x => x.Do == DoGone);
                 Line(_changeCap, T("시간"));
-                Line(_inChange, _pcPaths.Count > 0 ? T("PC 목록으로 고른 팩은 건너뛰지 않고 모두 다시 만듭니다.")
+                Line(_inChange, PcsForPack() != null ? T("PC 목록으로 고른 팩은 건너뛰지 않고 모두 다시 만듭니다.")
                               : make == 0 ? T("팩의 내용이 지금 소스와 같아, 다시 만들 팩이 없습니다.")
                               : skip == 0 ? T("모두 다시 만듭니다. 내용이 같은 팩은 SDIO 원본 팩(DP_이름_번호)에서 고른 것만 건너뜁니다.")
                               : string.Format(T("바뀐 팩 {0}개만 만들고, 내용이 같은 {1}개는 그대로 둡니다."), make, skip));

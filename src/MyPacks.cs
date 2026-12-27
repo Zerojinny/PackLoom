@@ -236,8 +236,9 @@ namespace DrvInstaller
                 if (key == "created") DateTime.TryParseExact(value, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out m.Created);
                 else if (key == "source") m.Source = value;
                 else if (key == "pclists") int.TryParse(value, out m.PcLists);
-                else if (key == "pickmode") Enum.TryParse(value, out m.PickMode);
-                else if (key == "split") int.TryParse(value, out m.Split);
+                // Used as they are by the pack window: one it doesn't know (a newer version's?) is refused here, not guessed.
+                else if (key == "pickmode") { if (!Enum.TryParse(value, out m.PickMode) || !Enum.IsDefined(typeof(PickMode), m.PickMode)) throw BadRecord(line); }
+                else if (key == "split") { if (!int.TryParse(value, out m.Split) || m.Split < 0 || m.Split > 2) throw BadRecord(line); }
                 else if (key == "set") m.Set = value;
                 else if (key == "inf")
                 {
@@ -252,6 +253,11 @@ namespace DrvInstaller
             }
             if (m.Split == 0) GuessSplit(m);
             return m;
+        }
+
+        static InvalidDataException BadRecord(string line)
+        {
+            return new InvalidDataException(string.Format(Lang.T("팩의 기록에 이 버전이 모르는 값이 있습니다({0}). 더 새 버전으로 만든 팩일 수 있습니다."), line.Trim()));
         }
 
         // A name for a file: characters a file name cannot have become "_".
@@ -686,6 +692,15 @@ namespace DrvInstaller
             Func<PackManifest, string> setText = p => p == null ? "none" : p.Split + ":" + p.Set + ":" + SetOf(p, mine2).Count;
             string setsGot = string.Join(" ", new[] { "new_DP_A.zip", "old_DP_A.zip", "old_DP_B.zip", "whole.zip" }.Select(n => setText(named(n))));
             if (setsGot != "2:new:1 2:old:2 2:old:2 0::1") return "split sets: " + setsGot;
+
+            // Values this version doesn't know are refused, in the list of packs too; the ones it knows are read.
+            Func<string, string> record = extra => { try { var p = ParseManifest("x.zip", ManifestHeader + "\n" + extra); return p.Split + " " + p.PickMode; } catch (InvalidDataException) { return "refused"; } };
+            foreach (var bad in new[] { "split=99\nset=x", "split=-1\nset=x", "split=x", "pickmode=Newer", "pickmode=99" })
+                if (record(bad) != "refused") return "record " + bad.Replace("\n", " ") + ": " + record(bad);
+            if (record("split=2\nset=x\npickmode=All") != "2 All" || record("split=0") != "0 Best") return "record values: " + record("split=2\nset=x\npickmode=All") + ", " + record("split=0");
+            zipOf(Path.Combine(d, "bad", "bad.zip"), new[] { ManifestName, ManifestHeader + "\nsplit=99\nset=x\n" });
+            errors.Clear();
+            if (ListMyPacks(Path.Combine(d, "bad"), errors).Count != 0 || errors.Count != 1) return "a bad record in the list of packs";
 
             // The same versioned SDIO pack made again: left as it was; another INF, or an unversioned pack (DP_A.zip): made.
             zipOf(Path.Combine(s4, "DP_C_26111.zip"), new[] { "c/z.inf", inf("01/01/2020,1.0", "%D%=I, PCI\\VEN_1&DEV_3\r\n"),

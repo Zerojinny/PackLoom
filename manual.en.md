@@ -222,6 +222,8 @@ Candidates you switched by hand go back to the default rules when picked again.
 The **Packs to make** view shows what happens to each pack before you start.
 - **Create**: its contents changed, so it is made again.
 - **Skipped**: its contents are the same, so it stays as it is. Only packs picked by hand from SDIO's own packs (`DP_name_number`) are skipped. Packs picked with PC lists are always made again.
+  Files you changed yourself inside an unpacked SDIO pack folder (`DP_name_number`) are not noticed. Delete the made pack and make it again.
+  Up to v0.9.5, packs made from unpacked folders lacked `.bin` (firmware), `.zip`, `.7z` and `.wim` files. Delete those packs and make them again too. Packs made from SDIO's `.7z` packs or the SDIO base (WIM) are fine.
 - **Dropped**: an old pack not made this time (one SDIO renamed, for example). You are asked at the end whether to delete it.
 
 **Size**: INFs picked by hand are replaced by the newest INF for each hardware ID, so when one INF becomes several, the pack can grow.
@@ -271,6 +273,7 @@ Big packs take time to read. With an index, the list is read without opening the
 - **SDIO indexes**: SDIO's `indexes\*.bin` are used automatically. If they are elsewhere, set it in **Tools ▾ → SDIO index location...**.
 - **Own indexes**: **Tools ▾ → Create indexes...**. Makes a `.drvidx` per pack, by default in `<source>\indexes`.
   Only packs whose size changed are redone. The modified time is ignored, so indexes keep working after copying the packs and the `indexes` folder to another PC or USB.
+  If you replaced a pack with a different one of the same size, delete its `.drvidx` and load again.
 - **Unpacked SDIO pack folders** (`DP_..._26111`) are also treated as one pack each and get an index per folder. When the names and sizes right under the folder change, they are read again.
   If you changed only something deeper, delete that folder's `.drvidx` and load again. Zips that drivers carry inside these folders are not treated as packs.
 - A pack without an index is saved automatically to `%LOCALAPPDATA%\drvinst\indexes` once read, and is faster from then on.

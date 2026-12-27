@@ -112,7 +112,8 @@ Makes `<save folder>\<pack name>.drvidx` (gzip, tab-separated text) per pack. Th
 - When remaking, an SDIO index (`.bin`) is used as the base if present, and only the INFs SDIO could not parse are read from the pack. Without one, all INFs in the pack are read.
 - Preview and install use own index → SDIO index → pack, in that order. Indexes are looked for in `pack folder\indexes` and in `indexes\` of the folders above it;
   if kept elsewhere, tell the CLI with `/index:<folder>` (the GUI remembers the folder it made indexes in). INFs outside packs are not indexed (reading them directly is fast).
-- An index is named after the pack only: two packs with the same name in different subfolders overwrite each other's index.
+- Within an index folder, `<folder holding the pack>_<pack name>.drvidx` is tried first, so the index of another pack with the same name and size is not read.
+- If you replace a pack with a different one of the same size, delete its index to have it read again.
 
 **Continuing from a made pack** (driver pack window **Open a made pack...**, src\MyPacks.cs, src\MadePack.cs): each .7z/.zip/.wim pack made gets a separate `drvpack.txt`
 (date made, source, and per INF the source path, path in the pack, DriverVer, device class and device), so only that file can be pulled out quickly, even from a solid 7z.
@@ -122,7 +123,8 @@ and its catalog signature OS. If there is a new version it uses that (or those),
 Packs picked with PC device lists also carry those lists (`drvpack.pcs\pcN.drvlist`) and the mode (`pclists=`, `pickmode=`, a `pc` mark at the end of INF lines), so the `pc` INFs are picked again from the source with those lists.
 The table's "In the pack" version is what the same lists pick inside the pack (`FindInPack`).
 A pack without a record opens as if all its INFs were picked by hand (`ManifestOf`; the pack is not changed). Original packs inside the source folder are refused.
-The pack is made as `<name>.building.<ext>` and then swapped in. The existing pack is moved to `<name>.<ext>.replacing` meanwhile and restored if something fails.
+The pack is made as `<name>.building-<process ID>-<random>.<ext>` and then swapped in. The existing pack is moved to `<name>.<ext>.replacing-<process ID>-<random>` meanwhile and restored if something fails. What a killed run leaves is deleted the next time the same pack is made.
+A driver folder from a folder source goes in whole, `.bin` (firmware) and archives included (`CopyDirs`). Only SDIO's packs and their indexes (`.7z`, `.bin` and so on named `DP_name_number`) and `.drvidx` files are left out. When an INF lies at the top of the source, other archives count as packs of their own and are left out, with their number in the log.
 Split packs carry `split=` (1 device class, 2 source pack) and `set=` (the name's prefix) in the record; for older records without them, `GuessSplit` works it out from the file name
 `<set>_<key>` and the INFs' source packs (or Class). `SetOf` (same folder, set, split and extension) is one set, and opening one of its packs opens the whole set.
 The source is not compared, because a skipped pack keeps the path the source had before it moved. It asks whether to delete old packs that were not rewritten (`DeleteStale`).

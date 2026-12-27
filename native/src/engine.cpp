@@ -1346,10 +1346,11 @@ static vector<wstring> IndexCandidates(const wstring& pack)
         if (up == d || up.empty()) break;
         d = up;
     }
-    // A pack named as another in its source has its folder's name in front (SameNameIndex in the C# version).
+    // A pack named as another in its source has its folder's name in front (SameNameIndex in the C# version); tried
+    // first, as the plain name may be the other pack's, of the same size.
     wstring other = NameOf(DirOf(FullPath(pack))) + L"_" + name;
     for (auto& d : dirs)
-        for (auto& n : { name, other })
+        for (auto& n : { other, name })
             if (IsFile(Join(d, n))) out.push_back(FullPath(Join(d, n)));
     wstring lad = LocalAppData();
     if (!lad.empty()) {
@@ -2031,6 +2032,17 @@ bool SelfTest(wstring& msg)
 
     if (!IsPackFolder(L"D:\\sdio\\DP_LAN_Intel_26111") || IsPackFolder(L"D:\\DP_LAN_2611") || IsPackFolder(L"D:\\DP_A_26111.x_26111") || IsPackFolder(L"D:\\LAN_Intel_26111"))
     { msg = L"selftest FAIL: pack folder names"; return false; }
+
+    {   // the index with the pack's folder in its name before the plain one, which may be another pack's
+        wstring root = NewTempDir(L"drvinst_x_"), idx = Join(root, L"indexes");
+        CreateDirectoryW(idx.c_str(), nullptr);
+        for (auto n : { L"Driver.drvidx", L"AMD_Driver.drvidx" })
+            CloseHandle(CreateFileW(Join(idx, n).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+        auto amd = IndexCandidates(Join(Join(root, L"AMD"), L"Driver.zip")), intel = IndexCandidates(Join(Join(root, L"Intel"), L"Driver.zip"));
+        DeleteTree(root);
+        if (amd.size() != 2 || NameOf(amd[0]) != L"AMD_Driver.drvidx" || intel.size() != 1 || NameOf(intel[0]) != L"Driver.drvidx")
+        { msg = L"selftest FAIL: index of a pack named as another"; return false; }
+    }
 
     const wstring Id = L"PCI\\VEN_1234&DEV_5678";
     TargetOs os;
