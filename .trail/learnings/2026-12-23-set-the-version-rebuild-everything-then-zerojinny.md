@@ -3,7 +3,7 @@ title: "Set the version, rebuild everything, then zip the programs with the manu
 author: Zerojinny
 date: 2026-12-23
 branch: master
-cost: { minutes: 171, tokens: 1692374 }
+cost: { minutes: 172, tokens: 1704265 }
 id: l-530e2e6c
 scope: repo
 status: active
@@ -47,6 +47,8 @@ v0.9.4를 올린 뒤에야 가이드 그림에 옛 메뉴가 있는 것을 알�
 - 드라이버 폴더 안의 .bin(펌웨어)과 압축 파일도 담는다. 확장자로 빼면 드라이버에 필요한 파일이 빠지기 때문에, SDIO 팩과 색인은 이름(DP_이름_번호)으로 가려 뺀다.
 - 만든 팩에 든 PC 목록을 일부만 읽을 수 있으면 열지 않는다. 다시 만들면 나머지 PC의 드라이버가 빠지기 때문이다.
 - 풀어 둔 폴더의 파일 변경과 크기가 같은 팩 교체를 알아채지 못하는 것은 속도를 위한 절충이기 때문에, 고치지 않고 설명서에 적었다.
+- 옛 릴리스를 지우기 전에, 남는 릴리스 이후의 변경이 새 노트에 모두 있는지 본다. 노트는 릴리스와 함께 사라지기 때문이다. v0.9.5를 지운 뒤 v0.9.6 노트에는 새로 고친 것만 있어, v0.9.1에서 넘어오는 사용자는 바뀐 메뉴와 없어진 기능을 알 수 없었다(사용자가 알아챔).
+- 합친 노트의 순서: 대신하는 릴리스, 사용자가 해야 할 일, 바뀐 점, 고친 점. 한국어와 영어를 똑같이 고친다. 할 일을 앞에 두는 것은 길어진 노트에서 묻히기 때문이다.
 
 ## Watch out
 Never ship bin\*.ini (drvcollect.ini can hold an FTP password), bin\selections or bin\dev\drvinst.exe.
@@ -98,6 +100,9 @@ In the code: docs/guide/, guide.ko.md, guide.en.md.
 - INF가 소스 맨 위에 있으면 옆의 압축 파일은 별개의 팩으로 보고 넣지 않는다.
 
 In the code: CopyDirs, BuildingName, DeleteLeftovers (src/DriverPack.cs), OpenMadeAsync (src/MadePack.cs)
+- 태그를 지워도 커밋은 master에 남지만 노트는 git에 없다. 지우기 전에 gh release view <태그> --json body로 저장한다.
+
+In the code: gh release edit <태그> --notes-file <파일> (압축 파일과 태그는 그대로다)
 
 ## Tried and ruled out
 재현: 보통 가상 목록, 소유자 그리기, 40px 행, 어두운 테마, 숨김, 높이 0, 최소화, 실제 드라이버팩 창(INF 53,829개, 검색어 10개 × 스크롤 위치 3개)에서 모두 재현되지 않았다. 그래서 조건을 찾는 대신 문제가 되는 코드 경로를 아예 피했다.
