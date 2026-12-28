@@ -3,7 +3,7 @@ title: "드라이버팩 창 메뉴는 하는 일에 따라 소스, 팩, 드라�
 author: Zerojinny
 date: 2026-12-27
 branch: master
-cost: { minutes: 45, tokens: 619020 }
+cost: { minutes: 53, tokens: 747761 }
 id: l-8fab50e8
 scope: repo
 status: active
@@ -29,6 +29,7 @@ PC 사양 두 줄은 줄마다 글자 칸을 따로 둔다. SS_ENDELLIPSIS가 �
 자동 설치 멈춤 수정은 멈췄던 PC의 시험 결과를 듣지 못한 채 v0.9.8로 냈다. 그래서 릴리스 노트에도 원인을 단정하지 않고 "멈출 수 있는 문제"라고 적었다. 저장장치 컨트롤러 규칙은 설치할 때만 적용한다. PC 목록으로 팩을 만들 때는 그대로 골라 담는다. 드라이버가 없는 PC에는 필요하기 때문이다.
 drvsetup `/auto`는 15분 초과가 두 번이면 남은 드라이버를 두고 끝낸다. 위에 적은 "드라이버마다 15분씩 기다릴 수 있다"는 이것으로 고쳤다(v0.9.8 다음 버전부터).
 사용자 요청: `/auto`에서 Microsoft 서명이 없는 드라이버가 설치되지 않아, SDIO처럼 확인 창을 자동으로 누른다. `/auto`가 아니면 누르지 않는다. 창은 크기가 아니라 띄운 프로그램과 Windows 자체 문구로 알아본다. "항상 신뢰"는 풀고 누른다. 체크된 채로 누르면 그 제조사가 신뢰 게시자로 남기 때문이다.
+사용자 요청: 서명 없는 드라이버가 팩에 들어가 설치할 때에야 거부되는 것을 미리 알 수 있게 한다. 이미 읽어 둔 카탈로그의 Windows 버전 표시만 쓰므로 느려지지 않고 색인도 그대로다. 표시와 개수만 알리고, 뺄지는 사용자가 정한다.
 
 ## Tried and ruled out
 열린 메뉴의 단추를 다시 누를 때 마우스 위치로 닫힘을 판단하기: 다시 열렸다. 같은 클릭의 MouseDown으로 판단한다.
@@ -37,6 +38,7 @@ drvsetupxp처럼 한 번에 끝내기: 서명 확인 창에서 멈춘 것이면 
 
 In the code: DriverService.MaxTimeouts, InstallSelected, InstallInfs. 시험: 저장소 밖 사본에서 pnputil을 ping으로 바꾸고 제한을 1초로 줄인다.
 서명이 아예 없거나 서명 뒤에 바뀐 드라이버: Windows 11은 창 없이 거부하므로 클릭으로 해결되지 않는다.
+실제 서명과 파일 변경까지 검사하기: 압축을 푼 파일을 모두 대조해야 해서 팩 만들기가 느려지므로 이번에는 넣지 않았다.
 
 ## Watch out
 메뉴를 바꾸면 문서 6개와 가이드 그림이 어긋난다. 메뉴 이름만 대조하면 화면 설명(열, 단추, 순서)의 옛 내용을 놓친다.
@@ -57,3 +59,6 @@ In the code: DriverService.ShouldInstall, PickForPcs, InstallInfs.
 시험 프로그램으로 실제 창을 누르는 것만 확인했다. `/auto` 전체 설치, drvsetupxp의 클릭, 변경 경고 창은 확인하지 못했다. XP에서는 누르지 않는다.
 
 In the code: src/SignaturePrompt.cs, native/src/engine.cpp `SignaturePrompt`. 거부 코드 -2146762496(서명 없음), -536870325(변경됨).
+가짜 서명, 제조사 서명만 있는 것, 서명 뒤에 바뀐 파일은 정상으로 보인다. SDIO 53,829개 중 3,904개가 표시됐고, 그중 27개는 카탈로그는 있지만 Windows 버전이 적혀 있지 않은 것이다.
+
+In the code: `InfSummary.Signed`, `PickedUnsigned`(src/DriverPack.cs), `DeviceBadge`(src/PackForm.cs).

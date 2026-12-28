@@ -1499,3 +1499,17 @@
 >Could not determine the size of some files.
 <압축 전 예상 용량 {0}
 >Estimated unpacked size: {0}
+<서명 없음
+>No signature
+<서명 안 맞음
+>Not signed for it
+<서명: 없음. INF 옆에 서명 파일(.cat)이 없거나 어느 Windows용인지 적혀 있지 않습니다. Windows가 설치를 거부할 수 있습니다.
+>Signature: none. There is no signature file (.cat) beside the INF, or it names no Windows version. Windows may refuse to install it.
+< · 서명 없음 {0:N0}개
+> · No signature: {0:N0}
+< · 서명이 PC의 Windows에 맞지 않는 것 {0}개
+> · Not signed for the PC's Windows: {0}
+<서명이 PC의 Windows에 맞지 않지만 고른 INF {0}개: {1}
+>INFs selected though not signed for the PC's Windows: {0} ({1})
+<팩에 담은 INF 중 서명 없음 {0}개: {1}
+>INFs in the pack without a signature: {0} ({1})

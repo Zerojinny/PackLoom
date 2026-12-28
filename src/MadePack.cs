@@ -352,7 +352,7 @@ namespace DrvInstaller
             var p = (DevicePick)row;
             var has = InPack(p);
             var now = p.Chosen < 0 ? null : p.Candidates[p.Chosen].Inf;
-            return new[] { (p.Device.Name ?? p.Device.HardwareIds.FirstOrDefault()) + (_changed.Contains(p) ? Wb.BadgeSep + T("직접 바꿈") : ""),
+            return new[] { (p.Device.Name ?? p.Device.HardwareIds.FirstOrDefault()) + DeviceBadge(p),
                            now != null ? FileName(now.Path) : has != null ? FileName(has.Path) : p.Candidates.Count > 0 ? T("자동으로 고르지 않음") : T("드라이버 없음"),
                            has == null ? "-" : has.Version.ToString(), now == null ? "-" : now.Version.ToString() };
         }

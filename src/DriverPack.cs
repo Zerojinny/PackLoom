@@ -20,6 +20,7 @@ namespace DrvInstaller
         public bool HasDevices;         // false: no models (a library INF), Device is the file name
         public bool ClassKnown;         // Class is a class this PC has (Device Manager shows it)
         public string[] Os, Arch;
+        public bool Signed;             // a catalog of it names a Windows version (the signature itself is not verified)
     }
 
     // One PC's devices as `drvinst collect` saves them: those with a third-party (oem*.inf)
@@ -389,6 +390,13 @@ namespace DrvInstaller
             return picked;
         }
 
+        // The rows a pick took though their catalog is not signed for the PC's Windows (nothing better fitted).
+        public static List<int> PickedUnsigned(IEnumerable<DevicePick> report, PickMode mode)
+        {
+            return report.Where(p => p.Chosen >= 0).SelectMany(p => mode == PickMode.All ? p.Candidates : new List<PickCandidate> { p.Candidates[p.Chosen] })
+                         .Where(c => !c.Inf.CatalogOk).Select(c => c.Row).Distinct().ToList();
+        }
+
         // Device class, provider, and the Windows versions and architectures the INF is for.
         // OS: from its catalogs' OSAttr (what it is signed for); without one, from the
         // [Manufacturer] decorations' minimum versions ("10/11+"); else "미지정".
@@ -429,6 +437,7 @@ namespace DrvInstaller
                 Provider = Named(r.VersionValue("Provider")),
                 DriverVer = r.VersionValue("DriverVer") ?? "",
                 Os = os.Distinct().OrderBy(OsOrder).ToArray(),
+                Signed = CatOs(r) != null,
                 Arch = arch.Count > 0 ? arch.ToArray() : new[] { Lang.T("미지정") },
             };
         }
@@ -1237,6 +1246,16 @@ namespace DrvInstaller
                 if (!PickForPcs(signedRecs, new[] { back }, m, x => { }, null, true).SetEquals(new[] { 1 })) return "signed only: " + m;
             if (PickForPcs(new[] { recs[0], signedRecs[2] }, new[] { back }, PickMode.Best, x => { }, unsignedReport, true).Count != 0
                 || unsignedReport[0].Chosen != -1 || unsignedReport[0].Candidates.Count != 2) return "signed only: none signed";
+            // What a pick took unsigned: nothing while a signed one fits, else the one taken; "all" takes them with the signed one.
+            Func<PickMode, InfRecord[], string> tookUnsigned = (m, of) =>
+            {
+                var took = new List<DevicePick>();
+                PickForPcs(of, new[] { back }, m, x => { }, took);
+                return string.Join(",", PickedUnsigned(took, m).OrderBy(i => i));
+            };
+            string unsignedPicks = tookUnsigned(PickMode.Best, signedRecs.ToArray()) + "|" + tookUnsigned(PickMode.Best, new[] { recs[0] }) + "|" + tookUnsigned(PickMode.All, signedRecs.ToArray());
+            if (unsignedPicks != "|0|0,2") return "picked unsigned: " + unsignedPicks;
+            if (Summarize(recs[0]).Signed || !Summarize(signedRecs[1]).Signed) return "summary signed flag";
             // The report ranks the same matches best first and points at what each mode took.
             var report = new List<DevicePick>();
             PickForPcs(recs, new[] { back }, PickMode.Installed, x => { }, report);

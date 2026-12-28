@@ -377,7 +377,7 @@ namespace DrvInstaller
                 var r = _rows[entry];
                 e.Item = new ListViewItem(new[]
                 {
-                    (_flat ? "" : "    ") + r.Device, FileName(r.Record.Path),   // the pack and folder: 팩 안 경로 on the right
+                    (_flat ? "" : "    ") + r.Device + (r.Signed ? "" : Wb.BadgeSep + T("서명 없음")), FileName(r.Record.Path),   // the pack and folder: 팩 안 경로 on the right
                     Version(r.DriverVer), SelectionLabel(entry),
                 }) { StateImageIndex = _ticked[entry] ? 1 : 0 };
             };
@@ -965,9 +965,7 @@ namespace DrvInstaller
                 {
                     // What the signature alone kept out.
                     var unsigned = await Task.Run(() => DriverService.PickForPcs(records, pcs, mode, x => { }).Where(i => !picked.Contains(i)).ToList());
-                    if (unsigned.Count > 0)
-                        Log(string.Format(T("서명이 PC의 Windows에 맞지 않아 뺀 INF {0}개: {1}"), unsigned.Count,
-                                          string.Join(", ", unsigned.Take(10).Select(i => FileName(_rows[i].Record.Path))) + (unsigned.Count > 10 ? " …" : "")));
+                    if (unsigned.Count > 0) Log(string.Format(T("서명이 PC의 Windows에 맞지 않아 뺀 INF {0}개: {1}"), unsigned.Count, Names(unsigned.Select(i => _rows[i]))));
                     failed = picked.Count == 0;
                     if (failed)
                     {
@@ -1018,6 +1016,12 @@ namespace DrvInstaller
                 SetView(true);
                 if (again) result = string.Format(T("'{0}' 방식으로 다시 골랐습니다: INF {1}개 (손으로 바꾼 체크는 그대로)."), ModeShort[(int)mode], picked.Count);
                 else if (!keep) result = string.Format(T("목록 {0}개 ({1}): INF {2}개 선택, 그중 새로 {3}개"), pcs.Count, ModeNames[(int)mode], picked.Count, added);
+                var poor = keep ? new List<int>() : DriverService.PickedUnsigned(report, mode);
+                if (poor.Count > 0)
+                {
+                    result += string.Format(T(" · 서명이 PC의 Windows에 맞지 않는 것 {0}개"), poor.Count);
+                    Log(string.Format(T("서명이 PC의 Windows에 맞지 않지만 고른 INF {0}개: {1}"), poor.Count, Names(poor.Select(i => _rows[i]))));
+                }
             }
             catch (Exception ex)
             {
@@ -1030,6 +1034,13 @@ namespace DrvInstaller
                 if (unread > 0) result += string.Format(T(" · 목록 {0}개 중 {1}개는 읽지 못했습니다(이유는 로그)."), files.Length, unread);
                 if (result != null) Notice(result, failed || unread > 0);
             }
+        }
+
+        // "a.inf, b.inf …" for a log line.
+        static string Names(IEnumerable<InfSummary> rows)
+        {
+            var names = rows.Select(r => FileName(r.Record.Path)).ToList();
+            return string.Join(", ", names.Take(10)) + (names.Count > 10 ? " …" : "");
         }
 
         // Picking again: a device whose candidate the user took keeps it, and the INF picked for it now is
@@ -1328,7 +1339,7 @@ namespace DrvInstaller
                 var r = p.Chosen >= 0 ? _rows[p.Candidates[p.Chosen].Row] : null;
                 var item = new ListViewItem(new[]
                 {
-                    (p.Device.Name ?? p.Device.HardwareIds.FirstOrDefault()) + (_changed.Contains(p) ? Wb.BadgeSep + T("직접 바꿈") : ""),
+                    (p.Device.Name ?? p.Device.HardwareIds.FirstOrDefault()) + DeviceBadge(p),
                     r != null ? FileName(r.Record.Path) : p.Candidates.Count > 0 ? T("자동으로 고르지 않음") : T("드라이버 없음"),
                     r != null ? r.Provider : "", r != null ? Version(r.DriverVer) : "", pcs + "/" + allPcs,
                 }) { Tag = p, Checked = p.Chosen >= 0 && _ticked[p.Candidates[p.Chosen].Row] };
@@ -1341,6 +1352,12 @@ namespace DrvInstaller
             Wb.Fit(_devices);
             if (_devices.SelectedItems.Count == 0) { FillCandidates(null); ShowInspector(null, -1); }
             UpdateStatus();
+        }
+
+        // The warning after a device's name: the INF taken is not signed for its Windows, or was taken by hand.
+        string DeviceBadge(DevicePick p)
+        {
+            return p.Chosen >= 0 && !p.Candidates[p.Chosen].Inf.CatalogOk ? Wb.BadgeSep + T("서명 안 맞음") : _changed.Contains(p) ? Wb.BadgeSep + T("직접 바꿈") : "";
         }
 
         // After a tick changed: every device whose INF it is shows it.
@@ -1482,7 +1499,8 @@ namespace DrvInstaller
                 Line(_inTitle, r != null ? FileName(r.Record.Path) : "—");
                 Line(_inSub, r != null ? string.Format("{0} · {1} · {2}", r.Provider, Version(r.DriverVer), VerDate(r.DriverVer)) : T("목록에서 INF를 고르세요."));
                 Line(_whyCap, r == null ? "" : T("자세히"));
-                why = r == null ? "" : string.Format(T("장치: {0}\r\n종류: {1}\r\nOS: {2}\r\n아키텍처: {3}"), r.Device, r.Class, string.Join(", ", r.Os), string.Join(", ", r.Arch));
+                why = r == null ? "" : string.Format(T("장치: {0}\r\n종류: {1}\r\nOS: {2}\r\n아키텍처: {3}"), r.Device, r.Class, string.Join(", ", r.Os), string.Join(", ", r.Arch))
+                        + (r.Signed ? "" : "\r\n" + T("서명: 없음. INF 옆에 서명 파일(.cat)이 없거나 어느 Windows용인지 적혀 있지 않습니다. Windows가 설치를 거부할 수 있습니다."));
                 int users = r == null ? 0 : _picks.Count(x => x.Chosen >= 0 && x.Candidates[x.Chosen].Row == row);
                 stats = r == null ? "" : users > 0 ? string.Format(T("PC 장치 {0}개가 이 INF를 고름"), users) : (_ticked[row] ? T("체크됨") : T("체크 안 됨"));
             }
@@ -1568,7 +1586,8 @@ namespace DrvInstaller
                 _status.Text = string.Format(T("INF {0:N0}개 중 {1:N0}개 선택"), _visible.Length, shown);
                 if (ticked > shown) hidden = string.Format(T(" (안 보이는 것 {0:N0}개 포함)"), ticked - shown);
             }
-            _summary.Text = string.Format(T("INF {0:N0}개 선택{1}"), ticked, hidden);
+            int unsigned = _rows.Where((r, i) => _ticked[i] && !r.Signed).Count();
+            _summary.Text = string.Format(T("INF {0:N0}개 선택{1}"), ticked, hidden) + (unsigned > 0 ? string.Format(T(" · 서명 없음 {0:N0}개"), unsigned) : "");
             _dot.Failed = false;
             RefreshMetrics(ticked);
             if (_planView) FillPlan(); else QueuePlan();
@@ -1622,6 +1641,12 @@ namespace DrvInstaller
             SetBusy(false, "");
             string result = string.Format(T("드라이버팩 {0}개 중 {1}개 만듦"), jobs.Count, jobs.Count - failed - skipped)
                 + (skipped > 0 ? string.Format(T(", 바뀌지 않아 건너뜀 {0}개"), skipped) : "") + (failed > 0 ? string.Format(T(", 실패 {0}개"), failed) : "");
+            var unsigned = picked.Where(s => !s.Signed).ToList();
+            if (unsigned.Count > 0)
+            {
+                result += string.Format(T(" · 서명 없음 {0:N0}개"), unsigned.Count);
+                Log(string.Format(T("팩에 담은 INF 중 서명 없음 {0}개: {1}"), unsigned.Count, Names(unsigned)));
+            }
             string time = string.Format(T("걸린 시간 {0}"), took.Elapsed.ToString(@"h\:mm\:ss")), counted = result;
             result += "  ·  " + time;
             Notice(result, failed > 0);
