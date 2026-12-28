@@ -3,7 +3,7 @@ title: "드라이버팩 창 메뉴는 하는 일에 따라 소스, 팩, 드라�
 author: Zerojinny
 date: 2026-12-27
 branch: master
-cost: { minutes: 104, tokens: 1190668 }
+cost: { minutes: 111, tokens: 1295366 }
 id: l-8fab50e8
 scope: repo
 status: active
@@ -34,6 +34,7 @@ drvsetup `/auto`는 15분 초과가 두 번이면 남은 드라이버를 두고 
 서명 파일이 없으면 설치, SDIO가 NVIDIA 설치 파일 대신 넣은 알려진 실행 파일이 있으면 설치, 그 밖에 서명 파일이 있으면 설치 안 함. 사용자가 SDIO 팩을 믿고 쓰며 무인 설치가 끝나야 하기 때문이다. GT 630(391.35)에서 시험용 빌드로 설치를 확인했다.
 드라이버를 설치한 뒤 팩에 풀린 NvContainerSetup과 NvCplSetupInt 폴더의 setup.exe를 실행한다. Windows는 INF에 적힌 파일만 드라이버 저장소로 복사해, SDIO의 실행 파일이 찾는 폴더가 저장소에는 없다. GT 630에서 같은 명령을 손으로 돌려 서비스와 제어판이 깔리는 것을 확인했다.
 v0.9.9가 서명한 뒤 바뀐 드라이버에도 "설치"를 누르는 문제가 있어, 다른 수정을 더 모으지 않고 바로 릴리스했다. v0.9.9는 지우지 않고 노트에 "알려진 문제"를 적었다.
+사용자 요청: 드라이버팩 창과 설치 창에서 처리되지 않은 오류가 나면 상태 줄에 빨간 점과 함께 알리고 전체 내용은 로그에 남긴다. 작은 창에서 난 오류는 그 아래 창에 표시한다. /auto는 로그 파일에 남기고 바로 끝낸다.
 
 ## Tried and ruled out
 열린 메뉴의 단추를 다시 누를 때 마우스 위치로 닫힘을 판단하기: 다시 열렸다. 같은 클릭의 MouseDown으로 판단한다.
@@ -47,6 +48,8 @@ In the code: DriverService.MaxTimeouts, InstallSelected, InstallInfs. 시험: �
 - 단추에 클릭 보내기: 이 창에서는 열 번 넘게 보내도 먹지 않았다(이유 모름). 대화 상자의 단추 누르기 메시지는 한 번에 됐다.
 - 버전마다 원본 EXE를 두거나 차분으로 되살리기: 7-Zip으로 다시 압축해도 원본과 달라 이득이 없다.
 - 드라이버만 설치하고 끝내기: 설치는 성공으로 나오지만 제어판과 서비스가 빠진다.
+- 오류 뒤에 꺼진 단추를 다시 켜기: 뒤에서 설치가 계속될 수 있어 두 번 설치될 위험이 있다. 대신 다시 시작하라고 안내한다.
+- WIM 팩을 마운트해 설치하기: 다시 제안받았지만 12월 9일 결정대로 하지 않는다(느리고, 비정상 종료 때 마운트가 남음).
 
 ## Watch out
 메뉴를 바꾸면 문서 6개와 가이드 그림이 어긋난다. 메뉴 이름만 대조하면 화면 설명(열, 단추, 순서)의 옛 내용을 놓친다.
@@ -89,3 +92,7 @@ In the code: SdioLauncher, RunNvidiaSetups, "-s -n -ignoreConstraints:PNP,INSTAL
 문제가 보고되면 로그의 "NVIDIA control panel"과 "Windows warned" 줄부터 본다.
 
 In the code: SdioLauncher.IsNvidias, RunNvidiaSetups, SignaturePrompt.Note.
+- 이 로그는 창을 닫으면 사라진다.
+- 새 문구는 ko.txt에도 넣는다. 번역 검사는 기본으로 en.txt만 보므로 서명 문구 9개가 빠진 채 릴리스됐다.
+
+In the code: src/MainForm.cs GuiProgram.Unexpected, MainForm/PackForm.ShowError; `tools\lang-check.ps1 lang\ko.txt`
