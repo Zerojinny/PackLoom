@@ -371,6 +371,8 @@ drvcollect.exe shows the copyright and license in one line in its help (`drvcoll
 - **It says "keep the current driver" but you want to change it**: drivers that are only newer by date are not installed (SDIO's default). If you want it, check that device by hand.
 - **A driver install fails**: look at the `setupapi:` lines under that INF in the log. They copy the failure code and error lines (`!!!`) Windows left in
   `C:\Windows\INF\setupapi.dev.log` (e.g. signature or catalog problems, access denied, low disk space).
+- **The status line says "Something unexpected went wrong"**: this is a bug in the program. If what you were doing has stopped, restart the program.
+  Click **Log ▸** and copy the text from "Unexpected error:" on; sending it helps to get it fixed. It is lost when the program closes.
 - **The Install button is off**: you are not administrator. Click **Restart as administrator**.
 - **The Extract to folder keeps growing**: by default extracted drivers are kept. Check **Delete after install** or set `DeleteExtracted=1`.
 - **You want to stop a scheduled restart**: `shutdown /a` in a command window.
@@ -445,6 +447,7 @@ If the build prints `Toolset: v141_xp ...`, it is for XP. If it prints `WARNING:
 - **+ Filter** in the driver pack window now has **Signature**, so you can see only the INFs without one (chapter 6).
 - When Windows shows its red "can't verify the publisher" window, `/auto` answers by looking at the driver's files. It installs the NVIDIA drivers whose setup files SDIO replaced, and refuses other drivers changed after signing. v0.9.9 clicked **Install** for changed drivers too (chapter 5).
 - With those NVIDIA drivers, the NVIDIA Control Panel and the Display Container service, which used to be left out, are now installed too (chapter 5).
+- When something unexpected goes wrong in the driver pack or install window, the status line says so with a red dot and the details go to the log, instead of a .NET error box (chapter 10).
 
 ### 2026-12-27
 

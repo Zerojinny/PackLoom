@@ -42,6 +42,7 @@ namespace DrvInstaller
                     Environment.ExitCode = DriverService.Cancelled;   // unless Finish says otherwise: the window was closed by hand
                     Application.ThreadException += (s, e) => { setup.Log(Lang.T("예기치 않은 오류: ") + e.Exception); Environment.Exit(1); };   // no crash box that waits
                 }
+                else Application.ThreadException += (s, e) => Unexpected(setup, e.Exception);
                 Application.Run(setup);
                 return;
             }
@@ -51,7 +52,24 @@ namespace DrvInstaller
             args = args.Where(a => !a.Equals("/install", StringComparison.OrdinalIgnoreCase)).ToArray();
             var pack = new PackForm(args.Length > 0 ? args[0] : DriverService.LastSource) { StartPosition = FormStartPosition.CenterScreen };   // last used source
             if (install) pack.Shown += delegate { pack.OpenInstall(); };
+            Application.ThreadException += (s, e) => Unexpected(pack, e.Exception);
             Application.Run(pack);
+        }
+
+        static string _lastError;
+
+        // An error nothing caught: in the window it came up in (a dialog's: the window under it), not in .NET's crash box.
+        static void Unexpected(Form main, Exception error)
+        {
+            var f = Form.ActiveForm;
+            while (f != null && !(f is MainForm) && !(f is PackForm)) f = f.Owner;
+            if (f == null || f.IsDisposed) f = main;
+            if (f.IsDisposed) return;   // closing
+            string text = Lang.T("예기치 않은 오류: ") + error, key = f.GetType().Name + text;
+            if (key == _lastError) text = null;   // a timer's or a mouse move's, again and again: one entry in the log
+            _lastError = key;
+            string status = Lang.T("예기치 않은 오류가 났습니다. 자세한 내용은 로그에 있습니다. 계속 안 되면 프로그램을 다시 시작하세요.");
+            if (f is PackForm) ((PackForm)f).ShowError(status, text); else ((MainForm)f).ShowError(status, text);
         }
     }
 
@@ -1337,6 +1355,14 @@ namespace DrvInstaller
         {
             Log(text);
             _status.Text = text;
+            _dot.Failed = true;
+        }
+
+        // log: null = there already.
+        internal void ShowError(string status, string log)
+        {
+            if (log != null) Log(log);
+            _status.Text = status;
             _dot.Failed = true;
         }
 

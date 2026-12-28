@@ -2190,6 +2190,14 @@ namespace DrvInstaller
             _dot.Failed = problem;
         }
 
+        // log: null = there already.
+        internal void ShowError(string status, string log)
+        {
+            if (log != null) Log(log);
+            _summary.Text = status;
+            _dot.Failed = true;
+        }
+
         void ShowLog()
         {
             if (((TableLayoutPanel)_log.Parent).RowStyles[LogRow].Height == 0) _logBtn.PerformClick();   // opens it, at the end

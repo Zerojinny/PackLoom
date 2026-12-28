@@ -397,6 +397,8 @@
 >[End] exit code %d
 <예기치 않은 오류:
 >Unexpected error:
+<예기치 않은 오류가 났습니다. 자세한 내용은 로그에 있습니다. 계속 안 되면 프로그램을 다시 시작하세요.
+>Something unexpected went wrong. Details are in the log. If it keeps failing, restart the program.
 
 # ---- Settings dialog
 <소스를 비우면 drvsetup.exe 옆의 drivers 폴더, 풀 폴더를 비우면 {0}
