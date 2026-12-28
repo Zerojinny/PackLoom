@@ -1585,9 +1585,76 @@ static int InstallInf(const wstring& inf, const vector<wstring>& ids)
 struct InfRun { wstring inf; vector<wstring> ids; int rc = 0; };
 static DWORD WINAPI InfThread(LPVOID arg) { InfRun* r = (InfRun*)arg; r->rc = InstallInf(r->inf, r->ids); return 0; }
 
+// As the C# SignaturePrompt (/auto only): answers Windows' question about a driver signed by its maker, not by Microsoft,
+// going by the window's process and the texts of the pnpui.dll that shows it. XP has no pnpui.dll: nothing is clicked there.
+struct SignaturePrompt {
+    wstring title, altered, install, anyway, dont;
+    std::set<HWND> answered;
+    int installed = 0, refused = 0;
+    HWND installButton, dontButton;   // of the window being looked at
+    bool isAltered;
+
+    static wstring Line(const wstring& s) { return Trim(s.substr(0, s.find(L'\n'))); }
+    static wstring Text(HWND w) { wchar_t b[2048] = L""; GetWindowTextW(w, b, ARRAYSIZE(b)); return b; }
+
+    SignaturePrompt()
+    {
+        wchar_t sys[MAX_PATH] = L"";
+        GetSystemDirectoryW(sys, MAX_PATH);
+        HMODULE dll = LoadLibraryExW(Join(sys, L"pnpui.dll").c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE | 0x20 /* as image resource */);
+        if (!dll) return;
+        auto load = [&](UINT id) { wchar_t b[2048] = L""; LoadStringW(dll, id, b, ARRAYSIZE(b)); return wstring(b); };
+        title = load(200); altered = load(211); install = load(216); anyway = Line(load(240)); dont = Line(load(241));
+        FreeLibrary(dll);
+    }
+
+    static bool FromRundll32(HWND w)
+    {
+        typedef BOOL(WINAPI* ImageNameFn)(HANDLE, DWORD, LPWSTR, PDWORD);   // Vista and later
+        auto imageName = (ImageNameFn)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "QueryFullProcessImageNameW");
+        DWORD pid = 0, size = 1024;
+        GetWindowThreadProcessId(w, &pid);
+        HANDLE p = imageName ? OpenProcess(0x1000 /* query limited information */, FALSE, pid) : nullptr;
+        if (!p) return false;
+        wchar_t path[1024] = L"", sys[MAX_PATH] = L"";
+        GetSystemDirectoryW(sys, MAX_PATH);
+        bool ok = imageName(p, 0, path, &size) && IEq(path, Join(sys, L"rundll32.exe"));
+        CloseHandle(p);
+        return ok;
+    }
+
+    static BOOL CALLBACK Child(HWND w, LPARAM lp)
+    {
+        SignaturePrompt& me = *(SignaturePrompt*)lp;
+        wstring t = Text(w);
+        if (t.empty()) return TRUE;
+        if (t == me.install || (!me.anyway.empty() && Line(t) == me.anyway)) me.installButton = w;
+        else if (!me.dont.empty() && Line(t) == me.dont) me.dontButton = w;
+        else if (t == me.altered) me.isAltered = true;
+        return TRUE;
+    }
+
+    static BOOL CALLBACK Window(HWND w, LPARAM lp)
+    {
+        SignaturePrompt& me = *(SignaturePrompt*)lp;
+        if (!IsWindowVisible(w) || Text(w) != me.title || !FromRundll32(w)) return TRUE;
+        me.installButton = me.dontButton = nullptr;
+        me.isAltered = false;
+        EnumChildWindows(w, Child, lp);
+        HWND button = me.isAltered ? me.dontButton : me.installButton;   // changed after signing: never let in
+        if (!button) return TRUE;
+        PostMessageW(w, WM_USER + 113 /* TDM_CLICK_VERIFICATION */, 0, 0);   // "Always trust ..." is ticked at first: off
+        PostMessageW(button, BM_CLICK, 0, 0);
+        if (me.answered.insert(w).second) (me.isAltered ? me.refused : me.installed)++;
+        return TRUE;
+    }
+
+    void Look() { if (!title.empty() && !install.empty()) EnumWindows(Window, (LPARAM)this); }
+};
+
 // InstallInf that gives up after timeoutMs (an unsigned driver's Windows prompt waits for ever): the thread
 // can't be stopped safely, so it is left behind with its InfRun until the process ends.
-static int InstallInfFor(const wstring& inf, const vector<wstring>& ids, DWORD timeoutMs)
+static int InstallInfFor(const wstring& inf, const vector<wstring>& ids, DWORD timeoutMs, wstring& note)
 {
     if (timeoutMs == INFINITE) return InstallInf(inf, ids);
     InfRun* r = new InfRun();
@@ -1595,8 +1662,16 @@ static int InstallInfFor(const wstring& inf, const vector<wstring>& ids, DWORD t
     r->ids = ids;
     HANDLE t = CreateThread(nullptr, 0, InfThread, r, 0, nullptr);
     if (!t) { delete r; return (int)GetLastError(); }
-    bool done = WaitForSingleObject(t, timeoutMs) == WAIT_OBJECT_0;
+    SignaturePrompt prompt;
+    DWORD start = GetTickCount();
+    bool done = WaitForSingleObject(t, 500) == WAIT_OBJECT_0;
+    while (!done && GetTickCount() - start < timeoutMs) {
+        prompt.Look();
+        done = WaitForSingleObject(t, 500) == WAIT_OBJECT_0;
+    }
     CloseHandle(t);
+    if (prompt.installed) note = L"\r\n   Windows asked about this driver's publisher (not signed by Microsoft): 'Install' was clicked automatically";
+    if (prompt.refused) note += L"\r\n   Windows says this driver was changed after it was signed: 'Don't install' was clicked automatically";
     int rc = done ? r->rc : ERROR_TIMEOUT;
     if (done) delete r;
     return rc;
@@ -1777,7 +1852,8 @@ int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, c
             ULONGLONG from = FileSize(logPath);
             log(ctx, L"-- installing " + in);   // before it starts: when it freezes the PC, the log's last line names the driver
             step(p, StepInstalling, 0);
-            int rc = InstallInfFor(inf, idsOf[p], s.infTimeoutMs);
+            wstring note;
+            int rc = InstallInfFor(inf, idsOf[p], s.infTimeoutMs, note);
             step(p, rc == 0 || rc == 3010 ? StepDone : StepFailed, rc);
             wstring msg = Fmt(L"== %s (exit %d)", in.c_str(), rc);
             if (rc == 0) msg += L"\r\n   installed";
@@ -1787,7 +1863,7 @@ int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, c
                 // shortcut: XP's setupapi.log has another format; only Vista+'s setupapi.dev.log is read.
                 if (vista) { wstring name = NameOf(inf); msg += L"\r\n" + SetupLogErrors(ReadLogFrom(logPath, from), &name); }
             }
-            log(ctx, msg);
+            log(ctx, msg + note);
             if (rc == 0 || rc == 3010) installed++;
             worst = Worse(worst, rc);
             if (rc == ERROR_TIMEOUT && s.infTimeoutMs != INFINITE) {

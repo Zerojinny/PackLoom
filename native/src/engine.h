@@ -148,7 +148,7 @@ enum InstallStep { StepNone, StepWaiting, StepExtracting, StepExtracted, StepIns
 struct InstallSettings {
     wstring extractFolder;
     bool deleteExtracted = false;
-    DWORD infTimeoutMs = INFINITE;   // timeout: ERROR_TIMEOUT, the rest is left out
+    DWORD infTimeoutMs = INFINITE;   // timeout (/auto): ERROR_TIMEOUT, the rest is left out; Windows' publisher question is answered too
     void (*step)(void* ctx, const wstring& inf, InstallStep step, int rc) = nullptr;   // where each INF (InfCandidate::path) is
 };
 int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, const InstallSettings& s,

@@ -787,8 +787,13 @@ namespace DrvInstaller
                 string o, inf = Path.Combine(root, rel.Replace('/', '\\'));
                 long logFrom = SetupLogLength();
                 Report(progress, prefix + rel, InstallStep.Installing);
-                int rc = Run("pnputil.exe", string.Format("/add-driver \"{0}\" /install", inf), out o, AutoExit ? AutoExitInfMs : NoLimit);
+                int rc;
+                var prompt = AutoExit ? new SignaturePrompt() : null;   // /auto: nobody is there to answer Windows' question
+                try { rc = Run("pnputil.exe", string.Format("/add-driver \"{0}\" /install", inf), out o, AutoExit ? AutoExitInfMs : NoLimit); }
+                finally { if (prompt != null) prompt.Dispose(); }
                 sb.AppendLine(string.Format("== {0} (exit {1})", rel, rc)).AppendLine(o.TrimEnd());
+                if (prompt != null && prompt.Installed > 0) sb.AppendLine("   Windows asked about this driver's publisher (not signed by Microsoft): 'Install' was clicked automatically");
+                if (prompt != null && prompt.Refused > 0) sb.AppendLine("   Windows says this driver was changed after it was signed: 'Don't install' was clicked automatically");
                 if (rc != 0 && rc != 3010) sb.Append(SetupLogErrors(logFrom, Path.GetFileName(inf)));
                 if (rc == 0 || rc == 3010) System.Threading.Interlocked.Increment(ref InstalledInfs);
                 if (rc == 3010) RebootNeeded = true;
