@@ -3,7 +3,7 @@ title: "드라이버팩 창 메뉴는 하는 일에 따라 소스, 팩, 드라�
 author: Zerojinny
 date: 2026-12-27
 branch: master
-cost: { minutes: 100, tokens: 1162618 }
+cost: { minutes: 104, tokens: 1190668 }
 id: l-8fab50e8
 scope: repo
 status: active
@@ -33,6 +33,7 @@ drvsetup `/auto`는 15분 초과가 두 번이면 남은 드라이버를 두고 
 사용자 요청으로 `/auto` 자동 클릭, 시간 초과 두 번이면 끝내기, 서명 없는 드라이버 표시를 묶어 v0.9.9로 릴리스했다. `/auto` 전체 설치는 시험하지 못했다. 자동 클릭은 묻지 않고 설치하는 것이므로, 원하지 않으면 `/auto`를 쓰지 말라고 릴리스 노트에 적었다.
 서명 파일이 없으면 설치, SDIO가 NVIDIA 설치 파일 대신 넣은 알려진 실행 파일이 있으면 설치, 그 밖에 서명 파일이 있으면 설치 안 함. 사용자가 SDIO 팩을 믿고 쓰며 무인 설치가 끝나야 하기 때문이다. GT 630(391.35)에서 시험용 빌드로 설치를 확인했다.
 드라이버를 설치한 뒤 팩에 풀린 NvContainerSetup과 NvCplSetupInt 폴더의 setup.exe를 실행한다. Windows는 INF에 적힌 파일만 드라이버 저장소로 복사해, SDIO의 실행 파일이 찾는 폴더가 저장소에는 없다. GT 630에서 같은 명령을 손으로 돌려 서비스와 제어판이 깔리는 것을 확인했다.
+v0.9.9가 서명한 뒤 바뀐 드라이버에도 "설치"를 누르는 문제가 있어, 다른 수정을 더 모으지 않고 바로 릴리스했다. v0.9.9는 지우지 않고 노트에 "알려진 문제"를 적었다.
 
 ## Tried and ruled out
 열린 메뉴의 단추를 다시 누를 때 마우스 위치로 닫힘을 판단하기: 다시 열렸다. 같은 클릭의 MouseDown으로 판단한다.
@@ -79,3 +80,12 @@ In the code: SignaturePrompt.Judge, JudgeRed, TDM_CLICK_BUTTON, pnpui.dll 문자
 - 서비스는 재부팅해야 켜진다. 서명 확인이 실패하면 실행하지 않는다.
 
 In the code: SdioLauncher, RunNvidiaSetups, "-s -n -ignoreConstraints:PNP,INSTALL".
+실제 PC에서 확인하지 못한 것:
+- 391.35가 아닌 다른 버전의 NVIDIA 설치 파일이 같은 옵션을 받는지
+- drvsetupxp로 이 드라이버를 설치하는 것
+- 제조사 서명만 있는 드라이버의 일반 확인 창을 새 방식으로 누르는 것
+- 인터넷이 없는 PC에서 NVIDIA 서명 확인이 되는지. 안 되면 제어판과 서비스가 빠지고 로그에만 남는다.
+
+문제가 보고되면 로그의 "NVIDIA control panel"과 "Windows warned" 줄부터 본다.
+
+In the code: SdioLauncher.IsNvidias, RunNvidiaSetups, SignaturePrompt.Note.
