@@ -443,6 +443,8 @@ If the build prints `Toolset: v141_xp ...`, it is for XP. If it prints `WARNING:
 - With `/auto`, Windows' question about a driver's publisher is answered with **Install** automatically. Before, nobody was there to answer and the driver was not installed (chapter 5).
 - The driver pack window marks INFs without a signature with **No signature**, and devices whose INF is not signed for the PC's Windows with **Not signed for it**, and shows how many there are (chapter 6).
 - **+ Filter** in the driver pack window now has **Signature**, so you can see only the INFs without one (chapter 6).
+- When Windows shows its red "can't verify the publisher" window, `/auto` answers by looking at the driver's files. It installs the NVIDIA drivers whose setup files SDIO replaced, and refuses other drivers changed after signing. v0.9.9 clicked **Install** for changed drivers too (chapter 5).
+- With those NVIDIA drivers, the NVIDIA Control Panel and the Display Container service, which used to be left out, are now installed too (chapter 5).
 
 ### 2026-12-27
 
