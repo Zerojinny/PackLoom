@@ -129,7 +129,7 @@ In PowerShell, wait like this: `$p = Start-Process drvsetup.exe -ArgumentList '/
   Each driver is written down as its install starts. If the PC froze during an install, the last line of the log is the driver being installed.
 - **Restart**: with `/reboot:N` it schedules without a notice window and closes at once. Give N enough time for the following tasks to finish before the restart, or make the restart the last task.
 - The 10-second wait before installing still applies. To remove it, write `AutoInstallDelay=0` in the ini. Clicking **Cancel** during the wait closes without installing.
-- A driver that does not finish within 15 minutes counts as failed. drvsetup.exe moves on to the next driver; drvsetupxp.exe stops without installing the remaining drivers.
+- A driver that does not finish within 15 minutes counts as failed. drvsetup.exe moves on to the next driver, but at the second timeout it takes Windows' installer to be stuck and ends without installing the rest (restart the PC and run it again). drvsetupxp.exe ends like that at the first timeout.
 - Run it with administrator rights. Otherwise it stops at the UAC window.
 
 | Exit code | Meaning |
@@ -426,6 +426,7 @@ If the build prints `Toolset: v141_xp ...`, it is for XP. If it prints `WARNING:
 - A storage controller that works is no longer switched automatically. It could be switched to another maker's SATA driver, which can freeze the PC or stop it from starting. If you need to, check it by hand in the install window (chapter 1).
 - With `/auto`, a program left running by a driver could defeat the 15-minute limit and make the install wait forever. Fixed (chapter 5).
 - The log now records each driver as its install starts and ends, so after a freeze you can tell which driver it was (chapter 5).
+- With `/auto`, once two drivers have passed the 15-minute limit, the rest are not installed. Before, every remaining driver could wait 15 minutes (chapter 5).
 
 ### 2026-12-27
 

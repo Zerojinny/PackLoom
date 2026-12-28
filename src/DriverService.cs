@@ -704,12 +704,13 @@ namespace DrvInstaller
                 unpacking = job.Unpacked = unpacking.ContinueWith(t => { if (!stop) Unpack(job, progress); }, TaskScheduler.Default);
             }
             var sb = new StringBuilder();
-            int worst = 0;
+            int worst = 0, timeouts = 0;
             try
             {
                 if (!OnFixedDrive(path)) unpacking.Wait();
                 foreach (var job in jobs)
                 {
+                    if (timeouts >= MaxTimeouts) break;
                     if (job.Path != null)
                     {
                         job.Unpacked.Wait();
@@ -728,7 +729,7 @@ namespace DrvInstaller
                         }
                     }
                     string o;
-                    worst = Worse(worst, InstallInfs(job.Root ?? path, job.Infs, job.Prefix, progress, out o));
+                    worst = Worse(worst, InstallInfs(job.Root ?? path, job.Infs, job.Prefix, progress, ref timeouts, out o));
                     sb.Append(o);
                     if (job.Temp != null) DoneWith(job.Temp);
                     job.Temp = null;
@@ -740,6 +741,7 @@ namespace DrvInstaller
                 unpacking.Wait();
                 foreach (var job in jobs.Where(j => j.Temp != null)) DoneWith(job.Temp);
             }
+            if (timeouts >= MaxTimeouts) sb.AppendLine("timed out " + timeouts + " times: Windows' installer seems stuck, so any drivers after this are left out; restart the PC and install again");
             output = sb.ToString();
             return worst;
         }
@@ -775,12 +777,13 @@ namespace DrvInstaller
         }
 
         // pnputil /add-driver per chosen INF: only those packages enter the driver store.
-        static int InstallInfs(string root, List<string> infs, string prefix, IProgress<InstallProgress> progress, out string output)
+        static int InstallInfs(string root, List<string> infs, string prefix, IProgress<InstallProgress> progress, ref int timeouts, out string output)
         {
             var sb = new StringBuilder();
             int worst = 0;
             foreach (var rel in infs)
             {
+                if (timeouts >= MaxTimeouts) break;
                 string o, inf = Path.Combine(root, rel.Replace('/', '\\'));
                 long logFrom = SetupLogLength();
                 Report(progress, prefix + rel, InstallStep.Installing);
@@ -789,6 +792,7 @@ namespace DrvInstaller
                 if (rc != 0 && rc != 3010) sb.Append(SetupLogErrors(logFrom, Path.GetFileName(inf)));
                 if (rc == 0 || rc == 3010) System.Threading.Interlocked.Increment(ref InstalledInfs);
                 if (rc == 3010) RebootNeeded = true;
+                if (rc == TimedOut) timeouts++;
                 Report(progress, prefix + rel, rc == 0 || rc == 3010 ? InstallStep.Done : InstallStep.Failed, rc);
                 worst = Worse(worst, rc);
             }
@@ -1482,6 +1486,9 @@ namespace DrvInstaller
         // file and an exit code. Not set by the ini's AutoInstall=1: someone started that by hand, so its window stays open.
         public static bool AutoExit;
         const int AutoExitInfMs = 15 * 60 * 1000;   // one INF: an unsigned driver's Windows prompt would wait for ever
+        // /auto: one timeout can be a prompt that went away with its pnputil; a second means Windows' installer is stuck, and
+        // every driver left would wait its 15 minutes too.
+        const int MaxTimeouts = 2;
         const int NoLimit = int.MaxValue;           // Run: as long as the process takes, but not as long as something it left running holds its output
         public const int TimedOut = 1460, Cancelled = 1223;   // ERROR_TIMEOUT, ERROR_CANCELLED
 

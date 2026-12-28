@@ -3,7 +3,7 @@ title: "드라이버팩 창 메뉴는 하는 일에 따라 소스, 팩, 드라�
 author: Zerojinny
 date: 2026-12-27
 branch: master
-cost: { minutes: 21, tokens: 356226 }
+cost: { minutes: 25, tokens: 379537 }
 id: l-8fab50e8
 scope: repo
 status: active
@@ -27,10 +27,14 @@ touches:
 PC 사양 두 줄은 줄마다 글자 칸을 따로 둔다. SS_ENDELLIPSIS가 있는 STATIC은 줄바꿈을 버리고 한 줄로 그리기 때문에, GPU 이름과 "C:"가 붙고 Windows 버전이 잘렸다.
 일부 PC가 `/auto` 설치 중 멈췄다. 로그에서 표준 SATA AHCI 컨트롤러에 Enmotus 가상화 드라이버가 골라져 있었다. 모든 Intel AHCI에 맞는 INF라 부팅 디스크의 컨트롤러가 바뀐다. 그래서 디스크처럼 사람만 고르게 했고, 드라이버가 없는 컨트롤러에는 설치한다. 가장 의심되는 원인이지만 확정하지는 못했다.
 자동 설치 멈춤 수정은 멈췄던 PC의 시험 결과를 듣지 못한 채 v0.9.8로 냈다. 그래서 릴리스 노트에도 원인을 단정하지 않고 "멈출 수 있는 문제"라고 적었다. 저장장치 컨트롤러 규칙은 설치할 때만 적용한다. PC 목록으로 팩을 만들 때는 그대로 골라 담는다. 드라이버가 없는 PC에는 필요하기 때문이다.
+drvsetup `/auto`는 15분 초과가 두 번이면 남은 드라이버를 두고 끝낸다. 위에 적은 "드라이버마다 15분씩 기다릴 수 있다"는 이것으로 고쳤다(v0.9.8 다음 버전부터).
 
 ## Tried and ruled out
 열린 메뉴의 단추를 다시 누를 때 마우스 위치로 닫힘을 판단하기: 다시 열렸다. 같은 클릭의 MouseDown으로 판단한다.
 말줄임을 빼고 칸 하나로 두기: 좁은 창이나 GPU가 둘인 PC에서 첫 줄이 넘어가 둘째 줄이 밀려나므로 쓰지 않았다.
+drvsetupxp처럼 한 번에 끝내기: 서명 확인 창에서 멈춘 것이면 pnputil을 끝내는 것으로 풀리므로, 나머지를 설치할 기회를 버리게 된다.
+
+In the code: DriverService.MaxTimeouts, InstallSelected, InstallInfs. 시험: 저장소 밖 사본에서 pnputil을 ping으로 바꾸고 제한을 1초로 줄인다.
 
 ## Watch out
 메뉴를 바꾸면 문서 6개와 가이드 그림이 어긋난다. 메뉴 이름만 대조하면 화면 설명(열, 단추, 순서)의 옛 내용을 놓친다.
