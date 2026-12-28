@@ -3,7 +3,7 @@ title: "드라이버팩 창 메뉴는 하는 일에 따라 소스, 팩, 드라�
 author: Zerojinny
 date: 2026-12-27
 branch: master
-cost: { minutes: 2, tokens: 5206 }
+cost: { minutes: 19, tokens: 336772 }
 id: l-8fab50e8
 scope: repo
 status: active
@@ -20,6 +20,7 @@ touches:
 ## Decided
 12월 24일의 "PC로 고르기 / INF 목록" 나눔을 대신한다. 사용자가 새 화면을 보고 그대로 두기로 했다. 이제 다루는 대상이 아니라 하는 일로 나눈다: 체크를 더하는 것은 드라이버 추가, 줄이거나 방식을 바꾸는 것은 선택 관리, 저장하거나 체크를 통째로 바꾸는 것은 목록 관리. 방식을 바꾸면 자동으로 고른 체크만 다시 고르는 것은 그대로다. 팩 만들기가 끝날 때의 알림창은 사용자가 원해서 둔다.
 PC 사양 두 줄은 줄마다 글자 칸을 따로 둔다. SS_ENDELLIPSIS가 있는 STATIC은 줄바꿈을 버리고 한 줄로 그리기 때문에, GPU 이름과 "C:"가 붙고 Windows 버전이 잘렸다.
+일부 PC가 `/auto` 설치 중 멈췄다. 로그에서 표준 SATA AHCI 컨트롤러에 Enmotus 가상화 드라이버가 골라져 있었다. 모든 Intel AHCI에 맞는 INF라 부팅 디스크의 컨트롤러가 바뀐다. 그래서 디스크처럼 사람만 고르게 했고, 드라이버가 없는 컨트롤러에는 설치한다. 가장 의심되는 원인이지만 확정하지는 못했다.
 
 ## Tried and ruled out
 열린 메뉴의 단추를 다시 누를 때 마우스 위치로 닫힘을 판단하기: 다시 열렸다. 같은 클릭의 MouseDown으로 판단한다.
@@ -32,3 +33,8 @@ In the code: src/PackForm.cs, src/PackWorkspace.cs, src/Theme.cs MenuButton.
 자체 시험은 화면을 보지 않아 이 문제를 잡지 못했고, v0.9.7에 그대로 나갔다. drvsetupxp 화면을 바꾸면 창을 띄워 보통 크기와 가장 작은 크기로 찍어 본다. __COMPAT_LAYER=RunAsInvoker로 실행하면 UAC 없이 뜬다.
 
 In the code: native/src/app.cpp ShowSpecs, Layout.
+- pnputil이 끝나도 드라이버가 띄운 프로그램이 출력 파이프를 잡고 있으면 끝없이 기다렸다. 파이프가 아니라 프로세스 종료를 기준으로 삼는다.
+- 결과를 모아서 쓰면 멈춘 드라이버를 알 수 없다. 시작할 때 바로 디스크까지 쓴다.
+- 또 멈추면 다음 후보는 Synaptics SynPD.inf와 Cypress cykbfltr.inf다.
+
+In the code: DriverService.OnlyByHand, Run, MainForm.LogStep, Log; engine.cpp OnlyByHand. 시험: 자식이 파이프를 잡는 `cmd /c start /b ping` 자체 검사.

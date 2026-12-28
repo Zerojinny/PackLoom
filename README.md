@@ -83,6 +83,7 @@ drvinst selftest                               INF 매처(섹션 장식 포함) 
   `.cat`은 INF의 `CatalogFile`이 가리키는 파일(amd64: `.NTamd64` → `.NTx86` → `.NT` → 기본 순)이며, 미리보기 때 INF와 함께 읽는다.
 - 설치 여부:
   - 디스크(ID에 `GenDisk`가 있는 장치) → 문제 장치여도 자동으로 설치하지 않는다. 디스크는 Windows의 disk.inf로 동작하고, 팩의 디스크 INF는 필터 드라이버다(SDIO의 cruwblocker.inf는 모든 디스크에 맞는 쓰기 차단 필터). 설치 창에서 직접 체크하면 설치된다. PC 목록으로 고르기도 같다(후보만 보여 줌). 전체 추출(`/all`)은 거르지 않는다.
+  - 정상으로 동작하는 저장장치 컨트롤러(클래스 SCSIAdapter, HDC) → 자동으로 바꾸지 않는다. 팩에는 두루 맞는 드라이버가 있다(SDIO의 Enmotus envirtahci.inf는 모든 Intel SATA AHCI 컨트롤러에 맞음). 드라이버가 없으면 설치한다. PC 목록으로 고르기에는 적용하지 않는다.
   - 드라이버 없음, 문제 장치(코드 22 "사용 안 함" 제외), 기본 디스플레이(`PCI\CC_0300`) → 설치.
   - 정상 장치 → 지금 드라이버보다 **점수가 낮고** `.cat`이 이 Windows용일 때만 설치. **날짜만 새로운 것은 설치하지 않는다**(SDIO 기본값에서 "Newer"는 꺼져 있다).
 - 지금 드라이버의 점수는 레지스트리(`Enum\<장치>` → `Control\Class\<Driver>`의 MatchingDeviceId·InfPath)로

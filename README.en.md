@@ -83,6 +83,7 @@ one at a time with `pnputil /add-driver "<x.inf>" /install`. From an archive it 
   The `.cat` is the file the INF's `CatalogFile` names (amd64: `.NTamd64` → `.NTx86` → `.NT` → plain), read together with the INF during the preview.
 - Whether to install:
   - Disks (devices with `GenDisk` in their IDs) → never installed automatically, even as problem devices. Disks run on Windows' disk.inf, and the disk INFs in packs are filter drivers (SDIO's cruwblocker.inf is a write-blocking filter that fits every disk). Checking one by hand in the install window installs it. Picking for PC lists works the same way (only shows candidates). Extract all (`/all`) does not filter.
+  - Storage controllers that work (classes SCSIAdapter and HDC) → never switched automatically. Packs hold drivers that fit many makers' controllers (SDIO's Enmotus envirtahci.inf fits every Intel SATA AHCI controller). One without a driver gets it installed. Picking for PC lists does not apply this.
   - No driver, problem devices (except code 22 "disabled"), the basic display (`PCI\CC_0300`) → install.
   - Working devices → install only when the **score is lower** than the current driver's and the `.cat` is for this Windows. **A driver that is only newer by date is not installed** ("Newer" is off in SDIO's defaults).
 - The current driver's score comes from the registry (`Enum\<device>` → MatchingDeviceId and InfPath in `Control\Class\<Driver>`),

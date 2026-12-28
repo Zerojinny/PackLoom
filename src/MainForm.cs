@@ -260,7 +260,7 @@ namespace DrvInstaller
                 {   // a class row (Device Manager style) ticks or clears its whole class
                     bool tick = e.NewValue == CheckState.Checked;
                     var all = ClassRows(item).Where(HasChoice).ToList();
-                    var rows = tick ? all.Where(i => !DriverService.IsDisk((DeviceInfo)i.Tag)).ToList() : all;
+                    var rows = tick ? all.Where(i => !DriverService.OnlyByHand((DeviceInfo)i.Tag)).ToList() : all;
                     if (rows.Count == 0)
                     {
                         e.NewValue = CheckState.Unchecked;
@@ -286,8 +286,8 @@ namespace DrvInstaller
                 if (e.Column != 0 || UseWaitCursor) return;
                 var l = tickable();
                 bool tick = !AllTicked(l);
-                if (tick && l.Count > 0 && l.All(i => DriverService.IsDisk((DeviceInfo)i.Tag))) _status.Text = DisksByHand;
-                foreach (var i in l) if (!tick || !DriverService.IsDisk((DeviceInfo)i.Tag)) i.Checked = tick;
+                if (tick && l.Count > 0 && l.All(i => DriverService.OnlyByHand((DeviceInfo)i.Tag))) _status.Text = DisksByHand;
+                foreach (var i in l) if (!tick || !DriverService.OnlyByHand((DeviceInfo)i.Tag)) i.Checked = tick;
             };
             var center = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Margin = new Padding(0) };
             center.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -678,11 +678,22 @@ namespace DrvInstaller
             return rc == 0 ? T("적용 안 됨") : rc == 3010 ? T("재부팅 후 적용") : string.Format(T("설치 실패 (코드 {0})"), rc);
         }
 
+        // Written as it happens: when an install freezes the PC, the log's last line names the driver.
+        void LogStep(InstallProgress p, List<DeviceInfo> devices)
+        {
+            string pack = p.Inf.Substring(0, p.Inf.IndexOf(DriverService.PackSep) + 1);
+            if (p.Step == InstallStep.Extracting && !_unpacked.Any(i => i.StartsWith(pack, StringComparison.OrdinalIgnoreCase)))
+                Log(T("  푸는 중: ") + (pack.Length > 0 ? pack.TrimEnd(DriverService.PackSep) : LastName(_source.Text.Trim().Trim('"'))));
+            else if (p.Step == InstallStep.Installing) Log(string.Format(T("  설치 시작: {0} ← {1}"), p.Inf, string.Join(", ", devices.Select(NameOf).Distinct())));
+            else if (p.Step >= InstallStep.Done) Log(string.Format(T("  설치 끝: {0} (종료 코드 {1})"), p.Inf, p.Code));
+        }
+
         // One step of the install: the row being installed stands out, a done one leaves "설치할 장치", a failed one stays in red.
         void ShowProgress(InstallProgress p)
         {
             var devices = _steps.Where(s => string.Equals(s.Value.Inf, p.Inf, StringComparison.OrdinalIgnoreCase)).Select(s => s.Key).ToList();
             if (devices.Count == 0) return;
+            LogStep(p, devices);
             foreach (var d in devices)
             {
                 _steps[d] = p;
@@ -1175,6 +1186,7 @@ namespace DrvInstaller
         {
             string r = c.Reason ?? "";
             if (r.StartsWith("disk drive")) return T("디스크는 Windows 드라이버를 유지 (자동으로 고르지 않음)");
+            if (r.StartsWith("storage controller")) return T("저장장치 컨트롤러가 정상이라 유지 (자동으로 고르지 않음)");
             if (r.StartsWith("no driver installed") || d.ErrorCode == 28) return T("드라이버가 없어 설치");
             if (r.StartsWith("device has a problem")) return string.Format(T("장치에 문제가 있어 설치 (코드 {0})"), d.ErrorCode);
             if (r.StartsWith("basic display driver")) return T("기본 디스플레이 드라이버만 있어 설치");
@@ -1192,14 +1204,14 @@ namespace DrvInstaller
             for (int i = head.Index + 1; i < _devices.Items.Count && _devices.Items[i].Tag is DeviceInfo; i++) yield return _devices.Items[i];
         }
 
-        static string DisksByHand { get { return T("디스크는 한꺼번에 체크되지 않습니다. 필요하면 장치를 하나씩 체크하세요."); } }
+        static string DisksByHand { get { return T("디스크와 저장장치 컨트롤러는 한꺼번에 체크되지 않습니다. 필요하면 장치를 하나씩 체크하세요."); } }
 
         bool HasChoice(ListViewItem row) { return _choices.ContainsKey((DeviceInfo)row.Tag); }
 
-        // Ticking a class or the whole list leaves disks out (see DriverService.IsDisk), so "all" is every other row; with disks only, every one.
+        // Ticking a class or the whole list leaves disks out (see DriverService.OnlyByHand), so "all" is every other row; with disks only, every one.
         static bool AllTicked(List<ListViewItem> rows)
         {
-            var most = rows.Where(i => !DriverService.IsDisk((DeviceInfo)i.Tag)).ToList();
+            var most = rows.Where(i => !DriverService.OnlyByHand((DeviceInfo)i.Tag)).ToList();
             if (most.Count == 0) most = rows;
             return most.Count > 0 && most.All(i => i.Checked);
         }
@@ -1342,7 +1354,13 @@ namespace DrvInstaller
         {
             text = string.Format("[{0:HH:mm:ss}] {1}\r\n", DateTime.Now, text.Replace("\r\n", "\n").Replace("\n", "\r\n"));
             _log.AppendText(text);
-            if (_logFile != null) try { File.AppendAllText(_logFile, text, Encoding.UTF8); } catch (Exception) { }
+            if (_logFile == null) return;
+            try
+            {   // past Windows' cache: a PC that freezes and is switched off keeps the lines
+                var bytes = Encoding.UTF8.GetBytes(text);
+                using (var f = new FileStream(_logFile, FileMode.Append, FileAccess.Write, FileShare.ReadWrite, 4096, FileOptions.WriteThrough)) f.Write(bytes, 0, bytes.Length);
+            }
+            catch (Exception) { }
         }
 
         // /auto: logs\drvsetup_<PC>_<time>.log beside the exe, or in %TEMP% when that can't be written (a read-only share).

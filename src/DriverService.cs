@@ -784,7 +784,7 @@ namespace DrvInstaller
                 string o, inf = Path.Combine(root, rel.Replace('/', '\\'));
                 long logFrom = SetupLogLength();
                 Report(progress, prefix + rel, InstallStep.Installing);
-                int rc = Run("pnputil.exe", string.Format("/add-driver \"{0}\" /install", inf), out o, AutoExit ? AutoExitInfMs : 0);
+                int rc = Run("pnputil.exe", string.Format("/add-driver \"{0}\" /install", inf), out o, AutoExit ? AutoExitInfMs : NoLimit);
                 sb.AppendLine(string.Format("== {0} (exit {1})", rel, rc)).AppendLine(o.TrimEnd());
                 if (rc != 0 && rc != 3010) sb.Append(SetupLogErrors(logFrom, Path.GetFileName(inf)));
                 if (rc == 0 || rc == 3010) System.Threading.Interlocked.Increment(ref InstalledInfs);
@@ -1005,6 +1005,15 @@ namespace DrvInstaller
         // (CRU's write blocker matches GenDisk, so every disk; Windows might not start after it). Only a person may pick one.
         internal static bool IsDisk(DeviceInfo d) { return IdIndex(d.HardwareIds, "GenDisk") >= 0 || IdIndex(d.CompatibleIds, "GenDisk") >= 0; }
 
+        static readonly string[] StorageClasses = { "{4d36e97b-e325-11ce-bfc1-08002be10318}", "{4d36e96a-e325-11ce-bfc1-08002be10318}" };   // SCSIAdapter, HDC
+
+        // Never ticked by the program: disks, and a storage controller that works. Windows may run from it, and packs hold drivers
+        // that fit any maker's one (Enmotus' virtual AHCI: every Intel SATA controller): the PC can freeze or not start again.
+        internal static bool OnlyByHand(DeviceInfo d)
+        {
+            return IsDisk(d) || (!d.HasProblem || d.ErrorCode == 22) && d.MatchingId != null && StorageClasses.Contains(d.ClassGuid, StringComparer.OrdinalIgnoreCase);
+        }
+
         // Windows calls it fine, yet no driver runs it (a Bluetooth service nothing handles). Without a hardware ID no INF
         // could match it (a driver's own child devices), so it doesn't count.
         internal static bool HasNoDriver(DeviceInfo d) { return !d.HasProblem && d.MatchingId == null && d.DriverInf == null && d.HardwareIds.Length > 0; }
@@ -1015,6 +1024,7 @@ namespace DrvInstaller
         static bool ShouldInstall(DeviceInfo d, DriverChoice ch, out string reason)
         {
             if (IsDisk(d)) { reason = "disk drive: never picked automatically"; return false; }
+            if (OnlyByHand(d)) { reason = "storage controller works: never switched automatically"; return false; }
             // SDIO isMissing: any problem but "disabled" (22), or the basic display driver.
             if (d.HasProblem && d.ErrorCode != 22) { reason = "device has a problem (code " + d.ErrorCode + ")"; return true; }
             if (d.MatchingId == null) { reason = "no driver installed"; return true; }
@@ -1044,7 +1054,7 @@ namespace DrvInstaller
             long logFrom = SetupLogLength();
             int rc = Run("pnputil.exe",
                 string.Format("/add-driver \"{0}\\*.inf\" /subdirs /install", folder.TrimEnd('\\')),
-                out output);
+                out output, NoLimit);
             if (rc == 0 || rc == 3010) System.Threading.Interlocked.Increment(ref InstalledInfs);
             if (rc == 3010) RebootNeeded = true;
             if (rc != 0 && rc != 3010) output += Environment.NewLine + SetupLogErrors(logFrom, null);
@@ -1472,6 +1482,7 @@ namespace DrvInstaller
         // file and an exit code. Not set by the ini's AutoInstall=1: someone started that by hand, so its window stays open.
         public static bool AutoExit;
         const int AutoExitInfMs = 15 * 60 * 1000;   // one INF: an unsigned driver's Windows prompt would wait for ever
+        const int NoLimit = int.MaxValue;           // Run: as long as the process takes, but not as long as something it left running holds its output
         public const int TimedOut = 1460, Cancelled = 1223;   // ERROR_TIMEOUT, ERROR_CANCELLED
 
         // "/auto" (sets AutoExit too), "/reboot:N" and "/rebootsilent" (sets RebootSilent) out of the arguments (they beat the ini); the rest is returned.
@@ -2280,18 +2291,25 @@ namespace DrvInstaller
             var oem = Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
             psi.StandardOutputEncoding = oem;
             psi.StandardErrorEncoding = oem;
-            bool killed = false;
             Process started;
             ChildStart.EnterWriteLock();
             try { started = Process.Start(psi); }
             finally { ChildStart.ExitWriteLock(); }
             using (var p = started)
-            using (timeoutMs <= 0 ? null : new System.Threading.Timer(delegate { try { if (!p.HasExited) { killed = true; p.Kill(); } } catch (Exception) { } }, null, timeoutMs, System.Threading.Timeout.Infinite))
             {
-                var err = p.StandardError.ReadToEndAsync(); // read both at once: a full stderr pipe would block
-                output = p.StandardOutput.ReadToEnd() + err.Result;
-                p.WaitForExit();
-                if (!killed) return p.ExitCode;
+                var text = new[] { p.StandardOutput.ReadToEndAsync(), p.StandardError.ReadToEndAsync() };   // read both at once: a full stderr pipe would block
+                if (timeoutMs <= 0)
+                {
+                    output = text[0].Result + text[1].Result;
+                    p.WaitForExit();
+                    return p.ExitCode;
+                }
+                bool ended = p.WaitForExit(timeoutMs);
+                if (!ended) try { p.Kill(); } catch (Exception) { }
+                // A program the driver started inherits the pipes and may hold them open for ever: go by the process, not by the pipes' end.
+                Task.WaitAll(text, 5000);
+                output = string.Concat(text.Where(t => t.IsCompleted).Select(t => t.Result));
+                if (ended) return p.ExitCode;
                 output += string.Format("\r\ntimed out after {0} s, stopped", timeoutMs / 1000);
                 return TimedOut;
             }
@@ -2481,6 +2499,9 @@ namespace DrvInstaller
             { msg = "selftest FAIL: folder name of extracted drivers: " + label + " / " + many; return false; }
             Func<uint, DeviceInfo> disk = error => { var d = TestDevice(null, null, null, error); d.CompatibleIds = new[] { "gendisk" }; return d; };
             if (pick(disk(0), new[] { A }).Install || pick(disk(28), new[] { A }).Install) { msg = "selftest FAIL: a disk drive got a driver by itself"; return false; }
+            Func<uint, DeviceInfo> sata = error => { var d = running(A, Id, error); d.ClassGuid = "{4D36E96A-E325-11CE-BFC1-08002BE10318}"; return d; };
+            if (pick(sata(0), new[] { B }).Install || pick(sata(22), new[] { B }).Install || !pick(sata(28), new[] { B }).Install)
+            { msg = "selftest FAIL: only a storage controller without a driver gets one by itself"; return false; }
             var bare = TestDevice(null, null, null);
             var noId = TestDevice(null, null, null);
             noId.HardwareIds = new string[0];
@@ -2583,6 +2604,9 @@ namespace DrvInstaller
                 string slowOut;
                 int slow = Run("ping.exe", "-n 20 127.0.0.1", out slowOut, 500);
                 if (slow != TimedOut) { msg = "selftest FAIL: process timeout " + slow; return false; }
+                var clock = Stopwatch.StartNew();   // its child keeps the output open for 19 s after it ends
+                int left = Run("cmd.exe", "/c start /b ping -n 20 127.0.0.1 & exit 7", out slowOut, NoLimit);
+                if (left != 7 || clock.Elapsed.TotalSeconds > 15) { msg = "selftest FAIL: a program left running held up the install: " + left + " after " + clock.Elapsed; return false; }
                 string sel2 = Path.Combine(root, "sel", "b" + SelectionExt);
                 SaveSelection(sel2, @"d:\X Y", new[] { "A/B.inf", "c/d.inf" });
                 List<string> selSrcs;

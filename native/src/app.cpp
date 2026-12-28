@@ -261,7 +261,7 @@ static void AppendLog(const wstring& s)
     if (g.logFile.empty()) return;
     SYSTEMTIME now;
     GetLocalTime(&now);
-    HANDLE f = CreateFileW(g.logFile.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, 0, nullptr);
+    HANDLE f = CreateFileW(g.logFile.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_FLAG_WRITE_THROUGH, nullptr);   // a PC that freezes and is switched off keeps the lines
     if (f == INVALID_HANDLE_VALUE) return;
     std::string u = ToUtf8(Fmt(L"[%02d:%02d:%02d] ", now.wHour, now.wMinute, now.wSecond) + t);
     DWORD written;
@@ -359,6 +359,7 @@ static wstring ShortReason(const DriverChoice& c)
     const wstring& r = c.reason;
     auto starts = [&](const wchar_t* p) { return r.compare(0, wcslen(p), p) == 0; };
     if (starts(L"disk drive")) return T(L"디스크는 Windows 드라이버를 유지 (자동으로 고르지 않음)");
+    if (starts(L"storage controller")) return T(L"저장장치 컨트롤러가 정상이라 유지 (자동으로 고르지 않음)");
     if (starts(L"no driver installed") || c.device->errorCode == 28) return T(L"드라이버가 없어 설치");
     if (starts(L"device has a problem")) return Fmt(T(L"장치에 문제가 있어 설치 (코드 %u)"), c.device->errorCode);
     if (starts(L"basic display driver")) return T(L"기본 디스플레이 드라이버만 있어 설치");
@@ -411,7 +412,7 @@ static int AddRow(int row, const wstring& text, LPARAM param, const vector<wstri
     return i;
 }
 
-static bool IsDiskRow(int i) { return IsDisk(*g.preview.choices[(size_t)RowParam(i)].device); }
+static bool IsDiskRow(int i) { return OnlyByHand(*g.preview.choices[(size_t)RowParam(i)].device); }
 
 // A class row is ticked when every device under it is. Ticking a class leaves disks out, so they count only in a class of disks alone.
 static void SyncClassTicks()
@@ -990,7 +991,7 @@ static LRESULT CALLBACK WndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 for (int j = nm->iItem + 1; j < n && RowParam(j) >= 0; j++)
                     if (!on || !IsDiskRow(j)) { ListView_SetCheckState(g.list, j, on); set++; }
                 g.filling = false;
-                if (!set) Status(T(L"디스크는 한꺼번에 체크되지 않습니다. 필요하면 장치를 하나씩 체크하세요."));
+                if (!set) Status(T(L"디스크와 저장장치 컨트롤러는 한꺼번에 체크되지 않습니다. 필요하면 장치를 하나씩 체크하세요."));
             }
             SyncClassTicks();
             UpdateInstallButton();

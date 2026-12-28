@@ -938,7 +938,11 @@ static bool Better(const InfCandidate& a, long long sa, const InfCandidate& b, l
 
 // Every disk drive has the ID "GenDisk", and Windows' own disk.inf runs them all: a disk INF in a pack is a filter
 // (CRU's write blocker matches GenDisk, so every disk; Windows might not start after it). Only a person may pick one.
-bool IsDisk(const DeviceInfo& d) { return IdIndex(d.hardwareIds, L"GenDisk") >= 0 || IdIndex(d.compatibleIds, L"GenDisk") >= 0; }
+static bool IsDisk(const DeviceInfo& d) { return IdIndex(d.hardwareIds, L"GenDisk") >= 0 || IdIndex(d.compatibleIds, L"GenDisk") >= 0; }
+
+// Disks, and a storage controller that works: Windows may run from it, and packs hold drivers that fit any maker's one
+// (Enmotus' virtual AHCI: every Intel SATA controller): the PC can freeze or not start again.
+bool OnlyByHand(const DeviceInfo& d) { return IsDisk(d) || (d.storage && d.hasMatchingId && (!d.HasProblem() || d.errorCode == 22)); }
 
 // Windows calls it fine, yet no driver runs it. Without a hardware ID no INF could match it, so it doesn't count.
 bool HasNoDriver(const DeviceInfo& d) { return !d.HasProblem() && !d.hasMatchingId && d.driverInf.empty() && !d.hardwareIds.empty(); }
@@ -946,6 +950,7 @@ bool HasNoDriver(const DeviceInfo& d) { return !d.HasProblem() && !d.hasMatching
 static bool ShouldInstall(const DeviceInfo& d, const DriverChoice& ch, wstring& reason)
 {
     if (IsDisk(d)) { reason = L"disk drive: never picked automatically"; return false; }
+    if (OnlyByHand(d)) { reason = L"storage controller works: never switched automatically"; return false; }
     if (d.HasProblem() && d.errorCode != 22) { reason = Fmt(L"device has a problem (code %u)", d.errorCode); return true; }
     if (!d.hasMatchingId) { reason = L"no driver installed"; return true; }
     if (IEq(d.matchingId, L"PCI\\CC_0300")) { reason = L"basic display driver only"; return true; }
@@ -1102,6 +1107,9 @@ vector<DeviceInfo> Scan(const TargetOs& os)
             }
         }
         d.className = ClassDescription(dev.ClassGuid);
+        static const GUID scsi = { 0x4d36e97b, 0xe325, 0x11ce, { 0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18 } };
+        static const GUID hdc = { 0x4d36e96a, 0xe325, 0x11ce, { 0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18 } };
+        d.storage = dev.ClassGuid == scsi || dev.ClassGuid == hdc;
         list.push_back(d);
     }
     SetupDiDestroyDeviceInfoList(set);
@@ -1767,6 +1775,7 @@ int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, c
             bool vista;
             wstring logPath = SetupLogPath(vista);
             ULONGLONG from = FileSize(logPath);
+            log(ctx, L"-- installing " + in);   // before it starts: when it freezes the PC, the log's last line names the driver
             step(p, StepInstalling, 0);
             int rc = InstallInfFor(inf, idsOf[p], s.infTimeoutMs);
             step(p, rc == 0 || rc == 3010 ? StepDone : StepFailed, rc);
@@ -2131,6 +2140,11 @@ bool SelfTest(wstring& msg)
         DeviceInfo disk = TestDevice(nullptr, error);
         disk.compatibleIds = { L"gendisk" };
         picks.push_back({ L"disk drives are left to a person", disk, { A }, L"A", false });
+    }
+    for (unsigned error : { 0u, 22u, 28u }) {
+        DeviceInfo sata = running(A, error);
+        sata.storage = true;
+        picks.push_back({ L"only a storage controller without a driver gets one", sata, { B }, L"B", error == 28 });
     }
     for (auto& p : picks) {
         vector<DeviceInfo> one(1, p.dev);

@@ -37,9 +37,10 @@ struct DeviceInfo {
     wstring driverVersion;               // its DriverVersion as the registry has it ("" = none)
     wstring className;                   // Device Manager's class name (기타 장치 when the device has none)
     bool hasMatchingId = false;
+    bool storage = false;                // class SCSIAdapter or HDC: a storage controller
     long long currentRank = LLONG_MAX;   // SDIO-style score of the current driver, MAX = unknown
 };
-bool IsDisk(const DeviceInfo& d);        // never picked automatically, nor by ticking a whole class
+bool OnlyByHand(const DeviceInfo& d);    // never picked automatically, nor by ticking a whole class
 bool HasNoDriver(const DeviceInfo& d);   // works without a driver, as far as Windows is concerned
 
 struct InfModel {

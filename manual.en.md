@@ -6,7 +6,7 @@ PackLoom is the name of this set of programs. The executables are driverpack_cre
 
 A tool that picks **only the drivers that fit this PC's hardware** from driver folders or driver packs (.zip/.7z/.wim) and installs them, and that gathers just the drivers you need into your own driver pack.
 It picks the one best driver for each device and installs it only when it is better than the current driver (the same rules as SDIO).
-However, **disk drivers are never picked automatically.** Disks run on Windows' own driver, and the ones in packs are filter drivers such as write blockers; installing the wrong one can stop Windows from starting. If you need one, check it by hand in the install window. **Extract all** skips these rules and adds every INF in the source, so use it with care.
+However, **disk drivers are never picked automatically.** Disks run on Windows' own driver, and the ones in packs are filter drivers such as write blockers; installing the wrong one can stop Windows from starting. If you need one, check it by hand in the install window. **A storage controller (SATA, NVMe, RAID) that works is not switched automatically either.** Packs hold drivers that fit controllers of many makers, and switching to one can freeze the PC or stop it from starting. A controller without a driver still gets one. **Extract all** skips these rules and adds every INF in the source, so use it with care.
 
 ## 1. The programs
 
@@ -57,7 +57,7 @@ It also finds drivers again when it rescans devices after installing (drvsetup.e
 - The **Status** column in **drvsetup.exe** distinguishes new installs from driver changes. Failed installs appear in red.
   In driverpack_creator.exe's install window, red = problem device, blue = install recommended, gray = no matching driver in the source, or disabled.
 - **Status** (driverpack_creator.exe's install window): this PC's current state. **OK** = works with an added driver, **Windows driver** = works with a driver that comes with Windows, **Not installed** = no driver, not working (code 28), **Disabled** = turned off in Device Manager (code 22).
-- **Disks are not checked in bulk.** Checking the list header or a device class row leaves disks out. If you really need one, check that device by hand. Extract all extracts disks too.
+- **Disks and working storage controllers are not checked in bulk.** Checking the list header or a device class row leaves them out. If you really need one, check that device by hand. Extract all extracts disks too.
 - **No driver**: devices that are fine in Windows but have no driver, and for which the source has no matching driver either (extra functions of Bluetooth earphones, etc.). Usually you can leave them.
   Look under **No driver** in driverpack_creator.exe or select **No match** in drvsetup.exe.
   They are also in the log (including the `/auto` log), and drvsetupxp.exe shows them in the log and on the status line.
@@ -126,6 +126,7 @@ rem the next task goes here
 In PowerShell, wait like this: `$p = Start-Process drvsetup.exe -ArgumentList '/auto','D:\SDIO\drivers' -Wait -PassThru; $p.ExitCode`.
 
 - **Log**: `logs\drvsetup_<PC name>_<date_time>.log` next to the exe. If it cannot write there (a read-only shared folder, etc.), it is left in `%TEMP%`. For drvsetupxp.exe the file name starts with `drvsetupxp_`.
+  Each driver is written down as its install starts. If the PC froze during an install, the last line of the log is the driver being installed.
 - **Restart**: with `/reboot:N` it schedules without a notice window and closes at once. Give N enough time for the following tasks to finish before the restart, or make the restart the last task.
 - The 10-second wait before installing still applies. To remove it, write `AutoInstallDelay=0` in the ini. Clicking **Cancel** during the wait closes without installing.
 - A driver that does not finish within 15 minutes counts as failed. drvsetup.exe moves on to the next driver; drvsetupxp.exe stops without installing the remaining drivers.
@@ -419,6 +420,12 @@ vs_BuildTools.exe --add Microsoft.VisualStudio.Component.VC.v141.x86.x64 --add M
 If the build prints `Toolset: v141_xp ...`, it is for XP. If it prints `WARNING: XP toolset not installed`, the exe runs only on Windows 7 and later.
 
 ## 12. What's new
+
+### 2026-12-28
+
+- A storage controller that works is no longer switched automatically. It could be switched to another maker's SATA driver, which can freeze the PC or stop it from starting. If you need to, check it by hand in the install window (chapter 1).
+- With `/auto`, a program left running by a driver could defeat the 15-minute limit and make the install wait forever. Fixed (chapter 5).
+- The log now records each driver as its install starts and ends, so after a freeze you can tell which driver it was (chapter 5).
 
 ### 2026-12-27
 

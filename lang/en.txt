@@ -189,14 +189,22 @@
 >Select a device
 <'드라이버 찾기'를 누르면 소스에서 고릅니다
 >Click 'Find drivers' to look in the source
-<디스크는 한꺼번에 체크되지 않습니다. 필요하면 장치를 하나씩 체크하세요.
->Disks are not selected together with other devices. Select them one by one if needed.
+<디스크와 저장장치 컨트롤러는 한꺼번에 체크되지 않습니다. 필요하면 장치를 하나씩 체크하세요.
+>Disks and storage controllers are not selected together with other devices. Select them one by one if needed.
 <체크한 장치 {0}개 (INF {1}개)를 설치합니다.{2}
 >Devices to install: {0} (INFs: {1}).{2}
 <다른 장치는 왼쪽 '모든 장치'에서 고를 수 있습니다.
 >Other devices are under 'All devices' on the left.
 
 # ---- Why a driver was selected
+<저장장치 컨트롤러가 정상이라 유지 (자동으로 고르지 않음)
+>Keep: the storage controller works (never selected automatically)
+<  푸는 중: 
+>  Extracting: 
+<  설치 시작: {0} ← {1}
+>  Install started: {0} ← {1}
+<  설치 끝: {0} (종료 코드 {1})
+>  Install ended: {0} (exit code {1})
 <디스크는 Windows 드라이버를 유지 (자동으로 고르지 않음)
 >Keep the Windows driver for disks (never selected automatically)
 <장치에 문제가 있어 설치 (코드 {0})
