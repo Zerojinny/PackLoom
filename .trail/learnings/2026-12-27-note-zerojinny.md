@@ -3,7 +3,7 @@ title: "드라이버팩 창 메뉴는 하는 일에 따라 소스, 팩, 드라�
 author: Zerojinny
 date: 2026-12-27
 branch: master
-cost: { minutes: 56, tokens: 765975 }
+cost: { minutes: 100, tokens: 1162618 }
 id: l-8fab50e8
 scope: repo
 status: active
@@ -31,6 +31,8 @@ drvsetup `/auto`는 15분 초과가 두 번이면 남은 드라이버를 두고 
 사용자 요청: `/auto`에서 Microsoft 서명이 없는 드라이버가 설치되지 않아, SDIO처럼 확인 창을 자동으로 누른다. `/auto`가 아니면 누르지 않는다. 창은 크기가 아니라 띄운 프로그램과 Windows 자체 문구로 알아본다. "항상 신뢰"는 풀고 누른다. 체크된 채로 누르면 그 제조사가 신뢰 게시자로 남기 때문이다.
 사용자 요청: 서명 없는 드라이버가 팩에 들어가 설치할 때에야 거부되는 것을 미리 알 수 있게 한다. 이미 읽어 둔 카탈로그의 Windows 버전 표시만 쓰므로 느려지지 않고 색인도 그대로다. 표시와 개수만 알리고, 뺄지는 사용자가 정한다.
 사용자 요청으로 `/auto` 자동 클릭, 시간 초과 두 번이면 끝내기, 서명 없는 드라이버 표시를 묶어 v0.9.9로 릴리스했다. `/auto` 전체 설치는 시험하지 못했다. 자동 클릭은 묻지 않고 설치하는 것이므로, 원하지 않으면 `/auto`를 쓰지 말라고 릴리스 노트에 적었다.
+서명 파일이 없으면 설치, SDIO가 NVIDIA 설치 파일 대신 넣은 알려진 실행 파일이 있으면 설치, 그 밖에 서명 파일이 있으면 설치 안 함. 사용자가 SDIO 팩을 믿고 쓰며 무인 설치가 끝나야 하기 때문이다. GT 630(391.35)에서 시험용 빌드로 설치를 확인했다.
+드라이버를 설치한 뒤 팩에 풀린 NvContainerSetup과 NvCplSetupInt 폴더의 setup.exe를 실행한다. Windows는 INF에 적힌 파일만 드라이버 저장소로 복사해, SDIO의 실행 파일이 찾는 폴더가 저장소에는 없다. GT 630에서 같은 명령을 손으로 돌려 서비스와 제어판이 깔리는 것을 확인했다.
 
 ## Tried and ruled out
 열린 메뉴의 단추를 다시 누를 때 마우스 위치로 닫힘을 판단하기: 다시 열렸다. 같은 클릭의 MouseDown으로 판단한다.
@@ -40,6 +42,10 @@ drvsetupxp처럼 한 번에 끝내기: 서명 확인 창에서 멈춘 것이면 
 In the code: DriverService.MaxTimeouts, InstallSelected, InstallInfs. 시험: 저장소 밖 사본에서 pnputil을 ping으로 바꾸고 제한을 1초로 줄인다.
 서명이 아예 없거나 서명 뒤에 바뀐 드라이버: Windows 11은 창 없이 거부하므로 클릭으로 해결되지 않는다.
 실제 서명과 파일 변경까지 검사하기: 압축을 푼 파일을 모두 대조해야 해서 팩 만들기가 느려지므로 이번에는 넣지 않았다.
+- 창의 "변경됨" 문구로 구분하기: 서명 없음과 변경됨이 같은 문구를 쓴다.
+- 단추에 클릭 보내기: 이 창에서는 열 번 넘게 보내도 먹지 않았다(이유 모름). 대화 상자의 단추 누르기 메시지는 한 번에 됐다.
+- 버전마다 원본 EXE를 두거나 차분으로 되살리기: 7-Zip으로 다시 압축해도 원본과 달라 이득이 없다.
+- 드라이버만 설치하고 끝내기: 설치는 성공으로 나오지만 제어판과 서비스가 빠진다.
 
 ## Watch out
 메뉴를 바꾸면 문서 6개와 가이드 그림이 어긋난다. 메뉴 이름만 대조하면 화면 설명(열, 단추, 순서)의 옛 내용을 놓친다.
@@ -66,3 +72,10 @@ In the code: `InfSummary.Signed`, `PickedUnsigned`(src/DriverPack.cs), `DeviceBa
 멈춤의 원인으로 의심한 Enmotus 저장장치 드라이버가 개발 PC의 AMD SATA 컨트롤러에서는 정상으로 동작한다. 멈춘 PC는 컨트롤러가 달라 원인이 아니라고 할 수는 없지만, 원인으로 단정하지 않는다. 다시 멈추면 로그 마지막의 설치 시작 줄부터 본다.
 
 In the code: `envirtahci.inf` 16.14.37.861, 개발 PC 장치 PCI\VEN_1022&DEV_43C8. 규칙은 `DriverService.OnlyByHand`.
+SDIO가 그 실행 파일을 바꾸면 해시를 추가한다. 다른 파일이 함께 바뀐 것은 알아채지 못한다.
+
+In the code: SignaturePrompt.Judge, JudgeRed, TDM_CLICK_BUTTON, pnpui.dll 문자열 204/240/241.
+- 옵션 없이 실행하면 "바로 실행할 수 없습니다"로 거부된다. 옵션은 NVIDIA의 nvdispco64.dll에서 확인했다.
+- 서비스는 재부팅해야 켜진다. 서명 확인이 실패하면 실행하지 않는다.
+
+In the code: SdioLauncher, RunNvidiaSetups, "-s -n -ignoreConstraints:PNP,INSTALL".

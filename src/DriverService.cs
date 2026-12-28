@@ -781,6 +781,7 @@ namespace DrvInstaller
         {
             var sb = new StringBuilder();
             int worst = 0;
+            var setupsDone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var rel in infs)
             {
                 if (timeouts >= MaxTimeouts) break;
@@ -788,14 +789,14 @@ namespace DrvInstaller
                 long logFrom = SetupLogLength();
                 Report(progress, prefix + rel, InstallStep.Installing);
                 int rc;
-                var prompt = AutoExit ? new SignaturePrompt() : null;   // /auto: nobody is there to answer Windows' question
+                var prompt = AutoExit ? new SignaturePrompt(inf) : null;   // /auto: nobody is there to answer Windows' question
                 try { rc = Run("pnputil.exe", string.Format("/add-driver \"{0}\" /install", inf), out o, AutoExit ? AutoExitInfMs : NoLimit); }
                 finally { if (prompt != null) prompt.Dispose(); }
                 sb.AppendLine(string.Format("== {0} (exit {1})", rel, rc)).AppendLine(o.TrimEnd());
-                if (prompt != null && prompt.Installed > 0) sb.AppendLine("   Windows asked about this driver's publisher (not signed by Microsoft): 'Install' was clicked automatically");
-                if (prompt != null && prompt.Refused > 0) sb.AppendLine("   Windows says this driver was changed after it was signed: 'Don't install' was clicked automatically");
+                if (prompt != null && prompt.Note != "") sb.AppendLine("   " + prompt.Note);
                 if (rc != 0 && rc != 3010) sb.Append(SetupLogErrors(logFrom, Path.GetFileName(inf)));
                 if (rc == 0 || rc == 3010) System.Threading.Interlocked.Increment(ref InstalledInfs);
+                if (rc == 0 || rc == 3010) sb.Append(RunNvidiaSetups(Path.GetDirectoryName(inf), setupsDone));
                 if (rc == 3010) RebootNeeded = true;
                 if (rc == TimedOut) timeouts++;
                 Report(progress, prefix + rel, rc == 0 || rc == 3010 ? InstallStep.Done : InstallStep.Failed, rc);
@@ -803,6 +804,26 @@ namespace DrvInstaller
             }
             output = sb.ToString();
             return worst;
+        }
+
+        // NVIDIA's container service and control panel, which a driver of SDIO's leaves out (see SdioLauncher). The driver itself
+        // is in by now, so a failure here is only written down. Several INFs can share the folder: once per folder.
+        static string RunNvidiaSetups(string dir, HashSet<string> done)
+        {
+            var sb = new StringBuilder();
+            foreach (var setup in SdioLauncher.Setups(dir))
+            {
+                if (!done.Add(setup)) continue;
+                string o, what = "   NVIDIA " + (setup.IndexOf("Container", StringComparison.OrdinalIgnoreCase) > dir.Length ? "display container service" : "control panel") + ": ";
+                if (!SdioLauncher.IsNvidias(setup)) { sb.AppendLine(what + "NOT installed, its setup.exe has no valid NVIDIA signature: " + setup); continue; }
+                try
+                {
+                    int rc = Run(setup, SdioLauncher.Arguments, out o, AutoExitInfMs);
+                    sb.AppendLine(what + (rc == 0 ? "installed" : "setup ended with exit code " + rc + ", it may be missing: " + setup));
+                }
+                catch (System.ComponentModel.Win32Exception ex) { sb.AppendLine(what + "NOT installed, " + ex.Message + ": " + setup); }
+            }
+            return sb.ToString();
         }
 
         // Why an install failed, from what Windows wrote to setupapi.dev.log after byte 'from' (installs
@@ -2605,6 +2626,21 @@ namespace DrvInstaller
                     || !allInfs.Contains("a.inf 0x800B0100") || allInfs.Contains("b.inf") || allInfs.Contains("SWD")
                     || SetupLogErrors(setupLog, "b.inf").IndexOf("idb: Failed", StringComparison.Ordinal) < 0)
                 { msg = "selftest FAIL: setupapi log [" + oneInf + "] [" + allInfs + "]"; return false; }
+                // Windows' red signature window: no .cat beside the INF = no signature; a .cat and no known launcher = never let in.
+                string redDir = Path.Combine(root, "red"), redInf = Path.Combine(redDir, "r.inf");
+                Directory.CreateDirectory(redDir);
+                File.WriteAllText(redInf, "[Version]\r\nSignature=\"$Windows NT$\"\r\nCatalogFile=r.cat\r\n");
+                var redNoCat = SignaturePrompt.Judge(redInf);
+                File.WriteAllText(Path.Combine(redDir, "r.cat"), "x");
+                File.WriteAllBytes(Path.Combine(redDir, "NvCplSetupInt.exe"), new byte[130048]);   // the launcher's size, not its contents
+                if (redNoCat != SignaturePrompt.Red.Unsigned || SignaturePrompt.Judge(redInf) != SignaturePrompt.Red.Refuse
+                    || SignaturePrompt.Judge(Path.Combine(redDir, "none.inf")) != SignaturePrompt.Red.Refuse)
+                { msg = "selftest FAIL: answer to Windows' red signature window"; return false; }
+                Directory.CreateDirectory(Path.Combine(redDir, "NvCplSetupInt"));
+                string redSetup = Path.Combine(redDir, "NvCplSetupInt", "setup.exe");
+                File.WriteAllText(redSetup, "x");   // not beside the known launcher, and not NVIDIA's: never started
+                if (SdioLauncher.Setups(redDir).Count != 0 || SdioLauncher.IsNvidias(redSetup) || SdioLauncher.IsNvidias(Path.Combine(Environment.SystemDirectory, "ntdll.dll")))
+                { msg = "selftest FAIL: NVIDIA setups beside SDIO's launcher"; return false; }
                 bool wasSilent = RebootSilent, wasExit = AutoExit;
                 RebootSilent = AutoExit = false;
                 var rest = TakeAutoArgs(new[] { "/AUTO", "D:\\src", "/reboot:30", "/reboot:x", "/RebootSilent", "/all" }, ref auto, ref reboot);

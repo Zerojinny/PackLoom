@@ -130,7 +130,15 @@ In PowerShell, wait like this: `$p = Start-Process drvsetup.exe -ArgumentList '/
 - **Restart**: with `/reboot:N` it schedules without a notice window and closes at once. Give N enough time for the following tasks to finish before the restart, or make the restart the last task.
 - The 10-second wait before installing still applies. To remove it, write `AutoInstallDelay=0` in the ini. Clicking **Cancel** during the wait closes without installing.
 - A driver that does not finish within 15 minutes counts as failed. drvsetup.exe moves on to the next driver, but at the second timeout it takes Windows' installer to be stuck and ends without installing the rest (restart the PC and run it again). drvsetupxp.exe ends like that at the first timeout.
-- When Windows asks "Would you like to install this device software?" about a driver signed by its maker but not by Microsoft, `/auto` (and only `/auto`) clicks **Install** and notes it in the log. It clears "Always trust" first, so the maker is not added to the trusted publishers. Windows turns down drivers with no signature, or changed after signing, without asking, so those are not installed (exit codes `-2146762496` and `-536870325`). The warning on Windows XP is not clicked.
+- When Windows asks "Would you like to install this device software?" about a driver signed by its maker but not by Microsoft, `/auto` (and only `/auto`) clicks **Install** and notes it in the log. It clears "Always trust" first, so the maker is not added to the trusted publishers. The warning on Windows XP is not clicked.
+- When Windows shows its red "can't verify the publisher of this driver software" window, `/auto` (and only `/auto`) answers by looking at the driver's files, and notes it in the log.
+  - No signature file (`.cat`): **Install**.
+  - A driver in which SDIO's pack replaced NVIDIA's setup files (`NvContainerSetup.exe`, `NvCplSetupInt.exe`) with a small program: **Install**, only when it is that known file (checked by SHA-256). The program has no signature, so use this only with SDIO packs you trust.
+  - Any other driver with a signature file (changed after signing, or a signature Windows doesn't trust): **Don't install**.
+- For those NVIDIA drivers with setup files replaced by SDIO, Windows installs only the driver, without the NVIDIA Control Panel and the Display Container service. So after the driver, the two NVIDIA `setup.exe` files unpacked in the pack are run silently. This happens without `/auto` too.
+  - They run only with a valid NVIDIA signature, and the result is noted in the log. If they fail, the driver still counts as installed.
+  - The service starts after a restart. They are not run when installing with `/all`, or on Windows XP.
+- Drivers that Windows turns down at once without a window are not installed with `/auto` either (exit codes such as `-2146762496` and `-536870325`).
 - Run it with administrator rights. Otherwise it stops at the UAC window.
 
 | Exit code | Meaning |

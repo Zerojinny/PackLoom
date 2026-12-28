@@ -4,6 +4,9 @@
 #include <setupapi.h>
 #include <cfgmgr32.h>
 #include <shlobj.h>
+#include <wincrypt.h>
+#include <wintrust.h>
+#include <softpub.h>
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
@@ -13,6 +16,8 @@
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "crypt32.lib")
+#pragma comment(lib, "wintrust.lib")
 
 vector<wstring> g_indexDirs;
 
@@ -1587,24 +1592,106 @@ static DWORD WINAPI InfThread(LPVOID arg) { InfRun* r = (InfRun*)arg; r->rc = In
 
 // As the C# SignaturePrompt (/auto only): answers Windows' question about a driver signed by its maker, not by Microsoft,
 // going by the window's process and the texts of the pnpui.dll that shows it. XP has no pnpui.dll: nothing is clicked there.
+// Windows' red window looks the same for a driver with no signature and one changed after signing: there the files decide (JudgeRed).
+enum Red { RedUnsigned, RedSdioLauncher, RedRefuse };
+
+static bool IsSdioLauncher(const wstring& file)
+{   // SDIO's small program in place of NVIDIA's setup programs, whose contents lie unpacked beside it; the .cat doesn't know it
+    static const BYTE want[32] = { 0x05,0x8A,0x96,0xF8,0x8D,0x3A,0xDA,0xC3,0xEB,0x85,0xEA,0xDE,0xA3,0xF9,0x08,0x1C,
+                                   0x86,0x10,0x4A,0x5E,0x7B,0xD2,0xC3,0x56,0xB5,0xBD,0x53,0x6E,0x4B,0x33,0x9B,0xB0 };
+    std::string data;
+    if (FileSize(file) != 130048 || !ReadWholeFile(file, data)) return false;
+    HCRYPTPROV prov = 0;
+    HCRYPTHASH hash = 0;
+    BYTE got[32] = {};
+    DWORD size = sizeof(got);
+    bool ok = CryptAcquireContextW(&prov, nullptr, nullptr, PROV_RSA_AES, CRYPT_VERIFYCONTEXT)
+              && CryptCreateHash(prov, 0x800C /* CALG_SHA_256: XP SP3, so not in the XP headers */, 0, 0, &hash) && CryptHashData(hash, (const BYTE*)data.data(), (DWORD)data.size(), 0)
+              && CryptGetHashParam(hash, HP_HASHVAL, got, &size, 0) && !memcmp(got, want, sizeof(want));
+    if (hash) CryptDestroyHash(hash);
+    if (prov) CryptReleaseContext(prov, 0);
+    return ok;
+}
+
+// shortcut: other files changed beside the launcher go unnoticed; hash all of them against the .cat if that matters.
+static Red JudgeRed(const wstring& inf)
+{
+    std::string bytes;
+    if (!ReadWholeFile(inf, bytes)) return RedRefuse;
+    wstring dir = DirOf(inf);
+    bool isSigned = false;
+    for (auto& cat : InfRecord::Parse(inf, DecodeText(bytes)).CatalogFiles())
+        isSigned = isSigned || GetFileAttributesW(Join(dir, cat).c_str()) != INVALID_FILE_ATTRIBUTES;
+    if (!isSigned) return RedUnsigned;
+    return IsSdioLauncher(Join(dir, L"NvContainerSetup.exe")) || IsSdioLauncher(Join(dir, L"NvCplSetupInt.exe")) ? RedSdioLauncher : RedRefuse;
+}
+
+// Signed, unchanged since, and by NVIDIA.
+static bool IsNvidias(const wstring& file)
+{
+    WINTRUST_FILE_INFO info = { sizeof(info), file.c_str() };
+    WINTRUST_DATA data = {};
+    data.cbStruct = sizeof(data);
+    data.dwUIChoice = WTD_UI_NONE;
+    data.fdwRevocationChecks = WTD_REVOKE_NONE;
+    data.dwUnionChoice = WTD_CHOICE_FILE;
+    data.pFile = &info;
+    data.dwStateAction = WTD_STATEACTION_VERIFY;
+    GUID verify = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    wchar_t name[256] = L"";
+    if (!WinVerifyTrust((HWND)INVALID_HANDLE_VALUE, &verify, &data)) {
+        CRYPT_PROVIDER_DATA* prov = WTHelperProvDataFromStateData(data.hWVTStateData);
+        CRYPT_PROVIDER_SGNR* signer = prov ? WTHelperGetProvSignerFromChain(prov, 0, FALSE, 0) : nullptr;
+        if (signer && signer->csCertChain) CertGetNameStringW(signer->pasCertChain[0].pCert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, nullptr, name, ARRAYSIZE(name));
+    }
+    data.dwStateAction = WTD_STATEACTION_CLOSE;
+    WinVerifyTrust((HWND)INVALID_HANDLE_VALUE, &verify, &data);
+    return !wcscmp(name, L"NVIDIA Corporation");
+}
+
+// As the C# SdioLauncher: NVIDIA's container service and control panel. The launcher starts <its own name>\setup.exe, but Windows
+// copies only the files the INF names to its driver store, so neither gets installed from there: started from here instead.
+// The driver itself is in by now, so a failure is only written down. XP installs from the folder itself: not needed there.
+static wstring RunNvidiaSetups(const wstring& dir, std::set<wstring>& done)
+{
+    wstring note;
+    for (auto name : { L"NvContainerSetup", L"NvCplSetupInt" }) {
+        wstring setup = Join(Join(dir, name), L"setup.exe");
+        if (!IsFile(setup) || !IsSdioLauncher(Join(dir, wstring(name) + L".exe")) || !done.insert(Upper(setup)).second) continue;
+        note += wstring(L"\r\n   NVIDIA ") + (name[2] == L'C' && name[3] == L'o' ? L"display container service: " : L"control panel: ");
+        if (!IsNvidias(setup)) { note += L"NOT installed, its setup.exe has no valid NVIDIA signature: " + setup; continue; }
+        STARTUPINFOW si = { sizeof(si) };
+        PROCESS_INFORMATION pi = {};
+        wstring cmd = L"\"" + setup + L"\" -s -n -ignoreConstraints:PNP,INSTALL";   // as NVIDIA's own driver does: silent, no restart
+        if (!CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) { note += L"NOT installed, " + ErrText(GetLastError()) + L": " + setup; continue; }
+        DWORD rc = ERROR_TIMEOUT;
+        if (WaitForSingleObject(pi.hProcess, 15 * 60 * 1000) == WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess, &rc);
+        else TerminateProcess(pi.hProcess, rc);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        note += rc ? Fmt(L"setup ended with exit code %d, it may be missing: %s", (int)rc, setup.c_str()) : wstring(L"installed");
+    }
+    return note;
+}
+
 struct SignaturePrompt {
-    wstring title, altered, install, anyway, dont;
-    std::set<HWND> answered;
-    int installed = 0, refused = 0;
-    HWND installButton, dontButton;   // of the window being looked at
-    bool isAltered;
+    wstring title, install, anyway, dont;
+    Red red;
+    std::map<HWND, int> looks;
+    bool answered = false, sawRed = false;
+    HWND installButton, anywayButton, dontButton;   // of the window being looked at
 
     static wstring Line(const wstring& s) { return Trim(s.substr(0, s.find(L'\n'))); }
     static wstring Text(HWND w) { wchar_t b[2048] = L""; GetWindowTextW(w, b, ARRAYSIZE(b)); return b; }
 
-    SignaturePrompt()
+    explicit SignaturePrompt(const wstring& inf) : red(JudgeRed(inf))
     {
         wchar_t sys[MAX_PATH] = L"";
         GetSystemDirectoryW(sys, MAX_PATH);
         HMODULE dll = LoadLibraryExW(Join(sys, L"pnpui.dll").c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE | 0x20 /* as image resource */);
         if (!dll) return;
         auto load = [&](UINT id) { wchar_t b[2048] = L""; LoadStringW(dll, id, b, ARRAYSIZE(b)); return wstring(b); };
-        title = load(200); altered = load(211); install = load(216); anyway = Line(load(240)); dont = Line(load(241));
+        title = load(200); install = load(216); anyway = Line(load(240)); dont = Line(load(241));
         FreeLibrary(dll);
     }
 
@@ -1628,9 +1715,9 @@ struct SignaturePrompt {
         SignaturePrompt& me = *(SignaturePrompt*)lp;
         wstring t = Text(w);
         if (t.empty()) return TRUE;
-        if (t == me.install || (!me.anyway.empty() && Line(t) == me.anyway)) me.installButton = w;
+        if (t == me.install) me.installButton = w;
+        else if (!me.anyway.empty() && Line(t) == me.anyway) me.anywayButton = w;
         else if (!me.dont.empty() && Line(t) == me.dont) me.dontButton = w;
-        else if (t == me.altered) me.isAltered = true;
         return TRUE;
     }
 
@@ -1638,15 +1725,30 @@ struct SignaturePrompt {
     {
         SignaturePrompt& me = *(SignaturePrompt*)lp;
         if (!IsWindowVisible(w) || Text(w) != me.title || !FromRundll32(w)) return TRUE;
-        me.installButton = me.dontButton = nullptr;
-        me.isAltered = false;
+        me.installButton = me.anywayButton = me.dontButton = nullptr;
         EnumChildWindows(w, Child, lp);
-        HWND button = me.isAltered ? me.dontButton : me.installButton;   // changed after signing: never let in
+        bool isRed = me.anywayButton != nullptr, yes = !isRed || me.red != RedRefuse;
+        HWND button = !yes ? me.dontButton : isRed ? me.anywayButton : me.installButton;
         if (!button) return TRUE;
-        PostMessageW(w, WM_USER + 113 /* TDM_CLICK_VERIFICATION */, 0, 0);   // "Always trust ..." is ticked at first: off
-        PostMessageW(button, BM_CLICK, 0, 0);
-        if (me.answered.insert(w).second) (me.isAltered ? me.refused : me.installed)++;
+        int look = me.looks[w]++;
+        if (look == 0) return TRUE;   // just opened: answered on the next look
+        if (!isRed) PostMessageW(w, WM_USER + 113 /* TDM_CLICK_VERIFICATION */, 0, 0);   // "Always trust ..." is ticked at first: off
+        // Clicks on the button itself did nothing in the red window, so only in turn with the dialog's own message.
+        if (look % 2 == 1) PostMessageW(w, WM_USER + 102 /* TDM_CLICK_BUTTON */, yes ? 1 : 2, 0);
+        else PostMessageW(button, BM_CLICK, 0, 0);
+        me.answered = true;
+        me.sawRed = me.sawRed || isRed;
         return TRUE;
+    }
+
+    wstring Note() const
+    {
+        if (!answered) return L"";
+        return wstring(L"\r\n   ")
+            + (!sawRed ? L"Windows asked about this driver's publisher (not signed by Microsoft): 'Install' was clicked automatically"
+               : red == RedUnsigned ? L"Windows warned that this driver has no signature: 'Install' was clicked automatically"
+               : red == RedSdioLauncher ? L"Windows warned that this driver was changed after it was signed (SDIO's launcher in place of NVIDIA's setup program, a known file): 'Install' was clicked automatically"
+               : L"Windows warned about this driver, which has a signature file (changed after it was signed, or a signature Windows doesn't trust): 'Don't install' was clicked automatically");
     }
 
     void Look() { if (!title.empty() && !install.empty()) EnumWindows(Window, (LPARAM)this); }
@@ -1662,7 +1764,7 @@ static int InstallInfFor(const wstring& inf, const vector<wstring>& ids, DWORD t
     r->ids = ids;
     HANDLE t = CreateThread(nullptr, 0, InfThread, r, 0, nullptr);
     if (!t) { delete r; return (int)GetLastError(); }
-    SignaturePrompt prompt;
+    SignaturePrompt prompt(inf);
     DWORD start = GetTickCount();
     bool done = WaitForSingleObject(t, 500) == WAIT_OBJECT_0;
     while (!done && GetTickCount() - start < timeoutMs) {
@@ -1670,8 +1772,7 @@ static int InstallInfFor(const wstring& inf, const vector<wstring>& ids, DWORD t
         done = WaitForSingleObject(t, 500) == WAIT_OBJECT_0;
     }
     CloseHandle(t);
-    if (prompt.installed) note = L"\r\n   Windows asked about this driver's publisher (not signed by Microsoft): 'Install' was clicked automatically";
-    if (prompt.refused) note += L"\r\n   Windows says this driver was changed after it was signed: 'Don't install' was clicked automatically";
+    note = prompt.Note();
     int rc = done ? r->rc : ERROR_TIMEOUT;
     if (done) delete r;
     return rc;
@@ -1843,6 +1944,7 @@ int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, c
             continue;
         }
         if (!job.pack.empty()) log(ctx, L"== pack " + job.pack);
+        std::set<wstring> setupsDone;   // several INFs can share a folder
         for (auto& p : job.infs) {
             wstring in = p.substr(job.pack.empty() ? 0 : job.pack.size() + 1);
             std::replace(in.begin(), in.end(), L'/', L'\\');
@@ -1854,6 +1956,7 @@ int InstallSelected(const wstring& source, const vector<DriverChoice>& chosen, c
             step(p, StepInstalling, 0);
             wstring note;
             int rc = InstallInfFor(inf, idsOf[p], s.infTimeoutMs, note);
+            if (vista && (rc == 0 || rc == 3010)) note += RunNvidiaSetups(DirOf(inf), setupsDone);
             step(p, rc == 0 || rc == 3010 ? StepDone : StepFailed, rc);
             wstring msg = Fmt(L"== %s (exit %d)", in.c_str(), rc);
             if (rc == 0) msg += L"\r\n   installed";
@@ -2261,6 +2364,26 @@ bool SelfTest(wstring& msg)
         || all.find(L"a.inf 0x800B0100") == wstring::npos || all.find(L"b.inf") != wstring::npos || all.find(L"SWD") != wstring::npos
         || SetupLogErrors(setupLog, &b).find(L"idb: Failed") == wstring::npos)
     { msg = L"selftest FAIL: setupapi log [" + one + L"] [" + all + L"]"; return false; }
+
+    // Windows' red signature window: no .cat beside the INF = no signature; a .cat and no known launcher = never let in.
+    wstring redDir = NewTempDir(L"drvinst_red_"), redInf = Join(redDir, L"r.inf");
+    auto put = [&](const wchar_t* name, const std::string& data) {
+        DWORD n = 0;
+        HANDLE f = CreateFileW(Join(redDir, name).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+        if (f != INVALID_HANDLE_VALUE) { WriteFile(f, data.data(), (DWORD)data.size(), &n, nullptr); CloseHandle(f); }
+    };
+    put(L"r.inf", "[Version]\r\nSignature=\"$Windows NT$\"\r\nCatalogFile=r.cat\r\n");
+    Red redNoCat = JudgeRed(redInf);
+    put(L"r.cat", "x");
+    put(L"NvCplSetupInt.exe", std::string(130048, '\0'));   // the launcher's size, not its contents
+    Red redCat = JudgeRed(redInf), redNoInf = JudgeRed(Join(redDir, L"none.inf"));
+    for (auto name : { L"r.inf", L"r.cat", L"NvCplSetupInt.exe" }) DeleteFileW(Join(redDir, name).c_str());
+    RemoveDirectoryW(redDir.c_str());
+    wchar_t sysDir[MAX_PATH] = L"";
+    GetSystemDirectoryW(sysDir, MAX_PATH);
+    if (IsNvidias(Join(sysDir, L"ntdll.dll")) || IsNvidias(Join(sysDir, L"none.dll"))) { msg = L"selftest FAIL: NVIDIA's signature"; return false; }
+    if (redNoCat != RedUnsigned || redCat != RedRefuse || redNoInf != RedRefuse)
+    { msg = L"selftest FAIL: answer to Windows' red signature window"; return false; }
 
     msg = L"selftest OK: matcher + one driver per device (SDIO rules) + wim:N parse + date/version + catalog OSAttr + inflate + setupapi log";
     return true;
