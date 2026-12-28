@@ -196,11 +196,11 @@ While it works, a small progress window at the bottom right shows the packs made
   **Pack ▾ → Merge driver folders...** makes one pack the same way from several driver folders (select with Ctrl or Shift+click).
   On the command line packs and folders can be mixed. Pack files (.7z/.zip/.wim) inside a folder are not added, so choose packs as packs.
   All packs are extracted and compressed again, so big packs take a lot of time and temporary space (`%TEMP%`).
-- **Picking by filter**: even without device lists, you can filter by OS, architecture, device class and provider in the **All INFs** view and check drivers.
+- **Picking by filter**: even without device lists, you can filter by OS, architecture, device class, provider and signature in the **All INFs** view and check drivers.
   **Ctrl+Shift+click** checks a range at once.
 - **Drivers without a signature**: in the **All INFs** view, an INF with no signature file (catalog, `.cat`), or whose signature file names no Windows version, has **No signature** beside its name. Windows may refuse to install it.
   In the **PC devices** view, **Not signed for it** means the INF picked is not signed for that PC's Windows. Such an INF is picked when nothing better fits.
-  The count is on the status line and in the result of making a pack, and the file names are in the log. They are only marked, not left out of the pack: uncheck them to leave them out.
+  The count is on the status line and in the result of making a pack, and the file names are in the log. They are only marked, not left out of the pack: uncheck them to leave them out. To see only such INFs, check **No signature** under **Signature** in **+ Filter**.
   Only the Windows versions written in the signature file are read. Whether the signature is genuine, whether it is Microsoft's, and whether files were changed after signing are not checked.
 
 ### Continuing from a made pack: updating it or adding drivers
@@ -434,6 +434,7 @@ If the build prints `Toolset: v141_xp ...`, it is for XP. If it prints `WARNING:
 - With `/auto`, once two drivers have passed the 15-minute limit, the rest are not installed. Before, every remaining driver could wait 15 minutes (chapter 5).
 - With `/auto`, Windows' question about a driver's publisher is answered with **Install** automatically. Before, nobody was there to answer and the driver was not installed (chapter 5).
 - The driver pack window marks INFs without a signature with **No signature**, and devices whose INF is not signed for the PC's Windows with **Not signed for it**, and shows how many there are (chapter 6).
+- **+ Filter** in the driver pack window now has **Signature**, so you can see only the INFs without one (chapter 6).
 
 ### 2026-12-27
 

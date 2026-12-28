@@ -1513,3 +1513,7 @@
 >INFs selected though not signed for the PC's Windows: {0} ({1})
 <팩에 담은 INF 중 서명 없음 {0}개: {1}
 >INFs in the pack without a signature: {0} ({1})
+<서명
+>Signature
+<서명 있음
+>Has a signature

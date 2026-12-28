@@ -24,8 +24,8 @@ namespace DrvInstaller
             public override string ToString() { return string.Format("{0} ({1})", Value, Count); }
         }
 
-        static readonly string[] GroupNames = { "OS", T("아키텍처"), T("제공자") };
-        static readonly Func<InfSummary, string[]>[] GroupKeys = { s => s.Os, s => s.Arch, s => new[] { s.Provider } };
+        static readonly string[] GroupNames = { "OS", T("아키텍처"), T("제공자"), T("서명") };
+        static readonly Func<InfSummary, string[]>[] GroupKeys = { s => s.Os, s => s.Arch, s => new[] { s.Provider }, s => new[] { s.Signed ? T("서명 있음") : T("서명 없음") } };
         static readonly string[] SplitNames = { T("한 파일로"), T("장치 종류별로 나눠서"), T("원본 팩별로 나눠서") };
         // Compression levels: .7z -mx (SDIO's 7 by default), .wim wimlib's compression type (its number = the index; LZX by default).
         static readonly int[] SevenZipMx = { 5, 7 };
@@ -287,7 +287,7 @@ namespace DrvInstaller
                 foreach (var lb in _groups)
                     foreach (int j in lb.CheckedIndices.Cast<int>().ToList()) lb.SetItemChecked(j, false);
             });
-            var filters = new TableLayoutPanel { ColumnCount = GroupNames.Length, RowCount = 3, Size = new Size(px(660), px(320)), Padding = new Padding(px(8)), BackColor = Dark.Panel };
+            var filters = new TableLayoutPanel { ColumnCount = GroupNames.Length, RowCount = 3, Size = new Size(px(820), px(320)), Padding = new Padding(px(8)), BackColor = Dark.Panel };
             for (int g = 0; g < GroupNames.Length; g++)
             {
                 filters.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / GroupNames.Length));
