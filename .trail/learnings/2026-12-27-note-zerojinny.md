@@ -3,7 +3,7 @@ title: "드라이버팩 창 메뉴는 하는 일에 따라 소스, 팩, 드라�
 author: Zerojinny
 date: 2026-12-27
 branch: master
-cost: { minutes: 145, tokens: 1828589 }
+cost: { minutes: 152, tokens: 1858651 }
 id: l-8fab50e8
 scope: repo
 status: active
@@ -37,6 +37,7 @@ v0.9.9가 서명한 뒤 바뀐 드라이버에도 "설치"를 누르는 문제�
 사용자 요청: 드라이버팩 창과 설치 창에서 처리되지 않은 오류가 나면 상태 줄에 빨간 점과 함께 알리고 전체 내용은 로그에 남긴다. 작은 창에서 난 오류는 그 아래 창에 표시한다. /auto는 로그 파일에 남기고 바로 끝낸다.
 사용자 요청: 검사는 설정으로 켜고 끈다. 시간이 거의 늘지 않아(55.1초→55.9초) 기본은 켬이다. 알리기만 하고 팩에서 빼지 않는다. INF가 CopyFiles로 복사하는 파일만 아키텍처별로 보고, PC 목록이 있으면 그 PC들의 아키텍처만 센다.
 Windows 자동 디스크 정리는 %TEMP%에서 날짜가 오래된 파일을 지우고, 풀어 둔 드라이버는 원래 날짜가 오래되었다. 정리 대상 목록에 없는 %LOCALAPPDATA%에 작업 폴더를 둔다. 같은 드라이브라 속도와 필요한 공간이 그대로다. 팩 만들기와 합치기는 파일 수도 세어, 모자라면 실패로 알린다.
+v0.9.10 뒤에 바뀐 네 항목이 설명서의 2026-12-28 아래에 섞여 있어, 릴리스할 때 2026-12-30으로 나눴다. 이미 릴리스한 날짜 아래에 더하면 어느 버전부터 바뀐 것인지 알 수 없다.
 
 ## Tried and ruled out
 열린 메뉴의 단추를 다시 누를 때 마우스 위치로 닫힘을 판단하기: 다시 열렸다. 같은 클릭의 MouseDown으로 판단한다.
@@ -109,3 +110,8 @@ In the code: src/CatalogCheck.cs, DriverPack.cs CheckFiles, ini `CheckFiles`
 - 남은 폴더는 두 곳에서 모두 지운다. 옛 버전이 %TEMP%에 남긴다.
 
 In the code: TempRoot, DeleteStaleTempDirs (src/DriverService.cs, native/src/engine.cpp), CheckStage (src/DriverPack.cs).
+- 새 임시 폴더(%LOCALAPPDATA%)로 큰 팩을 만들 때 걸리는 시간. 같은 드라이브라 같을 것으로 보지만 재지 않았다.
+- 1408HO PC의 /auto 멈춤이 해결됐는지. v0.9.11로 설치한 로그를 기다린다.
+- 바뀐 파일 검사가 알린 드라이버를 Windows가 실제 설치에서 거부하는지. 검증 함수의 결과와만 비교했다.
+
+In the code: manual.ko.md와 manual.en.md 12장, src/Version.cs, native/src/version.h.
