@@ -442,6 +442,13 @@ If the build prints `Toolset: v141_xp ...`, it is for XP. If it prints `WARNING:
 
 ## 12. What's new
 
+### 2026-12-30
+
+- When something unexpected goes wrong in the driver pack or install window, the status line says so with a red dot and the details go to the log, instead of a .NET error box (chapter 10).
+- Making a pack now reports drivers whose files were changed after signing, which `/auto` will not install. Turn it off with **Check for changed files** under **Pack settings** (chapter 6).
+- The folder for temporary files moved from `%TEMP%` to `%LOCALAPPDATA%\drvinst_run_*`. Windows' automatic disk cleanup deletes files with old dates from `%TEMP%`, so driver files could go missing while a pack was being made. On a PC whose `%TEMP%` was moved elsewhere, that folder is still used.
+- If unpacked files are deleted while a pack is being made or merged, it is now reported as failed instead of leaving a pack with files missing.
+
 ### 2026-12-28
 
 - A storage controller that works is no longer switched automatically. It could be switched to another maker's SATA driver, which can freeze the PC or stop it from starting. If you need to, check it by hand in the install window (chapter 1).
@@ -453,10 +460,6 @@ If the build prints `Toolset: v141_xp ...`, it is for XP. If it prints `WARNING:
 - **+ Filter** in the driver pack window now has **Signature**, so you can see only the INFs without one (chapter 6).
 - When Windows shows its red "can't verify the publisher" window, `/auto` answers by looking at the driver's files. It installs the NVIDIA drivers whose setup files SDIO replaced, and refuses other drivers changed after signing. v0.9.9 clicked **Install** for changed drivers too (chapter 5).
 - With those NVIDIA drivers, the NVIDIA Control Panel and the Display Container service, which used to be left out, are now installed too (chapter 5).
-- When something unexpected goes wrong in the driver pack or install window, the status line says so with a red dot and the details go to the log, instead of a .NET error box (chapter 10).
-- Making a pack now reports drivers whose files were changed after signing, which `/auto` will not install. Turn it off with **Check for changed files** under **Pack settings** (chapter 6).
-- The folder for temporary files moved from `%TEMP%` to `%LOCALAPPDATA%\drvinst_run_*`. Windows' automatic disk cleanup deletes files with old dates from `%TEMP%`, so driver files could go missing while a pack was being made. On a PC whose `%TEMP%` was moved elsewhere, that folder is still used.
-- If unpacked files are deleted while a pack is being made or merged, it is now reported as failed instead of leaving a pack with files missing.
 
 ### 2026-12-27
 
