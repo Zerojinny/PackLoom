@@ -1055,16 +1055,18 @@
 >Opens the SDIO developer's page in the browser. SDIO and its driver packs (torrent) can be downloaded there.
 <업데이트 확인
 >Check for updates
-<GitHub에서 PackLoom의 최신 버전을 확인합니다. 새 버전이 있으면 다운로드 페이지를 엽니다.
->Checks GitHub for the latest version of PackLoom. If there is a newer one, opens its download page.
+<GitHub에서 PackLoom의 최신 버전을 확인합니다. 새 버전이 있으면 다운로드 페이지로 갈 수 있습니다.
+>Checks GitHub for the latest version of PackLoom. If there is a newer one, you can go to its download page.
 <브라우저를 열지 못했습니다: {0} ({1})
 >Could not open the browser: {0} ({1})
 <업데이트 확인 중...
 >Checking for updates...
 <최신 버전입니다 (v{0}).
 >This is the latest version (v{0}).
-<새 버전 v{0}이 있어 다운로드 페이지를 열었습니다 (지금 v{1}).
->Version v{0} is out; its download page has been opened (this is v{1}).
+<새 버전 v{0}이 있습니다 (지금 v{1}).
+>Version v{0} is available (this is v{1}).
+<다운로드 페이지 열기
+>Open download page
 <업데이트를 확인하지 못했습니다: 
 >Could not check for updates: 
 <GitHub의 답에서 버전을 찾지 못했습니다.

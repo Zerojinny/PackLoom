@@ -258,7 +258,7 @@ namespace DrvInstaller
             }
             _toolsMenu.Items.Add(language);
             _update = Dark.AddMenu(_toolsMenu, T("업데이트 확인"), CheckUpdate);
-            _update.ToolTipText = T("GitHub에서 PackLoom의 최신 버전을 확인합니다. 새 버전이 있으면 다운로드 페이지를 엽니다.");
+            _update.ToolTipText = T("GitHub에서 PackLoom의 최신 버전을 확인합니다. 새 버전이 있으면 다운로드 페이지로 갈 수 있습니다.");
             Dark.AddMenu(_toolsMenu, T("정보 및 라이선스..."), () => Dark.About(this));
             Dark.MenuButton(_toolsBtn, _toolsMenu);
             var appTitle = new Label { Text = "PackLoom", AutoSize = true, Font = Wb.Ui(this, 15, FontStyle.Bold) };
@@ -2192,13 +2192,13 @@ namespace DrvInstaller
             if (busy) _status.Text = status; else UpdateStatus();
         }
 
-        bool OpenWeb(string url)
+        void OpenWeb(string url)
         {
-            try { using (Process.Start(url)) { } return true; }
-            catch (Exception ex) { Notice(string.Format(T("브라우저를 열지 못했습니다: {0} ({1})"), url, ex.Message)); return false; }
+            try { using (Process.Start(url)) { } }
+            catch (Exception ex) { Notice(string.Format(T("브라우저를 열지 못했습니다: {0} ({1})"), url, ex.Message)); }
         }
 
-        // Only when asked: the program goes online nowhere else.
+        // Only when asked: the program goes online nowhere else. The answer comes in a box, as the user wanted.
         async void CheckUpdate()
         {
             _update.Enabled = false;
@@ -2209,12 +2209,19 @@ namespace DrvInstaller
                 if (IsDisposed) return;
                 var mine = typeof(PackForm).Assembly.GetName().Version;
                 string now = mine.ToString(3);
-                if (latest <= new Version(now)) Notice(string.Format(T("최신 버전입니다 (v{0})."), now), false);
-                else if (OpenWeb(DriverService.ReleasesUrl)) Notice(string.Format(T("새 버전 v{0}이 있어 다운로드 페이지를 열었습니다 (지금 v{1})."), latest, now), false);
+                bool newer = latest > new Version(now);
+                string text = newer ? string.Format(T("새 버전 v{0}이 있습니다 (지금 v{1})."), latest, now) : string.Format(T("최신 버전입니다 (v{0})."), now);
+                Notice(text, false);
+                if (!newer) Dark.Message(this, text, T("업데이트 확인"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                else if (Dark.Message(this, text, T("업데이트 확인"), MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1,
+                                      T("다운로드 페이지 열기"), T("닫기")) == DialogResult.Yes) OpenWeb(DriverService.ReleasesUrl);
             }
             catch (Exception ex)
             {
-                if (!IsDisposed) Notice(T("업데이트를 확인하지 못했습니다: ") + ex.Message);
+                if (IsDisposed) return;
+                string text = T("업데이트를 확인하지 못했습니다: ") + ex.Message;
+                Notice(text);
+                Dark.Message(this, text, T("업데이트 확인"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally { if (!IsDisposed) _update.Enabled = true; }
         }

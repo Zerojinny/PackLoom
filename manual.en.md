@@ -371,7 +371,7 @@ drvcollect.exe shows the copyright and license in one line in its help (`drvcoll
 
 ### Check for updates
 
-**Tools ▾ › Check for updates** in driverpack_creator.exe checks GitHub for the latest version and shows the answer in the status line. If there is a newer one, its download page opens in the browser.
+**Tools ▾ › Check for updates** in driverpack_creator.exe checks GitHub for the latest version and shows the answer in a message box. If there is a newer one, **Open download page** in the box takes you there.
 It checks only when you click it, and does not download or replace any file itself.
 
 ## 10. Troubleshooting
