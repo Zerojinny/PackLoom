@@ -184,7 +184,7 @@ PC 장치 목록으로 고른 팩에는 그 목록(`drvpack.pcs\pcN.drvlist`)과
 
 **드라이버 목록** (.drvsel, 드라이버팩 창에서는 INF 목록): 체크한 INF를 목록으로 남겨 나중에 다시 체크한다.
 - **드라이버 추가 ▾**에서 PC 목록(.drvlist)이나 INF 목록(.drvsel)을 더한다. **선택 관리 ▾**에서 고르는 방식을 바꾸거나 체크를 줄이고, **목록 관리 ▾**에서 목록을 저장하거나 지금 체크를 바꾼다.
-- **팩 설정으로**에서 형식, 압축, 나누기, 저장 위치를 정하고 **용량 계산**으로 압축 전 크기를 확인한다. **만들 팩**에서 파일별 작업을 확인한 뒤 **팩 만들기**를 누른다.
+- **팩 설정으로**에서 형식, 압축, 나누기, 저장 위치를 정하고 **용량 계산**으로 압축 전 크기를 확인한다. **바뀐 파일 검사**는 서명 뒤 바뀌어 `/auto`가 설치하지 않을 드라이버를 알려 준다(끌 수 있음). **만들 팩**에서 파일별 작업을 확인한 뒤 **팩 만들기**를 누른다.
 - **목록 관리 ▾ → INF 목록으로 저장...**: 이름을 받아 `bin\selections\<이름>.drvsel`에 저장(같은 이름이면 바꿀지 묻는다). **목록 관리 ▾ → INF 목록 열기 (지금 체크를 바꿈) ▸**과
   **드라이버 추가 ▾ → INF 목록 더하기 ▸**(지금 체크는 그대로)에 이름으로 나오고, **저장 폴더 열기**에서 이름 바꾸기·지우기.
 - **목록 관리 ▾ → 파일로 내보내기...**로 공유하고 **드라이버 추가 ▾ → INF 목록 파일 더하기...**로 더한다.
@@ -297,6 +297,7 @@ drvcollect            (drvcollect.ini 사용)
 ```
 src\DriverService.cs   핵심 엔진: Scan(), ListMatchingInfs(), InstallFrom(path,all), Extract(), HwidSet 매처 (UI 없음)
 src\DriverPack.cs      INF 요약(장치 종류·제공자·OS·아키텍처)과 드라이버팩 만들기 (DriverService의 partial)
+src\CatalogCheck.cs    팩에 담을 드라이버 파일을 카탈로그(.cat)와 대조해 서명 뒤 바뀐 것 찾기
 src\Program.cs         CLI 진입점 (scan / list / install / index / selftest)
 src\MainForm.cs        WinForms GUI (DriverService를 백그라운드 스레드에서 호출)
 src\PackForm.cs        GUI 드라이버팩 만들기 창

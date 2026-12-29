@@ -587,8 +587,10 @@ namespace DrvInstaller
         // split/set (optional): the pack is one of a set split by class (1) or source pack (2), named <set>_<key>.
         // False: an unchanged pack was left as it was (SameAsMade). threads: the compressor's, 0 = all.
         // level: .7z -mx (-1 = 7, as SDIO's), .wim wimlib's compression (-1 = 2 LZX; 0 none, 1 XPRESS, 3 LZMS).
+        // changed (optional): the INFs are checked against their catalogs, and those changed after signing go in it (CheckFiles).
         public static bool BuildDriverPack(string source, IEnumerable<string> infList, string outFile, Action<string> log,
-                                           IDictionary<string, InfSummary> info = null, PackPcs pcs = null, int split = 0, string set = null, int threads = 0, int level = -1)
+                                           IDictionary<string, InfSummary> info = null, PackPcs pcs = null, int split = 0, string set = null, int threads = 0, int level = -1,
+                                           ICollection<string> changed = null)
         {
             CheckPackFormat(outFile);
             var infs = infList.ToList();
@@ -622,6 +624,7 @@ namespace DrvInstaller
                             lock (gate) left = CopyDirs(Path.GetFullPath(source).TrimEnd('\\'), dirs, stage);
                             if (left > 0) say(string.Format(Lang.T("소스 맨 위에 INF와 함께 있는 팩 파일 {0}개는 넣지 않았습니다. 드라이버에 필요하면 INF와 함께 하위 폴더로 옮기세요."), left));
                             say(string.Format(Lang.T("폴더의 INF {0}개"), g.Count()));
+                            if (changed != null) CheckFiles(stage, g, pcs, changed, say);
                             return;
                         }
                         string archive = folder ? Path.Combine(source, g.Key.Replace('/', '\\')) : source;
@@ -629,6 +632,7 @@ namespace DrvInstaller
                         try
                         {
                             string root = ExtractDirs(archive, dirs, x);
+                            if (changed != null) CheckFiles(root, g, pcs, changed, say);
                             lock (gate) MoveInto(root, folder ? Path.Combine(stage, Path.ChangeExtension(g.Key, null).Replace('/', '\\')) : stage);
                         }
                         finally
@@ -667,6 +671,44 @@ namespace DrvInstaller
             return true;
         }
 
+        // Setting "CheckFiles" in the ini: the pack window has BuildPacks look for drivers changed after signing.
+        public static bool CheckChanged = true;
+
+        // The INFs (paths as BuildDriverPack takes them) unpacked under root whose files their catalogs don't know go in changed.
+        // Only the architectures of the PCs the pack is for count; without PCs, an INF one of whose architectures is whole is only logged.
+        static void CheckFiles(string root, IEnumerable<string> infs, PackPcs pcs, ICollection<string> changed, Action<string> say)
+        {
+            var check = new CatalogCheck();
+            var wanted = pcs == null ? new HashSet<string>() : new HashSet<string>(pcs.Pcs.Select(p => p.Os.Arch));
+            var gate = new object();
+            int launchers = 0, unread = 0;
+            string why = "";
+            System.Threading.Tasks.Parallel.ForEach(infs, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Workers }, path =>
+            {
+                try
+                {
+                    string inf = Path.Combine(root, path.Substring(path.IndexOf(PackSep) + 1).Replace('/', '\\'));
+                    var found = check.Changed(inf);
+                    if (found.Keys.Any(wanted.Contains)) found = found.Where(f => wanted.Contains(f.Key)).ToDictionary(f => f.Key, f => f.Value);
+                    int bad = found.Count(f => f.Value.Count > 0);
+                    if (bad == 0) return;
+                    // SDIO's stand-in for NVIDIA's two setups: /auto lets it in and runs NVIDIA's own.
+                    foreach (var f in found.Values) f.RemoveAll(n => SdioLauncher.Names.Contains(Path.GetFileNameWithoutExtension(n)) && SdioLauncher.Is(Path.Combine(Path.GetDirectoryName(inf), n)));
+                    if (found.Values.All(f => f.Count == 0)) { lock (gate) launchers++; return; }
+                    bool part = wanted.Count == 0 && bad < found.Count;
+                    say((part ? Lang.T("일부 아키텍처만 서명 뒤 바뀜: ") : Lang.T("서명 뒤 바뀐 드라이버: ")) + path + " ("
+                        + string.Join("; ", found.Where(f => f.Value.Count > 0).Select(f => f.Key + ": " + string.Join(", ", f.Value.Take(5)) + (f.Value.Count > 5 ? " +" + (f.Value.Count - 5) : ""))) + ")");
+                    if (!part) lock (gate) changed.Add(path);
+                }
+                catch (Exception e)   // Windows 7 has no such function; an unreadable file. The pack is made all the same.
+                {
+                    lock (gate) { unread++; why = e is EntryPointNotFoundException ? Lang.T("Windows 8 이상이 필요합니다") : e.Message; }
+                }
+            });
+            if (launchers > 0) say(string.Format(Lang.T("SDIO가 설치 파일을 바꾼 NVIDIA INF {0}개: /auto는 그대로 설치합니다."), launchers));
+            if (unread > 0) say(string.Format(Lang.T("바뀐 파일을 검사하지 못한 INF {0}개: {1}"), unread, why));
+        }
+
         static void CheckPackFormat(string outFile)
         {
             string ext = Path.GetExtension(outFile).ToLowerInvariant();
@@ -690,8 +732,10 @@ namespace DrvInstaller
 
         // Makes the packs of jobs (output file -> INF paths) from source. Returns { failed, skipped (unchanged) }.
         // Await it from the UI thread: the counts are kept by its continuations. log is called from other threads too.
+        // changed (optional): see BuildDriverPack. An unchanged pack is skipped, so not checked.
         public static async Task<int[]> BuildPacks(string source, Dictionary<string, List<string>> jobs, IDictionary<string, InfSummary> info, PackPcs pcs,
-                                                   int split, string set, int level, Action<string> log, PackProgress progress = null)
+                                                   int split, string set, int level, Action<string> log, PackProgress progress = null,
+                                                   System.Collections.Concurrent.ConcurrentBag<string> changed = null)
         {
             int failed = 0, skipped = 0;
             // 4 packs at a time: 7-Zip gives a thread only to each 512 MB of a pack, so one small pack leaves most cores idle
@@ -717,9 +761,11 @@ namespace DrvInstaller
                 try
                 {
                     log(string.Format(Lang.T("{0}: INF {1}개"), name, job.Value.Count));
-                    if (!await Task.Run(() => BuildDriverPack(source, job.Value, job.Key, line => log("  " + name + ": " + line), info, pcs, split, set, threads, level)))
+                    var found = changed == null ? null : new List<string>();
+                    if (!await Task.Run(() => BuildDriverPack(source, job.Value, job.Key, line => log("  " + name + ": " + line), info, pcs, split, set, threads, level, found)))
                         skipped++;
                     else made = true;
+                    if (found != null) foreach (var inf in found) changed.Add(inf);
                 }
                 catch (Exception ex)
                 {
@@ -1131,11 +1177,45 @@ namespace DrvInstaller
             return null;
         }
 
+        // A driver as signed, then with a file changed; and what must not count: a file no CopyFiles names, another architecture's.
+        static string TestCheckFiles(string root)
+        {
+            string src = Path.Combine(root, "chk"), dir = Path.Combine(src, "d"), outFile = Path.Combine(root, "chk.zip");
+            Directory.CreateDirectory(Path.Combine(dir, "x64"));
+            File.WriteAllText(Path.Combine(dir, "a.inf"), "[Version]\r\nCatalogFile=a.cat\r\n[Manufacturer]\r\n%M%=Dev,NTamd64,NTx86\r\n[Dev.NTamd64]\r\n%D%=I, PCI\\VEN_1\r\n[Dev.NTx86]\r\n%D%=I, PCI\\VEN_1\r\n"
+                + "[I]\r\nCopyFiles=Sys, @b.dll\r\n[Sys]\r\nnew.sys,a.sys\r\n[SourceDisksNames]\r\n1=D,,,\r\n[SourceDisksNames.amd64]\r\n1=%D%,,,\\x64\r\n[SourceDisksFiles]\r\na.sys=1\r\nb.dll=1\r\nlisted.dll=1\r\n");
+            foreach (var f in new[] { "a.sys", "b.dll", "listed.dll", "x64\\a.sys", "x64\\b.dll" }) File.WriteAllText(Path.Combine(dir, f), f);
+            var cat = new List<byte>();
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                foreach (var f in new[] { "a.inf", "a.sys", "b.dll", "x64\\a.sys", "x64\\b.dll" })
+                { cat.Add(4); cat.Add(32); cat.AddRange(sha.ComputeHash(File.ReadAllBytes(Path.Combine(dir, f)))); }
+            File.WriteAllBytes(Path.Combine(dir, "a.cat"), cat.ToArray());
+            var got = new List<string>();
+            var log = new List<string>();
+            Func<PackPcs, string> run = pcs =>
+            {
+                var changed = new List<string>();
+                log.Clear();
+                File.Delete(outFile);
+                BuildDriverPack(src, new[] { "d/a.inf" }, outFile, log.Add, null, pcs, 0, null, 0, -1, changed);
+                return changed.Count + (log.Any(l => l.Contains("a.sys") || l.Contains("b.dll")) ? " told" : "");
+            };
+            Func<string, PackPcs> pc = arch => new PackPcs { Pcs = new List<PcDevices> { new PcDevices { Computer = "PC", Os = new TargetOs(arch, 10, 0, 19045, 1), Profile = "0123456789abcdef" } }, Mode = PickMode.Best, Paths = new HashSet<string>() };
+            got.Add(run(null));
+            File.WriteAllText(Path.Combine(dir, "x64", "a.sys"), "changed");
+            got.Add(run(null)); got.Add(run(pc("amd64"))); got.Add(run(pc("x86")));
+            File.WriteAllText(Path.Combine(dir, "b.dll"), "changed");
+            got.Add(run(null));
+            return string.Join(",", got) == "0,0 told,1 told,0,1 told" ? null : "changed files: " + string.Join(",", got) + "; " + string.Join("; ", log);
+        }
+
         // Summaries (class/provider/OS/arch) and pack building, from a zip and from a folder of packs.
         static string TestDriverPack(string root, string zip, string packs)
         {
             string swapFail = TestSwapIn(root);
             if (swapFail != null) return swapFail;
+            string checkFail = TestCheckFiles(root);
+            if (checkFail != null) return checkFail;
             var r = InfRecord.Parse("a.inf", "[Version]\r\nClass=Net\r\nProvider=%P%\r\nCatalogFile=a.cat\r\n[Strings]\r\nP=\"Acme\"\r\nD=\"AMD PCI\"\r\n"
                                     + "[Manufacturer]\r\n%M%=Dev,NTamd64.10.0,NTx86\r\n[Dev.NTamd64.10.0]\r\n%D%=I, PCI\\VEN_1\r\n[Dev.NTx86]\r\n%D%=I, PCI\\VEN_1\r\n");
             var s = Summarize(r);

@@ -20,6 +20,7 @@ namespace DrvInstaller
         bool _selectedOnly, _missingOnly, _syncingOutput;
         readonly ComboBox _level = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly Label _destination = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+        readonly CheckBox _checkFiles = new CheckBox { Text = T("바뀐 파일 검사"), AutoSize = true, Anchor = AnchorStyles.Left };
         readonly WbButton _estimate = new WbButton(WbButton.Look.Ghost);
         string _target;
         int _changeIndex = -1;
@@ -210,14 +211,24 @@ namespace DrvInstaller
                 boxes[i].AccessibleName = captions[i];
                 panel.Controls.Add(boxes[i], i * 2 + 1, 0);
             }
-            var target = Dark.Row(3);
+            var target = Dark.Row(4);
             target.ColumnStyles[0] = new ColumnStyle(SizeType.Percent, 100);
             target.Controls.Add(_destination, 0, 0);
             var browse = new WbButton();
             Setup(browse, T("저장 위치와 이름..."), ChooseOutput);
             Setup(_estimate, T("용량 계산"), Estimate);
-            target.Controls.Add(browse, 1, 0);
-            target.Controls.Add(_estimate, 2, 0);
+            _checkFiles.Margin = new Padding(px(8), 0, px(8), 0);
+            _checkFiles.Checked = DriverService.CheckChanged;
+            _checkFiles.CheckedChanged += delegate   // saved at once, as the theme is
+            {
+                DriverService.CheckChanged = _checkFiles.Checked;
+                try { DriverService.SaveSettings(DriverService.SettingsFile); }
+                catch (Exception ex) { Notice(T("설정을 저장하지 못했습니다(이번 실행에만 적용): ") + ex.Message); }
+            };
+            _tips.SetToolTip(_checkFiles, T("팩을 만들 때 파일이 서명한 뒤 바뀐 드라이버를 찾아 알려 줍니다. drvsetup /auto는 이런 드라이버를 설치하지 않습니다."));
+            target.Controls.Add(_checkFiles, 1, 0);
+            target.Controls.Add(browse, 2, 0);
+            target.Controls.Add(_estimate, 3, 0);
             panel.Controls.Add(target, 0, 1);
             panel.SetColumnSpan(target, 6);
             Wb.Edges(panel, AnchorStyles.Bottom);

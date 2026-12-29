@@ -184,7 +184,7 @@ Create driver pack, the install window and Manage PC lists use the inspector lay
 
 **Driver lists** (.drvsel, INF lists in the driver pack window): keep the checked INFs as a list to check them again later.
 - Use **Add drivers ▾** to add PC lists (.drvlist) or INF lists (.drvsel). Use **Selection ▾** to change how drivers are picked or narrow the selection. Use **Lists ▾** to save lists or replace the current ticks.
-- Click a card at the top (**All INFs**, **Selected INF**, **Target PCs**, **Unmatched**) to show that list in the middle. The **Summary** button hides or shows the cards. Open **Pack settings** to choose the format, compression, split and destination. **Estimate size** shows the unpacked size. Review each file in **Packs to make** before clicking **Create pack**.
+- Click a card at the top (**All INFs**, **Selected INF**, **Target PCs**, **Unmatched**) to show that list in the middle. The **Summary** button hides or shows the cards. Open **Pack settings** to choose the format, compression, split and destination. **Estimate size** shows the unpacked size. **Check for changed files** reports drivers changed after signing, which `/auto` will not install (it can be turned off). Review each file in **Packs to make** before clicking **Create pack**.
 - **Lists ▾ → Save as an INF list...**: asks for a name and saves to `bin\selections\<name>.drvsel` (asks before replacing one with the same name). It appears by name under **Lists ▾ → Open INF list (replaces the ticks) ▸**
   and **Add drivers ▾ → Add INF list ▸** (keeps the ticks); rename or delete it in **Open the save folder**.
 - Share with **Lists ▾ → Export to a file...** and add with **Add drivers ▾ → Add INF list file...**.
@@ -297,6 +297,7 @@ and extracts only the folders of the picked INFs (saves time and space with big 
 ```
 src\DriverService.cs   Core engine: Scan(), ListMatchingInfs(), InstallFrom(path,all), Extract(), HwidSet matcher (no UI)
 src\DriverPack.cs      INF summaries (device class, provider, OS, architecture) and making driver packs (partial of DriverService)
+src\CatalogCheck.cs    compares the driver files going in a pack with their catalog (.cat) to find those changed after signing
 src\Program.cs         CLI entry point (scan / list / install / index / selftest)
 src\MainForm.cs        WinForms GUI (calls DriverService on background threads)
 src\PackForm.cs        GUI Create driver pack window

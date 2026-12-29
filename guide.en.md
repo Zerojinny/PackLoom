@@ -41,7 +41,7 @@ The window has four parts.
 - **Device class on the left**: drivers grouped by class, as in Device Manager. Click a class to show only its INFs in the middle. The numbers are "selected/all".
 - **The list in the middle**: **All INFs** shows every INF in the source. **PC devices** shows the devices picked with PC lists (section 2). The INFs you tick go into the pack.
 - **The right panel**: details of the selected line (version, supported Windows, path in the pack).
-- Click a card at the top (**All INFs**, **Selected INF**, **Target PCs**, **Unmatched**) to show that list in the middle. The **Summary** button hides or shows the cards. Open **Pack settings** to choose the format, compression, split and destination. **Estimate size** shows the unpacked size. Review each file in **Packs to make** before clicking **Create pack**.
+- Click a card at the top (**All INFs**, **Selected INF**, **Target PCs**, **Unmatched**) to show that list in the middle. The **Summary** button hides or shows the cards. Open **Pack settings** to choose the format, compression, split and destination. **Estimate size** shows the unpacked size. With **Check for changed files** on, it reports drivers changed after signing, which `/auto` will not install. Review each file in **Packs to make** before clicking **Create pack**.
 
 > You can make a pack by ticking INFs by hand in All INFs. But SDIO has over 50,000 INFs, so they are usually picked automatically from a PC's device list, as in the next section.
 

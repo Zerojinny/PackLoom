@@ -133,7 +133,7 @@ namespace DrvInstaller
         }
 
         // "%token%" -> its value in [Strings] (then any localized [Strings.xxxx]); other values as is.
-        static string Resolve(Dictionary<string, string> strings, string value)
+        internal static string Resolve(Dictionary<string, string> strings, string value)
         {
             string v;
             if (value.Length < 3 || value[0] != '%' || value[value.Length - 1] != '%') return value;
@@ -142,7 +142,7 @@ namespace DrvInstaller
 
         // Token -> value; the first one wins, [Strings] before the localized ones (once per INF:
         // models sections can have thousands of entries).
-        static Dictionary<string, string> Strings(Dictionary<string, List<string>> sections)
+        internal static Dictionary<string, string> Strings(Dictionary<string, List<string>> sections)
         {
             var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var name in new[] { "Strings" }.Concat(sections.Keys.Where(k => k.StartsWith("Strings.", StringComparison.OrdinalIgnoreCase))))
@@ -1437,6 +1437,7 @@ namespace DrvInstaller
                 if (key.Equals("BaseWim", StringComparison.OrdinalIgnoreCase)) BaseWim = FromIni("BaseWim", value, dir);
                 if (key.Equals("ExtractFolder", StringComparison.OrdinalIgnoreCase)) ExtractFolder = FromIni("ExtractFolder", value, dir);
                 if (key.Equals("DeleteExtracted", StringComparison.OrdinalIgnoreCase)) DeleteExtracted = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
+                if (key.Equals("CheckFiles", StringComparison.OrdinalIgnoreCase)) CheckChanged = value != "0" && !value.Equals("false", StringComparison.OrdinalIgnoreCase);
                 if (key.Equals("Language", StringComparison.OrdinalIgnoreCase) && value.Length > 0) Language = value;
                 if (key.Equals("Theme", StringComparison.OrdinalIgnoreCase)) LightTheme = value.Equals("light", StringComparison.OrdinalIgnoreCase);
             }
@@ -1451,6 +1452,7 @@ namespace DrvInstaller
                                        "SdioFolder=" + ToIni("SdioFolder", SdioFolder, dir), "BaseWim=" + ToIni("BaseWim", BaseWim, dir),
                                        "ExtractFolder=" + ToIni("ExtractFolder", ExtractFolder, dir), "DeleteExtracted=" + (DeleteExtracted ? "1" : "0"),
                                        "AutoInstall=" + (AutoInstall ? "1" : "0"), "AutoInstallDelay=" + AutoInstallDelay, "RebootAfter=" + RebootAfter, "RebootSilent=" + (RebootSilent ? "1" : "0"),
+                                       "CheckFiles=" + (CheckChanged ? "1" : "0"),
                                        "Theme=" + (LightTheme ? "light" : "dark"), "Language=" + Language },
                                new UTF8Encoding(false));
         }

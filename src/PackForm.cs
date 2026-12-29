@@ -1624,12 +1624,13 @@ namespace DrvInstaller
             SetBusy(true, T("드라이버팩 만드는 중..."));
             var took = System.Diagnostics.Stopwatch.StartNew();
             var progress = new DriverService.PackProgress();
+            var changed = _checkFiles.Checked ? new System.Collections.Concurrent.ConcurrentBag<string>() : null;
             int[] counts;
             try
             {
                 using (new ProgressWindow(this, progress, Text, ShowLog))
                     counts = await DriverService.BuildPacks(src, jobs, info, pcs, mode, mode == 0 ? null : name, level,
-                                                        line => BeginInvoke((Action)(() => Log(line))), progress);
+                                                        line => BeginInvoke((Action)(() => Log(line))), progress, changed);
             }
             catch (Exception ex)
             {
@@ -1647,11 +1648,15 @@ namespace DrvInstaller
                 result += string.Format(T(" · 서명 없음 {0:N0}개"), unsigned.Count);
                 Log(string.Format(T("팩에 담은 INF 중 서명 없음 {0}개: {1}"), unsigned.Count, Names(unsigned)));
             }
+            // One INF can go in several packs of a set.
+            int altered = changed == null ? 0 : changed.Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            if (altered > 0) result += string.Format(T(" · 서명 뒤 바뀌어 /auto가 설치하지 않을 INF {0:N0}개"), altered);
+            bool warn = failed > 0 || altered > 0;
             string time = string.Format(T("걸린 시간 {0}"), took.Elapsed.ToString(@"h\:mm\:ss")), counted = result;
             result += "  ·  " + time;
-            Notice(result, failed > 0);
+            Notice(result, warn);
             // Asked for: making takes long enough to walk away, so its end gets a box (with the log a click away).
-            if (Dark.Message(this, counted + "\n" + time, Text, MessageBoxButtons.YesNo, failed > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information,
+            if (Dark.Message(this, counted + "\n" + time, Text, MessageBoxButtons.YesNo, warn ? MessageBoxIcon.Warning : MessageBoxIcon.Information,
                              MessageBoxDefaultButton.Button2, T("로그 보기"), T("닫기")) == DialogResult.Yes)
                 ShowLog();
             // A rebuilt set: its packs not written again (a source pack renamed in the new release, a class gone) are stale.
@@ -1661,7 +1666,7 @@ namespace DrvInstaller
                 DeleteStale(this, made.Set.Select(p => p.File).Where(f => !jobs.ContainsKey(f) && File.Exists(f)).ToList(), Log);
             CloseMade();   // what it was compared with is made
             _summary.Text = result;
-            _dot.Failed = false;
+            _dot.Failed = warn;
         }
 
         // Output file -> INF paths; mode as the split choices (one file, by class, by source pack).

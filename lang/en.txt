@@ -1515,6 +1515,22 @@
 >INFs selected though not signed for the PC's Windows: {0} ({1})
 <팩에 담은 INF 중 서명 없음 {0}개: {1}
 >INFs in the pack without a signature: {0} ({1})
+<바뀐 파일 검사
+>Check for changed files
+<팩을 만들 때 파일이 서명한 뒤 바뀐 드라이버를 찾아 알려 줍니다. drvsetup /auto는 이런 드라이버를 설치하지 않습니다.
+>When making a pack, finds drivers whose files were changed after signing. drvsetup /auto does not install such drivers.
+< · 서명 뒤 바뀌어 /auto가 설치하지 않을 INF {0:N0}개
+> · INFs changed after signing, which /auto won't install: {0:N0}
+<일부 아키텍처만 서명 뒤 바뀜: 
+>Changed after signing for some architectures only: 
+<서명 뒤 바뀐 드라이버: 
+>Changed after signing: 
+<Windows 8 이상이 필요합니다
+>needs Windows 8 or later
+<SDIO가 설치 파일을 바꾼 NVIDIA INF {0}개: /auto는 그대로 설치합니다.
+>NVIDIA INFs whose setup files SDIO replaced: {0}. /auto installs them all the same.
+<바뀐 파일을 검사하지 못한 INF {0}개: {1}
+>INFs not checked for changed files: {0} ({1})
 <서명
 >Signature
 <서명 있음

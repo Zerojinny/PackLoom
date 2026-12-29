@@ -209,7 +209,12 @@ While it works, a small progress window at the bottom right shows the packs made
 - **Drivers without a signature**: in the **All INFs** view, an INF with no signature file (catalog, `.cat`), or whose signature file names no Windows version, has **No signature** beside its name. Windows may refuse to install it.
   In the **PC devices** view, **Not signed for it** means the INF picked is not signed for that PC's Windows. Such an INF is picked when nothing better fits.
   The count is on the status line and in the result of making a pack, and the file names are in the log. They are only marked, not left out of the pack: uncheck them to leave them out. To see only such INFs, check **No signature** under **Signature** in **+ Filter**.
-  Only the Windows versions written in the signature file are read. Whether the signature is genuine, whether it is Microsoft's, and whether files were changed after signing are not checked.
+  Only the Windows versions written in the signature file are read. Whether the signature is genuine and whether it is Microsoft's are not checked.
+- **Check for changed files**: when making a pack, driver files are compared with their signature file (`.cat`), and drivers changed after signing are reported. `/auto` does not install such drivers (chapter 5), so you know before handing the pack out.
+  Turn it on or off with **Check for changed files** under **Pack settings** (on at first; the choice is saved). The count is in the result of making a pack, and the INFs with their changed files are in the log. They are only reported, not left out of the pack.
+  - For a pack picked with PC lists, only the architectures of those PCs (x86, amd64, arm64) count. Without PC lists, an INF changed for only some of its architectures is just logged.
+  - NVIDIA drivers whose setup files SDIO replaced are installed by `/auto`, so they are not counted, only logged.
+  - Packs skipped as unchanged and merged packs or folders are not checked. Needs Windows 8 or later.
 
 ### Continuing from a made pack: updating it or adding drivers
 
@@ -340,6 +345,7 @@ driverpack_creator.exe uses only its own `driverpack_creator.ini` (same keys). S
 | `SdioFolder`, `BaseWim` | folder, file | The SDIO folder and WIM file of the SDIO base window (driverpack_creator.exe) |
 | `LastListFolder` | folder | The folder the device list window opens in |
 | `MyPackFolder` | folder | The folder where opening and saving made packs starts |
+| `CheckFiles` | 0 / 1 (default 1) | Check for files changed after signing when making a pack (driverpack_creator.exe, chapter 6) |
 
 - Paths may be **relative**. They are resolved from the folder holding the ini, so they point to the same place when run from Task Scheduler or remote deployment.
   Relative paths stay relative when the GUI saves the ini again (so it works even when the drive letter changes, as with USB).
@@ -448,6 +454,7 @@ If the build prints `Toolset: v141_xp ...`, it is for XP. If it prints `WARNING:
 - When Windows shows its red "can't verify the publisher" window, `/auto` answers by looking at the driver's files. It installs the NVIDIA drivers whose setup files SDIO replaced, and refuses other drivers changed after signing. v0.9.9 clicked **Install** for changed drivers too (chapter 5).
 - With those NVIDIA drivers, the NVIDIA Control Panel and the Display Container service, which used to be left out, are now installed too (chapter 5).
 - When something unexpected goes wrong in the driver pack or install window, the status line says so with a red dot and the details go to the log, instead of a .NET error box (chapter 10).
+- Making a pack now reports drivers whose files were changed after signing, which `/auto` will not install. Turn it off with **Check for changed files** under **Pack settings** (chapter 6).
 
 ### 2026-12-27
 

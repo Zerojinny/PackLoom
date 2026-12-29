@@ -3,7 +3,7 @@ title: "드라이버팩 창 메뉴는 하는 일에 따라 소스, 팩, 드라�
 author: Zerojinny
 date: 2026-12-27
 branch: master
-cost: { minutes: 111, tokens: 1295366 }
+cost: { minutes: 140, tokens: 1642191 }
 id: l-8fab50e8
 scope: repo
 status: active
@@ -35,6 +35,7 @@ drvsetup `/auto`는 15분 초과가 두 번이면 남은 드라이버를 두고 
 드라이버를 설치한 뒤 팩에 풀린 NvContainerSetup과 NvCplSetupInt 폴더의 setup.exe를 실행한다. Windows는 INF에 적힌 파일만 드라이버 저장소로 복사해, SDIO의 실행 파일이 찾는 폴더가 저장소에는 없다. GT 630에서 같은 명령을 손으로 돌려 서비스와 제어판이 깔리는 것을 확인했다.
 v0.9.9가 서명한 뒤 바뀐 드라이버에도 "설치"를 누르는 문제가 있어, 다른 수정을 더 모으지 않고 바로 릴리스했다. v0.9.9는 지우지 않고 노트에 "알려진 문제"를 적었다.
 사용자 요청: 드라이버팩 창과 설치 창에서 처리되지 않은 오류가 나면 상태 줄에 빨간 점과 함께 알리고 전체 내용은 로그에 남긴다. 작은 창에서 난 오류는 그 아래 창에 표시한다. /auto는 로그 파일에 남기고 바로 끝낸다.
+사용자 요청: 검사는 설정으로 켜고 끈다. 시간이 거의 늘지 않아(55.1초→55.9초) 기본은 켬이다. 알리기만 하고 팩에서 빼지 않는다. INF가 CopyFiles로 복사하는 파일만 아키텍처별로 보고, PC 목록이 있으면 그 PC들의 아키텍처만 센다.
 
 ## Tried and ruled out
 열린 메뉴의 단추를 다시 누를 때 마우스 위치로 닫힘을 판단하기: 다시 열렸다. 같은 클릭의 MouseDown으로 판단한다.
@@ -50,6 +51,7 @@ In the code: DriverService.MaxTimeouts, InstallSelected, InstallInfs. 시험: �
 - 드라이버만 설치하고 끝내기: 설치는 성공으로 나오지만 제어판과 서비스가 빠진다.
 - 오류 뒤에 꺼진 단추를 다시 켜기: 뒤에서 설치가 계속될 수 있어 두 번 설치될 위험이 있다. 대신 다시 시작하라고 안내한다.
 - WIM 팩을 마운트해 설치하기: 다시 제안받았지만 12월 9일 결정대로 하지 않는다(느리고, 비정상 종료 때 마운트가 남음).
+SourceDisksFiles에 적힌 파일을 모두 검사하기: 복사하지 않는 파일과 다른 아키텍처의 파일까지 걸려 칩셋 팩에서 90개가 나왔다(지금 방식은 33개).
 
 ## Watch out
 메뉴를 바꾸면 문서 6개와 가이드 그림이 어긋난다. 메뉴 이름만 대조하면 화면 설명(열, 단추, 순서)의 옛 내용을 놓친다.
@@ -96,3 +98,7 @@ In the code: SdioLauncher.IsNvidias, RunNvidiaSetups, SignaturePrompt.Note.
 - 새 문구는 ko.txt에도 넣는다. 번역 검사는 기본으로 en.txt만 보므로 서명 문구 9개가 빠진 채 릴리스됐다.
 
 In the code: src/MainForm.cs GuiProgram.Unexpected, MainForm/PackForm.ShowError; `tools\lang-check.ps1 lang\ko.txt`
+- SDIO에는 정말 바뀐 드라이버가 팩마다 1~4%쯤 있다. WinVerifyTrust와 약 1,840개 파일을 대조해 모두 같았다. 실제 설치로 거부되는지는 시험하지 않았다.
+- Windows 자동 디스크 정리는 %TEMP%에서 수정 날짜가 오래된 파일을 지운다. 풀어 둔 드라이버는 원래 날짜가 오래되어 시험 중에 사라졌다.
+
+In the code: src/CatalogCheck.cs, DriverPack.cs CheckFiles, ini `CheckFiles`
