@@ -174,7 +174,7 @@ drvcollect D:\drvlists
 
 **② 드라이버 고르기**: driverpack_creator.exe를 엽니다(첫 창이 드라이버팩 만들기입니다).
 
-1. **소스 ▾**에서 큰 소스(예: SDIO `drivers` 폴더)를 고릅니다.
+1. **소스 ▾**에서 큰 소스(예: SDIO `drivers` 폴더)를 고릅니다. SDIO가 없으면 **소스 ▾ → SDIO 드라이버팩 받기 (웹)**로 SDIO 개발자의 다운로드 페이지를 엽니다.
    고르면 소스를 모두 읽고 그 목록을 저장해 둡니다. 창을 열 때는 팩을 읽지 않으며,
    다음에 실행할 때 소스가 같으면(팩·INF·카탈로그 파일의 이름과 크기가 그대로면) 저장한 목록을 바로 엽니다.
    소스가 바뀌었으면 아무것도 읽지 않고 가운데에 **지난번 소스 다시 읽기** 단추를 보입니다. 열린 소스를 다시 읽으려면 **소스 ▾ → 다시 읽기**를 누릅니다.
@@ -369,6 +369,11 @@ drvsetup.exe, driverpack_creator.exe의 모든 창, drvsetupxp.exe는 한국어�
 drvsetup.exe는 **설정 › 정보 및 라이선스...**, driverpack_creator.exe는 **도구 ▾ › 정보 및 라이선스...**, drvsetupxp.exe는 아래 **정보** 단추로 엽니다.
 drvcollect.exe는 도움말(`drvcollect /?`)에 저작권과 라이선스가 한 줄로 나옵니다.
 
+### 업데이트 확인
+
+driverpack_creator.exe의 **도구 ▾ › 업데이트 확인**을 누르면 GitHub에서 최신 버전을 확인해 상태 줄에 알려 줍니다. 새 버전이 있으면 브라우저로 다운로드 페이지를 엽니다.
+누를 때만 확인하고, 파일을 직접 내려받거나 바꾸지는 않습니다.
+
 ## 10. 문제 해결
 
 - **.7z/.wim 팩을 읽지 못함 ("needs 7-Zip")**: 내장 7-Zip을 임시 폴더(%TEMP%)에 풀지 못한 경우입니다. 임시 폴더에 쓸 수 있는지 확인하거나, 7-Zip을 설치하세요.
@@ -441,6 +446,11 @@ vs_BuildTools.exe --add Microsoft.VisualStudio.Component.VC.v141.x86.x64 --add M
 빌드할 때 `Toolset: v141_xp ...`가 나오면 XP용입니다. `WARNING: XP toolset not installed`가 나오면 Windows 7 이상에서만 도는 exe입니다.
 
 ## 12. 바뀐 내용
+
+### 2026-12-30 (v0.9.11 뒤)
+
+- driverpack_creator.exe에 **도구 ▾ › 업데이트 확인**을 더했습니다(9장).
+- **소스 ▾ → SDIO 드라이버팩 받기 (웹)**로 SDIO 다운로드 페이지를 엽니다(6장).
 
 ### 2026-12-30
 

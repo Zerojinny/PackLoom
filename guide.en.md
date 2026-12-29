@@ -23,7 +23,7 @@ This page walks through it step by step, with screenshots.
 
 - **PackLoom**: download the zip from [Releases](https://github.com/Zerojinny/PackLoom/releases) and unpack it.
   Keep `driverpack_creator.exe` and `driverpack_creator.exe.config` in the same folder (without the .config, reading a big source is about 2 times slower).
-- **SDIO**: download it from the [SDIO site](https://www.snappy-driver-installer.org/), run it, and download the driver packs.
+- **SDIO**: download it from the [SDIO site](https://www.snappy-driver-installer.org/), run it, and download the driver packs. **Source ▾ → Get SDIO driver packs (web)** in the driver pack window opens a download page too.
   Packs such as `DP_LAN_Intel_26111.7z` then appear in the `drivers` folder inside the SDIO folder. This page calls it `C:\SDIO\drivers`.
 - You don't need to install 7-Zip. It is built into PackLoom.
 

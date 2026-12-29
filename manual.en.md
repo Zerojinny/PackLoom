@@ -174,7 +174,7 @@ The result is `<computer name>.drvlist`, overwritten on each run. No administrat
 
 **② Pick drivers**: open driverpack_creator.exe (its first window is Create driver pack).
 
-1. In **Source ▾**, choose the big source (e.g. SDIO's `drivers` folder).
+1. In **Source ▾**, choose the big source (e.g. SDIO's `drivers` folder). Without SDIO, open its developer's download page with **Source ▾ → Get SDIO driver packs (web)**.
    This reads the whole source and saves that list. Opening the window does not read the packs:
    at the next start, if the source is the same (the names and sizes of the packs, INFs and catalog files are unchanged), the saved list opens right away.
    If the source changed, nothing is read and the middle shows a **Read last source again** button. To read an open source again, click **Source ▾ → Read again**.
@@ -369,6 +369,11 @@ A window showing the copyright, the full license text (GNU GPL 3 or later), the 
 Open it in drvsetup.exe with **Settings › About and licenses...**, in driverpack_creator.exe with **Tools ▾ › About and licenses...**, and in drvsetupxp.exe with the **About** button at the bottom.
 drvcollect.exe shows the copyright and license in one line in its help (`drvcollect /?`).
 
+### Check for updates
+
+**Tools ▾ › Check for updates** in driverpack_creator.exe checks GitHub for the latest version and shows the answer in the status line. If there is a newer one, its download page opens in the browser.
+It checks only when you click it, and does not download or replace any file itself.
+
 ## 10. Troubleshooting
 
 - **.7z/.wim packs cannot be read ("needs 7-Zip")**: the built-in 7-Zip could not be extracted to the temp folder (%TEMP%). Check that the temp folder is writable, or install 7-Zip.
@@ -441,6 +446,11 @@ vs_BuildTools.exe --add Microsoft.VisualStudio.Component.VC.v141.x86.x64 --add M
 If the build prints `Toolset: v141_xp ...`, it is for XP. If it prints `WARNING: XP toolset not installed`, the exe runs only on Windows 7 and later.
 
 ## 12. What's new
+
+### 2026-12-30 (after v0.9.11)
+
+- driverpack_creator.exe now has **Tools ▾ › Check for updates** (chapter 9).
+- **Source ▾ → Get SDIO driver packs (web)** opens SDIO's download page (chapter 6).
 
 ### 2026-12-30
 

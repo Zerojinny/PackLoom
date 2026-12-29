@@ -26,7 +26,7 @@ build.cmd
 (Git Bash의 `cmd //c build.cmd`는 동작하지 않는다.)
 
 ## GUI (`driverpack_creator.exe`)
-- **소스 ▾**에서 폴더나 팩을 읽는다. **팩 ▾**에서 만든 팩을 열거나 팩과 폴더를 합친다. **도구 ▾**에는 SDIO base와 색인 기능이 있다. **설치 창** 단추나 `/install`로 설치 창을 연다.
+- **소스 ▾**에서 폴더나 팩을 읽는다. **팩 ▾**에서 만든 팩을 열거나 팩과 폴더를 합친다. **도구 ▾**에는 SDIO base, 색인, 업데이트 확인이 있다. **소스 ▾ → SDIO 드라이버팩 받기 (웹)**는 SDIO 다운로드 페이지를 연다. **설치 창** 단추나 `/install`로 설치 창을 연다.
 - 설정은 exe 옆 `driverpack_creator.ini`에 따로 둔다(키는 drvinst.ini와 같음; drvinst.exe·drvsetup.exe와 공유하지 않음). 아래에서 drvinst.ini라고 한 곳은 이 GUI에서는 driverpack_creator.ini, drvsetup.exe에서는 drvsetup.ini(없고 drvinst.ini가 있으면 그것)다.
 - **설치 전용 `drvsetup.exe`** 는 관리 모드로 시작한다. 상태 카드와 검색으로 장치를 좁히고 현재 버전과 설치할 버전을 비교한다. **간편 모드**로 전환하면 선택한 장치 수와 설치 단추가 크게 보인다. 두 화면은 같은 체크 목록을 쓴다.
   설치만 할 PC에 이것만 가져가면 된다(7-Zip 내장이라 따로 설치할 것 없음, 설정은 옆의 drvsetup.ini, 없으면 drvinst.ini). 실행 인수로 소스를 줘도 된다.

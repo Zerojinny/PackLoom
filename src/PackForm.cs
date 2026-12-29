@@ -47,6 +47,7 @@ namespace DrvInstaller
         readonly WbButton _infBtn = new WbButton { Text = T("목록 관리"), Arrow = true };   // the ticks as lists (.drvsel)
         readonly WbButton _madeBtn = new WbButton(), _installBtn = new WbButton(), _toolsBtn = new WbButton { Text = T("도구"), Arrow = true };
         readonly ContextMenuStrip _toolsMenu = new ContextMenuStrip();
+        readonly ToolStripMenuItem _update;
 
         // driverpack_creator.exe's install window: the open one, or a new one on this window's source.
         internal void OpenInstall()
@@ -172,6 +173,8 @@ namespace DrvInstaller
             var reread = Dark.AddMenu(_sourceMenu, T("다시 읽기"), () => LoadList(true));
             reread.ToolTipText = T("소스의 드라이버를 모두 읽고, 그 목록을 저장해 다음 실행 때 바로 엽니다.");
             _sourceMenu.Opening += delegate { reread.Enabled = Src().Length > 0; };
+            _sourceMenu.Items.Add(new ToolStripSeparator());
+            Dark.AddMenu(_sourceMenu, T("SDIO 드라이버팩 받기 (웹)"), () => OpenWeb(DriverService.SdioUrl)).ToolTipText = T("SDIO 개발자의 페이지를 브라우저로 엽니다. SDIO와 드라이버팩(토렌트)을 받을 수 있습니다.");
             Dark.MenuButton(_sourceBtn, _sourceMenu);
             // PC로 고르기 ▾ holds everything about PCs and their lists (.drvlist), INF 목록 ▾ the ticks as lists (.drvsel).
             // Each group sits under a muted heading.
@@ -254,6 +257,8 @@ namespace DrvInstaller
                 language.DropDownOpening += delegate { item.Checked = code.Equals(DriverService.Language, StringComparison.OrdinalIgnoreCase); };
             }
             _toolsMenu.Items.Add(language);
+            _update = Dark.AddMenu(_toolsMenu, T("업데이트 확인"), CheckUpdate);
+            _update.ToolTipText = T("GitHub에서 PackLoom의 최신 버전을 확인합니다. 새 버전이 있으면 다운로드 페이지를 엽니다.");
             Dark.AddMenu(_toolsMenu, T("정보 및 라이선스..."), () => Dark.About(this));
             Dark.MenuButton(_toolsBtn, _toolsMenu);
             var appTitle = new Label { Text = "PackLoom", AutoSize = true, Font = Wb.Ui(this, 15, FontStyle.Bold) };
@@ -2185,6 +2190,33 @@ namespace DrvInstaller
             _showDevices.Enabled = !busy && (_picks.Count > 0 || _made != null);
             UseWaitCursor = busy;
             if (busy) _status.Text = status; else UpdateStatus();
+        }
+
+        bool OpenWeb(string url)
+        {
+            try { using (Process.Start(url)) { } return true; }
+            catch (Exception ex) { Notice(string.Format(T("브라우저를 열지 못했습니다: {0} ({1})"), url, ex.Message)); return false; }
+        }
+
+        // Only when asked: the program goes online nowhere else.
+        async void CheckUpdate()
+        {
+            _update.Enabled = false;
+            Notice(T("업데이트 확인 중..."), false);
+            try
+            {
+                var latest = await Task.Run(() => DriverService.LatestRelease());
+                if (IsDisposed) return;
+                var mine = typeof(PackForm).Assembly.GetName().Version;
+                string now = mine.ToString(3);
+                if (latest <= new Version(now)) Notice(string.Format(T("최신 버전입니다 (v{0})."), now), false);
+                else if (OpenWeb(DriverService.ReleasesUrl)) Notice(string.Format(T("새 버전 v{0}이 있어 다운로드 페이지를 열었습니다 (지금 v{1})."), latest, now), false);
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed) Notice(T("업데이트를 확인하지 못했습니다: ") + ex.Message);
+            }
+            finally { if (!IsDisposed) _update.Enabled = true; }
         }
 
         // Something to do first (a red dot) or to know: in the status line until the next change, not in a box.

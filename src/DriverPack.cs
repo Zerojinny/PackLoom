@@ -688,6 +688,29 @@ namespace DrvInstaller
             return true;
         }
 
+        public const string SdioUrl = "https://www.glenn.delahoy.com/snappy-driver-installer-origin/";
+        public const string ReleasesUrl = "https://github.com/Zerojinny/PackLoom/releases/latest";
+
+        // PackLoom's newest release: GitHub answers ReleasesUrl with a redirect to .../releases/tag/v0.9.11.
+        public static Version LatestRelease()
+        {
+            // .NET 4's own default is TLS 1.0, which GitHub refuses.
+            System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072;   // Tls12
+            var ask = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(ReleasesUrl);
+            ask.Method = "HEAD";
+            ask.AllowAutoRedirect = false;
+            ask.UserAgent = "PackLoom";
+            ask.Timeout = 15000;
+            using (var answer = ask.GetResponse()) return ReleaseVersion(answer.Headers["Location"]);
+        }
+
+        static Version ReleaseVersion(string url)
+        {
+            var m = Regex.Match(url ?? "", @"/releases/tag/v(\d+\.\d+\.\d+)$");
+            if (!m.Success) throw new InvalidDataException(Lang.T("GitHub의 답에서 버전을 찾지 못했습니다."));
+            return new Version(m.Groups[1].Value);
+        }
+
         // Setting "CheckFiles" in the ini: the pack window has BuildPacks look for drivers changed after signing.
         public static bool CheckChanged = true;
 
@@ -1260,6 +1283,8 @@ namespace DrvInstaller
         // Summaries (class/provider/OS/arch) and pack building, from a zip and from a folder of packs.
         static string TestDriverPack(string root, string zip, string packs)
         {
+            if (ReleaseVersion("https://github.com/Zerojinny/PackLoom/releases/tag/v0.10.0") <= new Version("0.9.11")) return "release version";
+            try { ReleaseVersion("https://github.com/login"); return "release version of another page"; } catch (InvalidDataException) { }
             string swapFail = TestSwapIn(root);
             if (swapFail != null) return swapFail;
             string checkFail = TestCheckFiles(root);

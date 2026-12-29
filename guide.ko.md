@@ -23,7 +23,7 @@ PackLoom의 `driverpack_creator.exe`로 그중 **내 PC나 우리 PC들에 필�
 
 - **PackLoom**: [릴리스](https://github.com/Zerojinny/PackLoom/releases)에서 zip을 받아 풉니다.
   `driverpack_creator.exe`와 `driverpack_creator.exe.config`를 같은 폴더에 둡니다(.config가 없으면 큰 소스를 읽는 속도가 약 2배 느려집니다).
-- **SDIO**: [SDIO 사이트](https://www.snappy-driver-installer.org/)에서 받아 실행하고 드라이버팩을 내려받습니다.
+- **SDIO**: [SDIO 사이트](https://www.snappy-driver-installer.org/)에서 받아 실행하고 드라이버팩을 내려받습니다. 드라이버팩 창의 **소스 ▾ → SDIO 드라이버팩 받기 (웹)**로도 다운로드 페이지를 엽니다.
   그러면 SDIO 폴더 안의 `drivers` 폴더에 `DP_LAN_Intel_26111.7z` 같은 팩이 생깁니다. 이 문서에서는 `C:\SDIO\drivers`라고 하겠습니다.
 - 7-Zip은 설치하지 않아도 됩니다. PackLoom 안에 들어 있습니다.
 

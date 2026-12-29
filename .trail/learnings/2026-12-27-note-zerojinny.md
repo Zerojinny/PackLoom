@@ -3,7 +3,7 @@ title: "드라이버팩 창 메뉴는 하는 일에 따라 소스, 팩, 드라�
 author: Zerojinny
 date: 2026-12-27
 branch: master
-cost: { minutes: 152, tokens: 1858651 }
+cost: { minutes: 156, tokens: 1922513 }
 id: l-8fab50e8
 scope: repo
 status: active
@@ -38,6 +38,8 @@ v0.9.9가 서명한 뒤 바뀐 드라이버에도 "설치"를 누르는 문제�
 사용자 요청: 검사는 설정으로 켜고 끈다. 시간이 거의 늘지 않아(55.1초→55.9초) 기본은 켬이다. 알리기만 하고 팩에서 빼지 않는다. INF가 CopyFiles로 복사하는 파일만 아키텍처별로 보고, PC 목록이 있으면 그 PC들의 아키텍처만 센다.
 Windows 자동 디스크 정리는 %TEMP%에서 날짜가 오래된 파일을 지우고, 풀어 둔 드라이버는 원래 날짜가 오래되었다. 정리 대상 목록에 없는 %LOCALAPPDATA%에 작업 폴더를 둔다. 같은 드라이브라 속도와 필요한 공간이 그대로다. 팩 만들기와 합치기는 파일 수도 세어, 모자라면 실패로 알린다.
 v0.9.10 뒤에 바뀐 네 항목이 설명서의 2026-12-28 아래에 섞여 있어, 릴리스할 때 2026-12-30으로 나눴다. 이미 릴리스한 날짜 아래에 더하면 어느 버전부터 바뀐 것인지 알 수 없다.
+- 업데이트는 메뉴를 누를 때만 확인한다. 오프라인과 무인 배포에 쓰는 도구라 시작할 때 저절로 인터넷에 접속하지 않게 한다. 결과는 상태 줄에 보이고, 새 버전이면 브라우저로 릴리스 페이지를 연다.
+- SDIO 드라이버팩 링크는 개발자 페이지로 연다. SDIO 본체와 드라이버팩 토렌트가 한곳에 있다. 토렌트 파일 주소는 바뀔 수 있어 직접 걸지 않는다.
 
 ## Tried and ruled out
 열린 메뉴의 단추를 다시 누를 때 마우스 위치로 닫힘을 판단하기: 다시 열렸다. 같은 클릭의 MouseDown으로 판단한다.
@@ -56,6 +58,7 @@ In the code: DriverService.MaxTimeouts, InstallSelected, InstallInfs. 시험: �
 SourceDisksFiles에 적힌 파일을 모두 검사하기: 복사하지 않는 파일과 다른 아키텍처의 파일까지 걸려 칩셋 팩에서 90개가 나왔다(지금 방식은 33개).
 - 풀어 둔 파일의 날짜를 지금으로 바꾸기: 팩에 담기는 드라이버 날짜까지 바뀐다.
 - 저장할 팩 옆에 풀기: USB나 네트워크 드라이브면 크게 느려진다.
+- GitHub API로 확인: JSON 해석이 필요하고 시간당 횟수 제한이 있다. releases/latest가 넘겨주는 주소의 태그만 읽는다.
 
 ## Watch out
 메뉴를 바꾸면 문서 6개와 가이드 그림이 어긋난다. 메뉴 이름만 대조하면 화면 설명(열, 단추, 순서)의 옛 내용을 놓친다.
@@ -115,3 +118,7 @@ In the code: TempRoot, DeleteStaleTempDirs (src/DriverService.cs, native/src/eng
 - 바뀐 파일 검사가 알린 드라이버를 Windows가 실제 설치에서 거부하는지. 검증 함수의 결과와만 비교했다.
 
 In the code: manual.ko.md와 manual.en.md 12장, src/Version.cs, native/src/version.h.
+- .NET 4로 빌드한 exe는 TLS 1.2를 직접 켜야 GitHub에 접속된다.
+- 태그는 v1.2.3 꼴이어야 한다. 초안이나 시험판은 최신으로 잡히지 않는다.
+
+In the code: LatestRelease, SdioUrl (src/DriverPack.cs), CheckUpdate (src/PackForm.cs).

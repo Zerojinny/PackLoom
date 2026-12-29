@@ -26,7 +26,7 @@ The version number lives in two places, `src\Version.cs` (the C# programs) and `
 (`cmd //c build.cmd` in Git Bash does not work.)
 
 ## GUI (`driverpack_creator.exe`)
-- Use **Source ▾** to load a folder or pack. **Pack ▾** opens existing packs and merges packs or folders. **Tools ▾** includes SDIO base and indexing. The **Install** button or `/install` opens the install window.
+- Use **Source ▾** to load a folder or pack. **Pack ▾** opens existing packs and merges packs or folders. **Tools ▾** includes SDIO base, indexing and the update check. **Source ▾ → Get SDIO driver packs (web)** opens SDIO's download page. The **Install** button or `/install` opens the install window.
 - Settings are kept separately in `driverpack_creator.ini` next to the exe (same keys as drvinst.ini; not shared with drvinst.exe or drvsetup.exe). Where this document says drvinst.ini, read driverpack_creator.ini for this GUI and drvsetup.ini for drvsetup.exe (or drvinst.ini if there is no drvsetup.ini but there is a drvinst.ini).
 - **Install-only `drvsetup.exe`** starts in **Manage mode**. Filter with the status cards or search, then compare current and selected versions. **Simple mode** emphasizes the selection count and the install button. Both views share the same selection.
   Take only this to a PC you just want to install on (7-Zip is built in, so there is nothing else to install; settings are in drvsetup.ini next to it, or drvinst.ini if there is none). The source can also be given as an argument.
