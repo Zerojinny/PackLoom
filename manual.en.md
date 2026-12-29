@@ -203,7 +203,7 @@ While it works, a small progress window at the bottom right shows the packs made
   They are merged by driver folder (a folder with an INF): folders with the same content go in once, and when the path is the same but the content differs, both are kept as `<folder>~2`.
   **Pack ▾ → Merge driver folders...** makes one pack the same way from several driver folders (select with Ctrl or Shift+click).
   On the command line packs and folders can be mixed. Pack files (.7z/.zip/.wim) inside a folder are not added, so choose packs as packs.
-  All packs are extracted and compressed again, so big packs take a lot of time and temporary space (`%TEMP%`).
+  All packs are extracted and compressed again, so big packs take a lot of time and temporary space (on the drive of `%LOCALAPPDATA%`).
 - **Picking by filter**: even without device lists, you can filter by OS, architecture, device class, provider and signature in the **All INFs** view and check drivers.
   **Ctrl+Shift+click** checks a range at once.
 - **Drivers without a signature**: in the **All INFs** view, an INF with no signature file (catalog, `.cat`), or whose signature file names no Windows version, has **No signature** beside its name. Windows may refuse to install it.
@@ -317,7 +317,7 @@ and use that WIM as the source. Drivers come out almost instantly.
 - **Also remove packs that the SDIO folder no longer has**: removes packs that SDIO renamed or dropped from the WIM. Unchecked, they stay.
 - **Stop**, or closing the window, finishes the pack being extracted and stops; the next run continues.
 - **Tidy WIM**: old files of changed packs stay inside the WIM, which grows little by little. Click it now and then to shrink it. It needs as much free space as the WIM.
-- No administrator rights or mounting are needed. For all of SDIO the WIM is about 140 GB, and while making it the temp folder (`%TEMP%`) needs about 40 GB free. If that is short, it extracts on the drive holding the WIM.
+- No administrator rights or mounting are needed. For all of SDIO the WIM is about 140 GB, and while making it the drive of the temp folder (usually C:) needs about 40 GB free. If that is short, it extracts on the drive holding the WIM.
 - **Do not delete the original SDIO folder.** SDIO cannot read the WIM, and its updates also come as 7z packs.
 - The indexes go in the `indexes` folder inside the WIM. Moving or copying just the WIM file still opens the list right away.
   A WIM without indexes (made by another tool), or one with indexes next to it as in older versions, gets them inside the WIM by clicking **Update** once in this window, and the indexes next to it are deleted.
@@ -382,7 +382,7 @@ drvcollect.exe shows the copyright and license in one line in its help (`drvcoll
 - **The Install button is off**: you are not administrator. Click **Restart as administrator**.
 - **The Extract to folder keeps growing**: by default extracted drivers are kept. Check **Delete after install** or set `DeleteExtracted=1`.
 - **You want to stop a scheduled restart**: `shutdown /a` in a command window.
-- **`drvinst_*` folders are left in the temp folder (%TEMP%)**: they are deleted automatically the next time packs are read. Folders of running programs are not touched.
+- **`drvinst_*` folders are left in `%LOCALAPPDATA%` or `%TEMP%`**: they are deleted automatically the next time packs are read. Folders of running programs are not touched.
   `drvinst_inf_*`, `drvinst_pack_*` and the like left by older versions are deleted once they are a day old.
 - **drvsetup.exe's automatic install closes right away with "no driver to install"**: it closes when there is nothing to install, so you cannot see why.
   Copy `drvsetupxp.exe` to the same folder and run `drvsetupxp list .\drivers > list.txt 2>&1` (installs nothing).
@@ -455,6 +455,8 @@ If the build prints `Toolset: v141_xp ...`, it is for XP. If it prints `WARNING:
 - With those NVIDIA drivers, the NVIDIA Control Panel and the Display Container service, which used to be left out, are now installed too (chapter 5).
 - When something unexpected goes wrong in the driver pack or install window, the status line says so with a red dot and the details go to the log, instead of a .NET error box (chapter 10).
 - Making a pack now reports drivers whose files were changed after signing, which `/auto` will not install. Turn it off with **Check for changed files** under **Pack settings** (chapter 6).
+- The folder for temporary files moved from `%TEMP%` to `%LOCALAPPDATA%\drvinst_run_*`. Windows' automatic disk cleanup deletes files with old dates from `%TEMP%`, so driver files could go missing while a pack was being made. On a PC whose `%TEMP%` was moved elsewhere, that folder is still used.
+- If unpacked files are deleted while a pack is being made or merged, it is now reported as failed instead of leaving a pack with files missing.
 
 ### 2026-12-27
 

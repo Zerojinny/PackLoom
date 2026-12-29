@@ -605,6 +605,7 @@ namespace DrvInstaller
             bool folder = Directory.Exists(source);
             string stage = NewTempDir("drvinst_pack_");
             var gate = new object();
+            int put = 0;   // files put in stage
             Action<string> say = line => { lock (gate) log(line); };
             try
             {
@@ -621,7 +622,12 @@ namespace DrvInstaller
                         if (folder && g.Key.Length == 0)
                         {
                             int left;
-                            lock (gate) left = CopyDirs(Path.GetFullPath(source).TrimEnd('\\'), dirs, stage);
+                            lock (gate)
+                            {
+                                int before = CountFiles(stage);
+                                left = CopyDirs(Path.GetFullPath(source).TrimEnd('\\'), dirs, stage);
+                                put += CountFiles(stage) - before;
+                            }
                             if (left > 0) say(string.Format(Lang.T("소스 맨 위에 INF와 함께 있는 팩 파일 {0}개는 넣지 않았습니다. 드라이버에 필요하면 INF와 함께 하위 폴더로 옮기세요."), left));
                             say(string.Format(Lang.T("폴더의 INF {0}개"), g.Count()));
                             if (changed != null) CheckFiles(stage, g, pcs, changed, say);
@@ -632,8 +638,13 @@ namespace DrvInstaller
                         try
                         {
                             string root = ExtractDirs(archive, dirs, x);
+                            int files = CountFiles(root);
                             if (changed != null) CheckFiles(root, g, pcs, changed, say);
-                            lock (gate) MoveInto(root, folder ? Path.Combine(stage, Path.ChangeExtension(g.Key, null).Replace('/', '\\')) : stage);
+                            lock (gate)
+                            {
+                                MoveInto(root, folder ? Path.Combine(stage, Path.ChangeExtension(g.Key, null).Replace('/', '\\')) : stage);
+                                put += files;
+                            }
                         }
                         finally
                         {
@@ -653,8 +664,14 @@ namespace DrvInstaller
                 try
                 {
                     string record = recordNow();
-                    if (packExt == ".wim") WriteManifestFiles(stage, record, pcs);   // a WIM gets it with the drivers: no second write
+                    CheckStage(stage, put);
+                    if (packExt == ".wim")
+                    {
+                        WriteManifestFiles(stage, record, pcs);   // a WIM gets it with the drivers: no second write
+                        put = CountFiles(stage);
+                    }
                     PackFolder(stage, part, say, threads, level);
+                    CheckStage(stage, put);
                     if (packExt != ".wim") AddManifest(part, record, pcs, say);
                     SwapIn(part, full);
                 }
@@ -894,6 +911,15 @@ namespace DrvInstaller
             return list;
         }
 
+        static int CountFiles(string dir) { return Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Count(); }
+
+        // Files gone from the stage (a disk cleaner) would leave a pack that looks fine and lacks them: checked before and after packing.
+        static void CheckStage(string stage, int files)
+        {
+            int gone = files - CountFiles(stage);
+            if (gone > 0) throw new IOException(string.Format(Lang.T("풀어 둔 임시 파일 {0}개가 만드는 동안 지워졌습니다. 디스크 정리 프로그램이 지웠을 수 있으니 다시 만드세요."), gone));
+        }
+
         // A staged folder into outFile, by its extension. threads: 7-Zip's, 0 = all. Several packs made at once share the
         // cores: a 7-Zip with all of them takes ~11 GB for a big pack (128 MB dictionary), so 4 at once ran past 32 GB of RAM.
         static void PackFolder(string stage, string outFile, Action<string> say, int threads = 0, int level = -1)
@@ -947,6 +973,7 @@ namespace DrvInstaller
         {
             CheckPackFormat(outFile);
             string stage = NewTempDir("drvinst_merge_");
+            int put = 0;   // files put in stage
             var weight = Weights(packs);
             if (progress != null) { progress.Start(packs.Count, packs.Sum(weight)); lock (progress) progress.Step = Lang.T("1/2단계: 팩 푸는 중"); }
             try
@@ -976,6 +1003,7 @@ namespace DrvInstaller
                             if (target != rel) renamed++; else added++;
                             string dest = Path.Combine(stage, target);
                             Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                            put += CountFiles(unit);
                             if (folder) CopyTree(unit, dest); else Directory.Move(unit, dest);
                         }
                         var skip = new[] { ".zip", ".7z", ".wim", ".bin", IndexExt };
@@ -989,6 +1017,7 @@ namespace DrvInstaller
                             if (File.Exists(dest)) continue;
                             Directory.CreateDirectory(Path.GetDirectoryName(dest));
                             if (folder) File.Copy(f, dest); else File.Move(f, dest);
+                            put++;
                         }
                         log(string.Format(Lang.T("{0}: 드라이버 폴더 {1}개 중 새로 {2}개, 같아서 건너뜀 {3}개, 경로가 겹쳐 ~N으로 {4}개"),
                                           Path.GetFileName(pack), units.Count, added, same, renamed));
@@ -1005,7 +1034,9 @@ namespace DrvInstaller
                 string full = Path.GetFullPath(outFile), part = BuildingName(full);
                 try
                 {
+                    CheckStage(stage, put);
                     PackFolder(stage, part, log);
+                    CheckStage(stage, put);
                     SwapIn(part, full);
                 }
                 finally
@@ -1209,6 +1240,23 @@ namespace DrvInstaller
             return string.Join(",", got) == "0,0 told,1 told,0,1 told" ? null : "changed files: " + string.Join(",", got) + "; " + string.Join("; ", log);
         }
 
+        // The work folder is out of %TEMP%'s cleanup, and a file that goes from it while a pack is made fails the pack.
+        static string TestLostFile(string root)
+        {
+            if (TempRoot(@"C:\U\Local\Temp\", @"C:\U\Local") != @"C:\U\Local" || TempRoot(@"C:\U\Local\Temp\2\", @"c:\u\local\") != @"c:\u\local\"
+                || TempRoot(@"D:\Temp\", @"C:\U\Local") != @"D:\Temp\" || TempRoot(@"C:\U\Local2\", @"C:\U\Local") != @"C:\U\Local2\" || TempRoot(@"D:\Temp\", null) != @"D:\Temp\") return "temp root";
+            string src = Path.Combine(root, "lost"), outFile = Path.Combine(root, "lost.zip"), merged = Path.Combine(root, "lostm.zip");
+            Directory.CreateDirectory(Path.Combine(src, "d"));
+            File.WriteAllText(Path.Combine(src, "d", "a.inf"), "[Version]\r\n");
+            File.WriteAllText(Path.Combine(src, "d", "a.sys"), "x");
+            Action<string> clean = line =>   // logged once the files are in the stage
+            { foreach (var f in Directory.GetFiles(RunTempDir(), "a.sys", SearchOption.AllDirectories)) File.Delete(f); };
+            string told = Lang.T("풀어 둔 임시 파일 {0}개가 만드는 동안 지워졌습니다. 디스크 정리 프로그램이 지웠을 수 있으니 다시 만드세요.").Replace("{0}", "1");
+            try { BuildDriverPack(src, new[] { "d/a.inf" }, outFile, clean); return "pack made without a lost file"; } catch (IOException e) { if (e.Message != told) return "lost file: " + e.Message; }
+            try { MergePacks(new[] { src }, merged, clean); return "merge made without a lost file"; } catch (IOException e) { if (e.Message != told) return "lost file, merge: " + e.Message; }
+            return File.Exists(outFile) || File.Exists(merged) ? "incomplete pack left" : null;
+        }
+
         // Summaries (class/provider/OS/arch) and pack building, from a zip and from a folder of packs.
         static string TestDriverPack(string root, string zip, string packs)
         {
@@ -1216,6 +1264,8 @@ namespace DrvInstaller
             if (swapFail != null) return swapFail;
             string checkFail = TestCheckFiles(root);
             if (checkFail != null) return checkFail;
+            string lostFail = TestLostFile(root);
+            if (lostFail != null) return lostFail;
             var r = InfRecord.Parse("a.inf", "[Version]\r\nClass=Net\r\nProvider=%P%\r\nCatalogFile=a.cat\r\n[Strings]\r\nP=\"Acme\"\r\nD=\"AMD PCI\"\r\n"
                                     + "[Manufacturer]\r\n%M%=Dev,NTamd64.10.0,NTx86\r\n[Dev.NTamd64.10.0]\r\n%D%=I, PCI\\VEN_1\r\n[Dev.NTx86]\r\n%D%=I, PCI\\VEN_1\r\n");
             var s = Summarize(r);

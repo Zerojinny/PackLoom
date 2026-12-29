@@ -1531,6 +1531,8 @@
 >NVIDIA INFs whose setup files SDIO replaced: {0}. /auto installs them all the same.
 <바뀐 파일을 검사하지 못한 INF {0}개: {1}
 >INFs not checked for changed files: {0} ({1})
+<풀어 둔 임시 파일 {0}개가 만드는 동안 지워졌습니다. 디스크 정리 프로그램이 지웠을 수 있으니 다시 만드세요.
+>{0} unpacked temporary files were deleted while this was being made. A disk cleaner may have removed them; make it again.
 <서명
 >Signature
 <서명 있음

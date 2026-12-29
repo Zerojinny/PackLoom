@@ -2138,7 +2138,15 @@ namespace DrvInstaller
             finally { File.Delete(list); }
         }
 
-        // Every temp folder of a run lives in one %TEMP%\drvinst_run_* folder that the run deletes at exit. The run
+        // Where the run folder goes: beside %TEMP%, in %LOCALAPPDATA%. Windows' own disk cleanup deletes files with old dates
+        // from %TEMP%, and unpacked drivers keep theirs. A %TEMP% that is elsewhere (moved, or the SYSTEM account's) is used as it is.
+        static string TempRoot(string temp, string local)
+        {
+            temp = Path.GetFullPath(temp);   // also turns a short (8.3) name into the long one
+            return !string.IsNullOrEmpty(local) && temp.StartsWith(local.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) ? local : temp;
+        }
+
+        // Every temp folder of a run lives in one drvinst_run_* folder (in TempRoot) that the run deletes at exit. The run
         // keeps its "inuse" file open (no sharing, delete on close); Windows closes it even when the process is
         // killed, so a run folder without one belongs to a run that is gone, and the next run deletes it.
         static readonly object RunTempLock = new object();
@@ -2149,8 +2157,10 @@ namespace DrvInstaller
             lock (RunTempLock)
             {
                 if (_runTemp != null) return _runTemp;
-                DeleteStaleTempDirs();
-                string d = Path.Combine(Path.GetTempPath(), "drvinst_run_" + Guid.NewGuid().ToString("N").Substring(0, 8));   // short: packs' files lie deep
+                string root = TempRoot(Path.GetTempPath(), Environment.GetEnvironmentVariable("LOCALAPPDATA"));
+                DeleteStaleTempDirs(Path.GetTempPath());   // older versions' and drvsetupxp's
+                DeleteStaleTempDirs(root);
+                string d = Path.Combine(root, "drvinst_run_" + Guid.NewGuid().ToString("N").Substring(0, 8));   // short: packs' files lie deep
                 Directory.CreateDirectory(d);
                 _runTempInUse = new FileStream(Path.Combine(d, "inuse"), FileMode.CreateNew, FileAccess.Write,
                                                FileShare.None, 1, FileOptions.DeleteOnClose);
@@ -2197,11 +2207,11 @@ namespace DrvInstaller
         // folders older versions put straight in %TEMP%, once a day old (an old version may still be running).
         // shortcut: a run started in the same instant can lose its brand-new folder before its inuse file exists;
         // its next temp folder then fails. Make the folder and the file in one step if that ever shows up.
-        static void DeleteStaleTempDirs()
+        static void DeleteStaleTempDirs(string root)
         {
             try
             {
-                foreach (var d in Directory.GetDirectories(Path.GetTempPath(), "drvinst_*"))
+                foreach (var d in Directory.GetDirectories(root, "drvinst_*"))
                 {
                     string kind = Path.GetFileName(d).Split('_')[1];
                     bool stale = kind == "run" || kind == "7z" ? !File.Exists(Path.Combine(d, "inuse"))

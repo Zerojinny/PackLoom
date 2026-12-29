@@ -387,7 +387,19 @@ static void DeleteStaleTempDirs(const wstring& tmp)
     FindClose(h);
 }
 
-// Every temp folder of a run lives in one %TEMP%\drvinst_run_* folder that the run deletes at exit. The run
+// Where the run folder goes: beside %TEMP%, in %LOCALAPPDATA%. Windows' own disk cleanup deletes files with old dates
+// from %TEMP%, and unpacked drivers keep theirs. A %TEMP% that is elsewhere (moved, XP's, the SYSTEM account's) is used as it is.
+static wstring TempRoot(const wstring& temp, wstring local)
+{
+    wchar_t full[MAX_PATH + 1] = L"";   // the long form of a short (8.3) name
+    DWORD n = GetLongPathNameW(temp.c_str(), full, ARRAYSIZE(full));
+    wstring t = n && n < ARRAYSIZE(full) ? wstring(full) : temp;
+    while (!local.empty() && local.back() == L'\\') local.pop_back();
+    bool under = !local.empty() && t.size() > local.size() && t[local.size()] == L'\\' && IEq(t.substr(0, local.size()), local);
+    return under ? local : temp;
+}
+
+// Every temp folder of a run lives in one drvinst_run_* folder (in TempRoot) that the run deletes at exit. The run
 // keeps its "inuse" file open (no sharing, delete on close); Windows closes it even when the process is
 // killed, so a run folder without one belongs to a run that is gone, and the next run deletes it.
 static wstring g_runTemp;
@@ -404,8 +416,12 @@ static wstring RunTempDir()
     static const wstring dir = [] {
         wchar_t tmp[MAX_PATH + 1] = L"";
         GetTempPathW(MAX_PATH, tmp);
-        DeleteStaleTempDirs(tmp);
-        wstring d = Join(tmp, GuidName(L"drvinst_run_"));
+        wchar_t local[MAX_PATH + 1] = L"";
+        if (GetEnvironmentVariableW(L"LOCALAPPDATA", local, ARRAYSIZE(local)) >= ARRAYSIZE(local)) local[0] = 0;
+        wstring root = TempRoot(tmp, local);
+        DeleteStaleTempDirs(tmp);   // older versions'
+        if (root != tmp) DeleteStaleTempDirs(root);
+        wstring d = Join(root, GuidName(L"drvinst_run_"));
         MakeDirs(d);
         g_runTempInUse = CreateFileW(Join(d, L"inuse").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
                                      FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
@@ -2217,6 +2233,10 @@ bool SelfTest(wstring& msg)
     texts.clear();
     ReadTexts(ResourceText(704), texts, &keys);
     if (!keys || (int)texts.size() != keys) { msg = Fmt(L"selftest FAIL: en.txt, %d of %d texts usable", (int)texts.size(), keys); return false; }
+
+    if (TempRoot(L"C:\\U\\Local\\Temp\\", L"c:\\u\\local\\") != L"c:\\u\\local" || TempRoot(L"D:\\Temp\\", L"C:\\U\\Local") != L"D:\\Temp\\"
+        || TempRoot(L"C:\\U\\Local2\\", L"C:\\U\\Local") != L"C:\\U\\Local2\\" || TempRoot(L"D:\\Temp\\", L"") != L"D:\\Temp\\")
+    { msg = L"selftest FAIL: temp root"; return false; }
 
     if (!IsPackFolder(L"D:\\sdio\\DP_LAN_Intel_26111") || IsPackFolder(L"D:\\DP_LAN_2611") || IsPackFolder(L"D:\\DP_A_26111.x_26111") || IsPackFolder(L"D:\\LAN_Intel_26111"))
     { msg = L"selftest FAIL: pack folder names"; return false; }
