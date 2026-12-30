@@ -449,6 +449,7 @@ vs_BuildTools.exe --add Microsoft.VisualStudio.Component.VC.v141.x86.x64 --add M
 
 ### 2026-12-30 (v0.9.11 뒤)
 
+- drvsetup.exe로 설치하는 중에 창이 "응답 없음"이 되고 `/auto`가 끝나지 않던 문제를 고쳤습니다. 설치한 장치가 목록에서 빠지며 스크롤 막대가 사라질 때, 창 높이에 따라 생겼습니다(v0.9.7~v0.9.11).
 - driverpack_creator.exe에 **도구 ▾ › 업데이트 확인**을 더했습니다(9장).
 - **소스 ▾ → SDIO 드라이버팩 받기 (웹)**로 SDIO 다운로드 페이지를 엽니다(6장).
 

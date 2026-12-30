@@ -449,6 +449,7 @@ If the build prints `Toolset: v141_xp ...`, it is for XP. If it prints `WARNING:
 
 ### 2026-12-30 (after v0.9.11)
 
+- Fixed the drvsetup.exe window going "Not responding" in the middle of an install, so that `/auto` never ended. It happened at some window heights, when installed devices left the list and its scroll bar went away (v0.9.7 to v0.9.11).
 - driverpack_creator.exe now has **Tools ▾ › Check for updates** (chapter 9).
 - **Source ▾ → Get SDIO driver packs (web)** opens SDIO's download page (chapter 6).
 

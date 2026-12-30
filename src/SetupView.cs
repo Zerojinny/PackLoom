@@ -73,12 +73,11 @@ namespace DrvInstaller
             _devices.Columns[1].Text = T("현재 버전");
             _devices.Columns[2].Text = T("설치할 버전");
             _devices.Columns[3].Text = T("상태");
-            _devices.Resize += delegate { FitSetupColumns(); };
             _devices.ColumnWidthChanging += (s, e) =>
             {
                 if (!_advanced && e.ColumnIndex == 4) { e.NewWidth = 0; e.Cancel = true; }
             };
-            FitSetupColumns();
+            Wb.Fit(_devices);
 
             var page = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, Margin = Padding.Empty };
             _quick = page;
@@ -138,19 +137,14 @@ namespace DrvInstaller
             _all.Visible = _advanced;
             if (!_advanced) _all.Checked = false;
             _devices.Columns[2].Text = _advanced ? T("고른 드라이버") : T("설치할 버전");
-            FitSetupColumns();
+            Wb.Fit(_devices);
             FillDevices();
         }
 
-        void FitSetupColumns()
+        int[] SetupWidths(int room)
         {
-            int width = Math.Max(_devices.ClientSize.Width - 2, (int)(690 * Wb.K(this)));
-            int version = width / 5, status = width / 5;
-            _devices.Columns[0].Width = width - version * 2 - status;
-            _devices.Columns[1].Width = version;
-            _devices.Columns[2].Width = _advanced ? (int)(330 * Wb.K(this)) : version;
-            _devices.Columns[3].Width = status;
-            _devices.Columns[4].Width = _advanced ? (int)(300 * Wb.K(this)) : 0;
+            int width = Math.Max(room, (int)(690 * Wb.K(this))), part = width / 5;
+            return new[] { width - part * 3, part, _advanced ? (int)(330 * Wb.K(this)) : part, part, _advanced ? (int)(300 * Wb.K(this)) : 0 };
         }
 
         void FilterSetup(string key, int category)

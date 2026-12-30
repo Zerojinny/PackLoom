@@ -172,8 +172,9 @@ namespace DrvInstaller
         // row (a class header of the INF list) is the panel color. Check boxes: the state images, or the
         // header's (Dark.HeaderCheck).
         // shares: each column's part of the width (the mock's percentages), kept as the list resizes.
+        // widths (optional): the columns' widths for the room there is, in place of shares. Nothing else may set them on Resize (below).
         // pills (optional): a cell's { back, text } colors to draw it as a rounded label (a status), or of its badge; null: plain.
-        public static void Table(ListView list, int[] mono, int[] dim, float[] shares, Func<ListViewItem, int, Color[]> pills = null)
+        public static void Table(ListView list, int[] mono, int[] dim, float[] shares, Func<ListViewItem, int, Color[]> pills = null, Func<int, int[]> widths = null)
         {
             var look = new TableLook { Mono = mono, Dim = dim, Pill = pills };
             Looks.Add(list, look);
@@ -183,20 +184,33 @@ namespace DrvInstaller
             Action<ListView> header = l => Dark.DarkWindow(Dark.SendMessage(l.Handle, 0x101F /* LVM_GETHEADER */, IntPtr.Zero, IntPtr.Zero), "DarkMode_ItemsView");
             if (list.IsHandleCreated) header(list); else list.HandleCreated += (s, e) => header((ListView)s);
             // The native header past the last column stays light whatever the theme: never show it.
+            if (widths == null) widths = room =>
+            {
+                var w = shares.Select(s => (int)(room * s)).ToArray();
+                w[w.Length - 1] = room - w.Take(w.Length - 1).Sum();
+                return w;
+            };
+            // A width can bring or drop a scroll bar, and the list then sends Resize from inside the setting of it. Answering that one
+            // too set widths within widths without end: the window froze in the middle of an install (v0.9.7 to v0.9.11).
+            bool filling = false;
             Action fill = () =>
             {
-                int room = list.ClientSize.Width - 1;   // a list exactly full keeps a horizontal scroll bar it once needed
-                if (room > 0 && shares.Length == list.Columns.Count)
+                if (filling) return;
+                filling = true;
+                try
                 {
-                    int used = 0;
-                    for (int i = 0; i < shares.Length - 1; i++) { list.Columns[i].Width = (int)(room * shares[i]); used += list.Columns[i].Width; }
-                    list.Columns[shares.Length - 1].Width = room - used;
-                    return;
+                    for (int n = 0; n < 3; n++)   // again when a scroll bar changed the room meanwhile
+                    {
+                        int room = list.ClientSize.Width - 1;   // a list exactly full keeps a horizontal scroll bar it once needed
+                        if (room <= 0) return;
+                        var w = widths(room);
+                        if (w.Length != list.Columns.Count) return;
+                        foreach (int i in Enumerable.Range(0, w.Length).OrderBy(i => w[i] - list.Columns[i].Width).ToList())   // the shrinking ones first: never wider than the list on the way
+                            if (list.Columns[i].Width != w[i]) list.Columns[i].Width = w[i];
+                        if (list.ClientSize.Width - 1 == room) return;
+                    }
                 }
-                var last = list.Columns.Cast<ColumnHeader>().Where(c => c.Width > 0).OrderBy(c => c.DisplayIndex).LastOrDefault();
-                if (last == null) return;
-                int others = list.Columns.Cast<ColumnHeader>().Where(c => c != last).Sum(c => c.Width);
-                if (others + last.Width < list.ClientSize.Width) last.Width = list.ClientSize.Width - others;
+                finally { filling = false; }
             };
             look.Fill = fill;
             list.Resize += delegate { fill(); };

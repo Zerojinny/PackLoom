@@ -260,7 +260,8 @@ namespace DrvInstaller
             _devices.FullRowSelect = true;
             _devices.HideSelection = false;
             // drvsetup.exe sizes its columns itself (고급 opens two); here they keep the mock's shares.
-            Wb.Table(_devices, new[] { 4 }, installOnly ? new[] { 1, 4 } : new[] { 2, 4 }, installOnly ? new float[0] : new[] { .27f, .18f, .18f, .20f, .17f }, installOnly ? (Func<ListViewItem, int, Color[]>)SetupPill : null);
+            Wb.Table(_devices, new[] { 4 }, installOnly ? new[] { 1, 4 } : new[] { 2, 4 }, new[] { .27f, .18f, .18f, .20f, .17f },
+                     installOnly ? (Func<ListViewItem, int, Color[]>)SetupPill : null, installOnly ? (Func<int, int[]>)SetupWidths : null);
             if (!installOnly) _devices.SmallImageList = new ImageList { ImageSize = new Size(1, px(54)) };   // two-line rows: the name, then the INF and versions
             _devices.Columns.Add(T("장치"), px(280));
             _devices.Columns.Add(T("상태"), px(120));
@@ -1189,7 +1190,7 @@ namespace DrvInstaller
             SyncClassTicks();
             _devices.ShowItemToolTips = true;
             _devices.EndUpdate();
-            if (IsHandleCreated) BeginInvoke((Action)(() => { if (_installOnly) FitSetupColumns(); else Wb.Fit(_devices); }));   // once the scroll bar the rows bring is there
+            if (IsHandleCreated) BeginInvoke((Action)(() => Wb.Fit(_devices)));   // once the scroll bar the rows bring is there
             _filling = false;
             _title.Text = nav.Text;
             _count.Text = string.Format(T("{0}개"), count);
