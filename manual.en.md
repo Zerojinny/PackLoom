@@ -447,13 +447,13 @@ If the build prints `Toolset: v141_xp ...`, it is for XP. If it prints `WARNING:
 
 ## 12. What's new
 
-### 2026-12-30 (after v0.9.11)
+### 2026-12-30 (v0.9.12)
 
 - Fixed the drvsetup.exe window going "Not responding" in the middle of an install, so that `/auto` never ended. It happened at some window heights, when installed devices left the list and its scroll bar went away (v0.9.7 to v0.9.11).
 - driverpack_creator.exe now has **Tools ▾ › Check for updates** (chapter 9).
 - **Source ▾ → Get SDIO driver packs (web)** opens SDIO's download page (chapter 6).
 
-### 2026-12-30
+### 2026-12-30 (v0.9.11)
 
 - When something unexpected goes wrong in the driver pack or install window, the status line says so with a red dot and the details go to the log, instead of a .NET error box (chapter 10).
 - Making a pack now reports drivers whose files were changed after signing, which `/auto` will not install. Turn it off with **Check for changed files** under **Pack settings** (chapter 6).
