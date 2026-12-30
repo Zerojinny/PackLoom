@@ -3,7 +3,7 @@ title: "드라이버팩 창 메뉴는 하는 일에 따라 소스, 팩, 드라�
 author: Zerojinny
 date: 2026-12-27
 branch: master
-cost: { minutes: 175, tokens: 2310413 }
+cost: { minutes: 176, tokens: 2314497 }
 id: l-8fab50e8
 scope: repo
 status: active
@@ -43,6 +43,7 @@ v0.9.10 뒤에 바뀐 네 항목이 설명서의 2026-12-28 아래에 섞여 있
 사용자 요청: 업데이트 확인 결과(최신, 새 버전, 실패)를 알림창으로 알리고, 새 버전이면 알림창의 단추로 바로 사이트에 간다. 완료 안내는 상태 줄에 둔다는 기준의 예외이며, 상태 줄 표시도 함께 남긴다. 앞에 적은 "결과는 상태 줄, 새 버전이면 바로 브라우저"를 대신한다.
 사용자가 "창만 응답 없음"이라고 알려 준 2305HO 로그로 원인을 찾았다. 설치한 장치가 목록에서 빠져 세로 스크롤 막대가 사라질 때, Resize에 붙은 열 맞추기 두 개가 서로 다른 너비를 넣으며 끝없이 다시 불렀다. 열 맞추기를 한 곳으로 합치고, 맞추는 중에 온 Resize는 무시한다.
 열 너비 맞추기를 고친 drvsetup을 사용자가 실제로 돌려 잘 된다고 확인했다. 그래서 v0.9.12로 냈다. 자동 설치 멈춤의 원인은 이것으로 본다.
+v0.9.12를 냈다. 올린 drvsetup.exe를 창 높이 660, 672, 700, 712에서 가짜 진행으로 재현해 멈추지 않는 것을 확인했다.
 
 ## Tried and ruled out
 열린 메뉴의 단추를 다시 누를 때 마우스 위치로 닫힘을 판단하기: 다시 열렸다. 같은 클릭의 MouseDown으로 판단한다.
@@ -136,3 +137,10 @@ In the code: Wb.Table의 fill (src/Workbench.cs), SetupWidths (src/SetupView.cs)
 어느 PC에서 확인했는지는 듣지 못했다. 1408HO에서 다시 멈추면 다른 원인이므로 로그 끝부터 다시 본다.
 
 In the code: Wb.Table의 fill (src/Workbench.cs), src/Version.cs, native/src/version.h.
+아직 확인하지 못한 것:
+- Windows 7에서 업데이트 확인이 GitHub에 접속되는지. TLS 1.2가 없는 PC에서는 실패할 수 있다.
+- 메뉴와 알림창의 단추가 브라우저를 실제로 여는지.
+
+v0.9.7~v0.9.11의 로그가 중간에 끊겨 있으면 마지막 드라이버를 의심하기 전에 창만 멈춘 것인지 먼저 묻는다.
+
+In the code: CheckUpdate (src/PackForm.cs), LatestRelease (src/DriverPack.cs), Wb.Table (src/Workbench.cs).
